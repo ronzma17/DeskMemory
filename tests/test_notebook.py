@@ -82,7 +82,7 @@ def test_remember_this(run, store):
     assert (row["text"], row["kind"], row["source"], row["source_ref"], row["cues"]) == (
         "妈妈不吃辣", "person", "chat", "c1", "火锅, 川菜, 聚餐")
     assert result(seen) == {"saved": "妈妈不吃辣", "number": "mem1"}
-    assert asker.notebook.changes == [{"id": row["id"], "op": "new"}] and a.used == []     # said below as new, not as used
+    assert asker.notebook.changes == [notebook.change("new", row)] and a.used == []     # said below as new, not as used
 
 
 def test_a_correction_takes_the_place_of_the_old_one(run, store):
@@ -185,7 +185,7 @@ def test_noted_and_changed_in_one_question_is_one_new_memory(run, store):
                       [call("save_memory", text="妈妈不吃辣", kind="person", when="火锅")],
                       [call("save_memory", text="妈妈能吃一点辣", kind="person", when="火锅", replaces="mem1")], [text("记住了。")])
     row, = memories.rows(store)
-    assert row["text"] == "妈妈能吃一点辣" and asker.notebook.changes == [{"id": row["id"], "op": "new"}]
+    assert row["text"] == "妈妈能吃一点辣" and asker.notebook.changes == [notebook.change("new", row)]
 
 
 def test_a_paused_question_goes_on_with_its_memories(store):

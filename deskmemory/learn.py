@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from server import memory_scope as scope
 
 from . import memories, recall
-from .notebook import keep
+from .notebook import change, keep
 from .redact import redact_for_ai
 
 QUEUE, DAYS = "memory_queue", "memory_days"      # chats still to read; days whose summary was read
@@ -213,7 +213,7 @@ class Learner:
                  "text": r["text"]} for i, r in enumerate(rows, 1)]
 
     def apply(self, changes, known: list[dict], source: str, ref: str, day: str) -> list[dict]:
-        """Save what /v1/remember found. Returns what changed: {"id", "op": new | changed | forgot, "was"}."""
+        """Save what /v1/remember found. Returns what changed (notebook.change)."""
         by = {f"mem{i}": r["id"] for i, r in enumerate(known, 1)}
         out: list[dict] = []
         for c in changes if isinstance(changes, list) else []:
@@ -228,7 +228,7 @@ class Learner:
                 op = "add"
             if op == "forget":
                 memories.remove(self.store, [old["id"]])
-                out.append({"id": old["id"], "op": "forgot", "was": keep(self.was, old)})
+                out.append(change("forgot", old, keep(self.was, old)))
                 continue
             more = {"cues": memories.clean_cues(c.get("when")), "source_ref": ref, "source_date": day}
             wait = source != "chat" or c.get("private") is True or private(text)
@@ -237,13 +237,13 @@ class Learner:
                     continue
                 row = memories.change(self.store, old["id"], text=text, kind=c.get("kind"), source=source, **more)
                 if row and old["status"] == "active":
-                    out.append({"id": old["id"], "op": "changed" if row["id"] == old["id"] else "forgot", "was": keep(self.was, old)})
+                    out.append(change("changed" if row["id"] == old["id"] else "forgot", {**row, "id": old["id"]}, keep(self.was, old)))
                 continue
             if any(_same(text, r["text"]) for r in self._near(text)):
                 continue
             row, new = memories.add(self.store, text, str(c.get("kind")), source, chosen=False, status="pending" if wait else "active", **more)
             if new:
-                out.append({"id": row["id"], "op": "new"})
+                out.append(change("new", row))
         return out
 
     def _mark(self, item: dict, changes: list[dict]) -> None:

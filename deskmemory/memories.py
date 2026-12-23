@@ -223,6 +223,11 @@ def _forget(store, ids) -> int:
                                   " updated = ? WHERE id = ? AND status != 'deleted'", (time.time(), str(i))).rowcount for i in ids)
 
 
+def withdraw(conn, source: str, ref: str) -> None:
+    """Where these came from was deleted: the ones that still wait for a yes go with it."""
+    conn.execute("DELETE FROM memories WHERE source = ? AND source_ref = ? AND status = 'pending'", (source, ref))
+
+
 def remove(store, ids) -> int:
     """Delete these. Their words go at once."""
     with store.lock, store.conn:

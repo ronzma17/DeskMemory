@@ -517,7 +517,7 @@ class Api:
 
     def _memory_view(self, mem: dict) -> dict:
         """Under an answer: the memories it used and what was noted. The words come from the memories
-        themselves, so one that was deleted since is gone here too."""
+        themselves, so one that was deleted since is gone here too, as is a note that a later one replaced."""
         used = [self._memory_row(row) for i in mem.get("used") or [] if (row := memories.get(self.store, i))]
         changes = []
         for c in mem.get("changes") or []:
@@ -525,7 +525,7 @@ class Api:
             if c["op"] == "forgot":
                 if not row:                    # not when it was taken back
                     changes.append({**c, "text": was["text"] if was else "", "undo": bool(was)})
-            elif row:
+            elif row and (row["hash"].startswith(c.get("says", "")) or row["source"] == "manual"):
                 changes.append({**c, "text": row["text"], "status": row["status"], "undo": c["op"] == "new" or bool(was)})
         return {"used": used, "sent": mem.get("sent") or [], "changes": changes}
 
@@ -2960,7 +2960,7 @@ class Api:
                         d += timedelta(days=1)
                 for d in days:                      # day notes written from what's now gone
                     st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + d,))
-                    st.conn.execute("DELETE FROM memories WHERE source = 'diary' AND source_ref = ? AND status = 'pending'", (d,))
+                    memories.withdraw(st.conn, "diary", d)
                     monday = (datetime.strptime(d, "%Y-%m-%d") - timedelta(
                         days=datetime.strptime(d, "%Y-%m-%d").weekday())).strftime("%Y-%m-%d")
                     st.conn.execute("DELETE FROM meta WHERE key = ?", (diary.META + "week:" + monday,))
@@ -3834,7 +3834,7 @@ class Api:
         out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number}
+               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number, "ts": turn_info["ts"]}
         if online:
             out.update(online=True, widget=a.widget)
         if a.web:
@@ -3859,7 +3859,7 @@ class Api:
             if (self._finish_turn(chat, turn, handle) and explicit and not online and a.steps
                     and remember["learn"] and "auto_memory" in features):
                 self.memory.add(chat, turn["ts"])
-                out["noting"] = turn["ts"]     # the page looks again in a moment
+                out["noting"] = True           # the page looks again in a moment
         if saved:
             self._paused.discard(handle)
         return out
@@ -4544,6 +4544,7 @@ class Api:
             for turn in json.loads(row[0]) if row else []:
                 self._paused.discard(turn.get("resume_id"))
             self.store.conn.execute("DELETE FROM chats WHERE id = ?", (chat,))
+            memories.withdraw(self.store.conn, "chat", chat)
         return self.chat_list()
 
     def today(self, d: str) -> dict:

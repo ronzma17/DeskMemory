@@ -48,6 +48,12 @@ def keep(was: dict, row: dict) -> str:
     return key
 
 
+def change(op: str, row: dict, was: str = "") -> dict:
+    """What happened to a memory, as it is kept with the chat: new | changed | forgot, and the key to take it back
+    with. Its words stay in the memories only; "says" tells whether it still says the same."""
+    return {"id": row["id"], "op": op, **({} if op == "forgot" else {"says": row["hash"][:12]}), **({"was": was} if was else {})}
+
+
 class Notebook:
     def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None):
         """keep: memories that went along earlier in this chat. was: gets each memory as it was before
@@ -55,7 +61,7 @@ class Notebook:
         self.store, self.chat, self.keep = store, chat, tuple(keep)
         self.was = {} if was is None else was
         self.shown: list[str] = []             # ids by number: mem1 is shown[0]
-        self.changes: list[dict] = []          # {"id", "op": new | changed | forgot, "was": the key to undo it}
+        self.changes: list[dict] = []          # see change() above
         self.may_write = False
 
     # A question can stop halfway and go on later, also after a restart (ask.py).
@@ -131,11 +137,11 @@ class Notebook:
             if not row:
                 return {"error": "That memory is gone."}
             # The new words can be those of another memory: then that one stays and this one is gone.
-            self._changed(old, "changed" if row["id"] == old["id"] else "forgot")
+            self._changed(old, "changed" if row["id"] == old["id"] else "forgot", row)
             return {"saved": row["text"], "number": self._number(row["id"])}
         row, new = memories.add(self.store, text, str(args.get("kind")), "chat", **more)
         if new:
-            self.changes.append({"id": row["id"], "op": "new"})
+            self.changes.append(change("new", row))
         return {"saved": row["text"], "number": self._number(row["id"]), **({} if new else {"note": "It was remembered already."})}
 
     def forget(self, args: dict) -> dict:
@@ -145,18 +151,19 @@ class Notebook:
             return {"error": "No memory with that number. Look it up with recall_memories."}
         memories.remove(self.store, [r["id"] for r in rows])
         for row in rows:
-            self._changed(row, "forgot")
+            self._changed(row, "forgot", row)
         return {"forgotten": len(rows)}
 
-    def _changed(self, before: dict, op: str) -> None:
+    def _changed(self, before: dict, op: str, now: dict) -> None:
         same = next((c for c in self.changes if c["id"] == before["id"]), None)
-        if same and same["op"] == "new":           # noted and changed within one question: still just new, or nothing
-            if op == "forgot":
-                self.changes.remove(same)
-        elif same:
-            same["op"] = op                        # taking it back brings the first words back
-        else:
-            self.changes.append({"id": before["id"], "op": op, "was": keep(self.was, before)})
+        if same:
+            self.changes.remove(same)
+            if same["op"] == "new":                # noted and changed within one question: still just new, or nothing
+                if op != "forgot":
+                    self.changes.append(change("new", now))
+                return
+        # Changed twice: taking it back brings the first words back.
+        self.changes.append(change(op, {**now, "id": before["id"]}, same["was"] if same else keep(self.was, before)))
 
     def finish(self, answer: str, question: str) -> tuple[str, list[str]]:
         """(the answer without the numbers, which memories shaped it). An AI that forgot to say so is

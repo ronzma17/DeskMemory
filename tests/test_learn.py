@@ -7,6 +7,7 @@ import pytest
 
 from deskmemory import diary, learn, memories
 from deskmemory.ask import ProviderError
+from deskmemory.notebook import change
 from deskmemory.store import Store
 from server import memory_scope as scope
 
@@ -72,7 +73,7 @@ def test_a_lasting_fact_is_noted_and_shown_under_the_answer(store, learner, ai):
     assert learner.waiting("c1") and learner.round() and not learner.waiting("c1")
     row, = memories.rows(store)
     assert (row["text"], row["source"], row["source_ref"], row["cues"]) == ("妈妈不吃辣", "chat", "c1", "火锅, 川菜")
-    assert row["source_date"] == date.today().isoformat() and marks(store) == [{"id": row["id"], "op": "new"}]
+    assert row["source_date"] == date.today().isoformat() and marks(store) == [change("new", row)]
     body = ai.asked[0]
     assert body["said"] == "周末带爸妈吃什么？我妈不吃辣" and body["today"].startswith(date.today().isoformat()) and body["earlier"] == []
     assert "好的" not in json.dumps(body, ensure_ascii=False)              # the answer isn't what the user said
@@ -117,7 +118,7 @@ def test_private_matters_wait_for_a_yes(store, learner, ai, text, quote, flag):
     say(store, learner, f"{quote}，晚上吃什么好")
     learner.round()
     row, = memories.rows(store, "pending")
-    assert row["text"] == text and not memories.rows(store) and marks(store) == [{"id": row["id"], "op": "new"}]
+    assert row["text"] == text and not memories.rows(store) and marks(store) == [change("new", row)]
 
 
 def test_a_private_detail_never_slips_into_an_ordinary_memory(store, learner, ai):

@@ -63,7 +63,7 @@ def say(api, text, chat="c1"):
 def noted(api, out, chat="c1"):
     """As the page does: look until the message has been read."""
     for _ in range(200):
-        now = api.memories_noted(chat, out["noting"])
+        now = api.memories_noted(chat, out["ts"])
         if not now["busy"]:
             return now["mem"]["changes"]
         time.sleep(.02)
@@ -104,7 +104,7 @@ def test_max_notes_things_down_by_itself(app):
     assert [r["text"] for r in app.memories_get()["pending"]] == ["对花生过敏"]
     app.memories_set({"op": "accept", "id": asked["id"]})
     app.memories_set({"op": "undo", "what": "new", "id": new["id"], "c": "c1"})
-    shown = app.memories_noted("c1", out["noting"])["mem"]["changes"]
+    shown = app.memories_noted("c1", out["ts"])["mem"]["changes"]
     assert [(c["text"], c["status"]) for c in shown] == [("对花生过敏", "active")]
     assert [r["text"] for r in app.memories_get()["memories"]] == ["对花生过敏"]
     # Taken back: saying it again doesn't bring it back.
@@ -133,6 +133,27 @@ def test_a_change_can_be_taken_back(app):
     app.memory.was.clear()
     turns = app.chat_get("c1")["turns"]
     assert "住在城东" not in json.dumps([t.get("mem") for t in turns], ensure_ascii=False)
+
+
+def test_an_older_note_that_no_longer_holds_is_not_shown(app):
+    app.ai.steps = [("save_memory", {"text": "住在城西", "kind": "me"}), "好。"]
+    row, = say(app, "记住我住在城西")["mem"]["changes"]
+    shown = lambda chat: [c["text"] for t in app.chat_get(chat)["turns"] for c in t["mem"]["changes"]]
+    app.ai.steps = [("save_memory", {"text": "住在城南", "kind": "me", "replaces": "mem1"}), "好。"]
+    say(app, "更正一下，我搬到城南了", "c2")
+    assert shown("c1") == [] and shown("c2") == ["住在城南"]
+    app.memories_set({"op": "edit", "id": row["id"], "text": "住在城南的江边"})
+    assert shown("c2") == ["住在城南的江边"], "corrected by hand: still what came of it"
+
+
+def test_a_deleted_chat_takes_its_open_questions_with_it(app):
+    app.ai.notes = [[{"op": "add", "text": "对花生过敏", "kind": "me", "quote": "我对花生过敏"},
+                     {"op": "add", "text": "在杭州工作", "kind": "me", "quote": "在杭州工作"}]]
+    noted(app, say(app, "我对花生过敏，在杭州工作，午饭吃什么好？"))
+    assert len(app.memories_get()["pending"]) == 1
+    app.chat_delete({"id": "c1"})
+    now = app.memories_get()
+    assert now["pending"] == [] and [r["text"] for r in now["memories"]] == ["在杭州工作"]
 
 
 @pytest.mark.parametrize("features, sent, noting", [
@@ -236,7 +257,7 @@ def test_over_http(app):
         app.ai.notes = [[{"op": "add", "text": "Lives in Leeds", "kind": "me", "quote": "I live in Leeds"}]]
         out = say(app, "I live in Leeds now, any good bakeries?")
         noted(app, out)
-        now = call(f"/api/memories/noted?c=c1&ts={json.dumps(out['noting'])}")
+        now = call(f"/api/memories/noted?c=c1&ts={json.dumps(out['ts'])}")
         assert [c["text"] for c in now["mem"]["changes"]] == ["Lives in Leeds"] and now["busy"] is False
         with pytest.raises(urllib.error.HTTPError):
             call("/api/memories", {"op": "nonsense"})
