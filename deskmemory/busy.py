@@ -38,6 +38,9 @@ def fullscreen_in_front() -> bool:
     u.GetClassNameW(hwnd, cls, 64)
     if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
         return False
+    # With a taskbar that hides itself, a maximized window covers the whole monitor too. It still has a title bar.
+    if u.IsZoomed(hwnd) and u.GetWindowLongW(hwnd, -16) & 0x00C00000 == 0x00C00000:          # GWL_STYLE, WS_CAPTION
+        return False
 
     class MONITORINFO(ctypes.Structure):
         _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
