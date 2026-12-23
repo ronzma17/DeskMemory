@@ -113,6 +113,29 @@ def test_max_notes_things_down_by_itself(app):
     assert noted(app, say(app, "我在杭州做室内设计，怎么报价？")) == []
 
 
+def test_what_was_said_before_max_is_read_once_and_the_bell_says_so(app):
+    then = time.time() - 40 * 86400
+    turns = [{"q": "我在杭州做室内设计，怎么报价", "answer": "先看面积。", "ts": then}, {"q": "我对花生过敏，点心买哪种", "answer": "米糕。", "ts": then + 9}]
+    with app.store.lock, app.store.conn:
+        app.store.conn.execute("INSERT INTO chats VALUES ('old', '报价', ?, ?, ?)", (then, then + 9, json.dumps(turns, ensure_ascii=False)))
+    app.ai.notes = [[], [{"op": "add", "text": "在杭州做室内设计", "kind": "me", "quote": "我在杭州做室内设计"},
+                         {"op": "add", "text": "对花生过敏", "kind": "me", "quote": "我对花生过敏", "private": True}]]
+    say(app, "明天天气怎么样，要带伞吗")
+    for _ in range(200):
+        if app.notices()["items"]:
+            break
+        time.sleep(.02)
+    note, = app.notices()["items"]
+    assert (note["kind"], note["args"], note["read"]) == ("learned", ["1", "1"], False)
+    assert [b["task"] for b in app.ai.read] == ["chat", "chats"] and [m["text"] for m in app.ai.read[1]["said"]] == [t["q"] for t in turns]
+    now = app.memories_get()
+    assert [r["text"] for r in now["memories"]] == ["在杭州做室内设计"] and [r["text"] for r in now["pending"]] == ["对花生过敏"]
+    say(app, "我这行一般怎么给客户报价？室内设计的", "c2")
+    assert "在杭州做室内设计" in app.ai.seen[-1]["sent"]
+    app.chat_delete({"id": "old"})
+    assert app.memories_get()["pending"] == []             # its open question goes with the chat, what is noted stays
+
+
 def test_a_change_can_be_taken_back(app):
     row, _ = memories.add(app.store, "住在城东", "me", "chat", source_date="2026-01-05")
     app.ai.steps = [("save_memory", {"text": "住在城西", "kind": "me", "replaces": "mem1"}), "更新了。"]

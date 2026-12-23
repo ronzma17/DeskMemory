@@ -278,3 +278,147 @@ def test_day_of_a_late_reading_is_the_day_it_was_said(store, learner, ai):
     ai.replies = [{"changes": [add("妈妈不吃辣", "我妈不吃辣")]}]
     learner.round()
     assert memories.rows(store)[0]["source_date"] == then.strftime("%Y-%m-%d")
+
+
+# ---- the chats there were before (once)
+def before(store, *chats):
+    """Chats from before the AI remembered anything by itself: (days ago, what the user said), ..."""
+    for n, turns in enumerate(chats):
+        t0 = (datetime.now() - timedelta(days=turns[0][0])).timestamp()
+        data = [{"q": q, "answer": "好的。", "ts": (datetime.now() - timedelta(days=days)).timestamp()} for days, q in turns]
+        store.conn.execute("INSERT INTO chats VALUES (?, ?, ?, ?, ?)", (f"old{n}", "t", t0, data[-1]["ts"], json.dumps(data, ensure_ascii=False)))
+    store.conn.commit()
+
+
+def on(days):
+    return (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+@pytest.fixture
+def told(learner):
+    learner.told = []
+    learner.tell = lambda *found: learner.told.append(found)
+    return learner.told
+
+
+def test_what_was_said_in_the_chats_from_before_is_read_once(store, learner, ai, told):
+    before(store, [(300, "刚搬到杭州，推荐个健身房"), (90, "我在苏州上班，附近有什么好吃的")], [(200, "我妈有糖尿病，蛋糕怎么选"), (199, "好的")])
+    say(store, learner, "我养了一只叫豆花的猫，叫什么粮好")                     # the first question with it
+    ai.replies = [{"changes": []}, {"changes": [add("住在杭州", "刚搬到杭州"), add("在苏州上班", "我在苏州上班"),
+                                                add("妈妈有糖尿病", "我妈有糖尿病"), add("养了一条狗", "我养了一条狗")]}]
+    assert learner.round() and learner.old_chats(True) is None
+    first, old = ai.asked
+    assert first["task"] == "chat" and old["task"] == "chats"
+    assert old["said"] == [{"day": on(300), "text": "刚搬到杭州，推荐个健身房"}, {"day": on(200), "text": "我妈有糖尿病，蛋糕怎么选"},
+                           {"day": on(90), "text": "我在苏州上班，附近有什么好吃的"}]           # oldest first, not the new one again
+    rows = {r["text"]: r for status in ("active", "pending") for r in memories.rows(store, status)}
+    assert {k: (r["source_date"], r["source_ref"], r["status"]) for k, r in rows.items()} == {
+        "住在杭州": (on(300), "old0", "active"), "在苏州上班": (on(90), "old0", "active"), "妈妈有糖尿病": (on(200), "old1", "pending")}
+    assert told == [(2, 1)]
+    assert learn.Learner(store, learner.connect).old_chats(True) is None and len(ai.asked) == 2      # never again
+    before_again = [r["text"] for r in memories.rows(store)]
+    learner.round(), learner.old_chats(True)
+    assert [r["text"] for r in memories.rows(store)] == before_again and len(told) == 1
+
+
+def test_a_later_message_corrects_what_an_earlier_one_said(store, learner, ai, told, monkeypatch):
+    monkeypatch.setattr(scope, "MAX_READ", 1)                             # a request for each message
+    memories.add(store, "现在住在南京", "me", source_date=on(5))
+    before(store, [(300, "我住在杭州，周末去哪玩")], [(100, "搬到苏州了，周末去哪玩")])
+    ai.replies = [{"changes": [add("住在杭州", "我住在杭州")]}]
+    assert learner.old_chats() == 0
+    assert ai.asked[0]["known"] == [{"id": "mem1", "day": on(5), "text": "现在住在南京"}]       # it sees which one is newer
+    number = next(i for i, r in enumerate(learner._near("搬到苏州了，周末去哪玩"), 1) if r["text"] == "住在杭州")
+    ai.replies = [{"changes": [add("住在苏州", "搬到苏州了", op="change", id=f"mem{number}")]}]
+    assert learner.old_chats() is None
+    assert {r["text"] for r in memories.rows(store)} == {"现在住在南京", "住在苏州"} and told == [(1, 0)]
+
+
+def test_nothing_old_replaces_what_is_newer(store, learner, ai):
+    memories.add(store, "住在南京", "me", source_date=on(5))
+    before(store, [(300, "我住在杭州，周末去哪玩")])
+    ai.replies = [{"changes": [add("住在杭州", "我住在杭州", op="change", id="mem1"), {"op": "forget", "id": "mem1", "quote": "我住在杭州"}]}]
+    learner.old_chats()
+    assert [r["text"] for r in memories.rows(store)] == ["住在南京"]
+
+
+def test_the_chats_from_before_come_in_parts_and_go_on_after_a_break(store, learner, ai, told):
+    before(store, *[[(400 - i, f"我的第 {i} 个朋友叫小林{i}，喜欢爬山")] for i in range(100)])
+    assert learner.old_chats() == 0 and len(ai.asked[0]["said"]) == scope.MAX_READ
+    ai.error = ProviderError("can't reach the server", 504)
+    assert learner.old_chats() == learn.RETRY
+    ai.error = None
+    again = learn.Learner(store, learner.connect)                         # the app was closed in between
+    assert again.old_chats() == 0 and again.old_chats() is None
+    said = [m["text"] for b in ai.asked[:1] + ai.asked[2:] for m in b["said"]]
+    assert said == [f"我的第 {i} 个朋友叫小林{i}，喜欢爬山" for i in range(100)] and not told           # nothing found, nothing told
+
+
+def test_a_part_that_never_works_is_left_out(store, learner, ai):
+    before(store, *[[(400 - i, f"我的第 {i} 个朋友叫小林{i}，喜欢爬山")] for i in range(60)])
+    ai.error = ProviderError("the AI didn't answer", 502)
+    assert [learner.old_chats() for _ in range(3)] == [learn.RETRY, learn.RETRY, 0]
+    ai.error = ProviderError("Relay 400", 400)
+    assert learner.old_chats() is None and learner._read_old() == {"done": True}
+
+
+def test_the_monthly_limit_pauses_the_chats_from_before(store, learner, ai):
+    before(store, [(300, "我住在杭州，周末去哪玩")])
+    ai.error = ProviderError("Relay 429 (busy): memory limit reached", 429)
+    assert learner.old_chats() is None and learner.full and learner.old_chats() is None and len(ai.asked) == 1
+    learner.full, ai.error = "", None                                     # the next month
+    assert learner.old_chats() is None and len(ai.asked) == 2 and learner._read_old() == {"done": True}
+
+
+def test_when_the_chats_from_before_are_left_alone(store, learner, ai, monkeypatch):
+    before(store, [(300, "我住在杭州，周末去哪玩")])
+    memories.set_prefs(store, {"learn": False})
+    assert learner.old_chats() is None
+    memories.set_prefs(store, {"learn": True})
+    learner.may.discard("auto_memory")                                    # not Max (yet)
+    looked, connect = [], learner.connect
+    learner.connect = lambda asked: looked.append(asked) or connect(asked)
+    assert learner.old_chats() is None and learner.old_chats() is None and looked == [False]      # looked up once an hour
+    learner.may.add("auto_memory")
+    monkeypatch.setattr("deskmemory.busy.busy", lambda: "game")
+    assert learner.old_chats(True) == learn.RETRY and not ai.asked
+    monkeypatch.setattr("deskmemory.busy.busy", lambda: "")
+    learner.connect = lambda asked: connect(asked) if asked else (None, ())       # automatic AI is turned off
+    assert learner.old_chats(True) is None and not ai.asked
+
+
+def test_deleted_chats_and_cleared_memories_do_not_come_back(store, learner, ai, told, monkeypatch):
+    monkeypatch.setattr(scope, "MAX_READ", 1)
+    before(store, [(300, "我住在杭州，周末去哪玩")], [(200, "我在学日语，推荐几本书")], [(100, "我养了一只猫，买什么粮")])
+    assert learner.old_chats() == 0
+    store.conn.execute("DELETE FROM chats WHERE id = 'old1'")
+    remember = ai.remember
+
+    def cleared(body):
+        learner.leave_old()                                               # Settings > AI memory > delete all, right now
+        return remember(body)
+    ai.remember, ai.replies = cleared, [{"changes": [add("养了一只猫", "我养了一只猫")]}]
+    assert learner.old_chats() is None and [b["said"][0]["text"] for b in ai.asked] == ["我住在杭州，周末去哪玩", "我养了一只猫，买什么粮"]
+    assert not memories.rows(store) and not told and learner.old_chats(True) is None
+
+
+def test_a_new_question_comes_before_the_next_part(store, monkeypatch):
+    monkeypatch.setattr(scope, "MAX_READ", 1)
+    before(store, *[[(400 - i, f"我的第 {i} 个朋友叫小林{i}，喜欢爬山")] for i in range(30)])
+    ai, asked = Server(), []
+    remember = ai.remember
+
+    def slow(body):
+        if len(ai.asked) == 3:
+            say(store, learner, "我妈不吃辣，去哪吃好", chat="new")
+        return remember(body)
+    ai.remember = slow
+    done = []
+    learner = learn.Learner(store, lambda asked: (ai, MAX), lambda *found: done.append(found))
+    learner.wake()
+    end = time.time() + 10
+    while not learner._read_old().get("done") and time.time() < end:
+        time.sleep(.01)
+    learner.close()
+    asked = [b["task"] for b in ai.asked]
+    assert asked.count("chats") == 30 and asked.index("chat") == 4

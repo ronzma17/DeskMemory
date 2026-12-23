@@ -1134,7 +1134,7 @@ class Store:
             for fts in ("lines_fts", "file_events_fts", "web_visits_fts"):
                 self.conn.execute(f"INSERT INTO {fts} ({fts}) VALUES ('delete-all')")
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
-                              " OR key IN ('memory_queue', 'memory_days', 'dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
+                              " OR key IN ('memory_queue', 'memory_days', 'memory_old', 'dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
                               " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1', 'outside')")
         return paths

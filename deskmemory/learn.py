@@ -4,6 +4,8 @@ After a question, the user's own words (never the answer, a file or a page) go t
 what is worth keeping. It is checked here, saved, and shown under the answer, where one click takes it
 back. Private matters, and whatever comes from a daily summary, wait for the user's yes first.
 
+The first time, it also goes through what the user said in the chats there were before, once, oldest first.
+
 The same thread asks once for the cues of memories that were added by hand or imported (recall.py).
 What still has to be done is kept in the database, so closing the app loses nothing.
 
@@ -25,10 +27,13 @@ from .notebook import change, keep
 from .redact import redact_for_ai
 
 QUEUE, DAYS = "memory_queue", "memory_days"      # chats still to read; days whose summary was read
+OLD = "memory_old"          # how far the chats from before are read: {"until", "at", "found": ids} or {"done": true}
+OLD_MOST = 3000             # messages from them, the latest ones
+OLD_PART = 4000             # characters in one request
 KEPT = 7 * 86400            # a chat waits this long for a connection, then it is let go
 RETRY = 600
 BACK = 7                    # daily summaries: this many days back
-KNOWN = 20                  # memories that go along, so that the AI sees what is new or changed
+KNOWN = 30                  # memories that go along, so that the AI sees what is new or changed
 
 # What only an explicit "remember this" may save without asking. The AI marks it too; this is for when it doesn't.
 _PRIVATE = re.compile(
@@ -73,16 +78,20 @@ def _same(a: str, b: str) -> bool:
 
 
 class Learner:
-    def __init__(self, store, connect):
+    def __init__(self, store, connect, tell=lambda noted, waiting: None):
         """connect(asked) -> (the AI to ask or None, what the account includes: "memory", "auto_memory").
-        asked: the user just sent a question; otherwise the app is doing this on its own."""
-        self.store, self.connect = store, connect
+        asked: the user just sent a question; otherwise the app is doing this on its own.
+        tell: called once, with what was found in the chats from before."""
+        self.store, self.connect, self.tell = store, connect, tell
         self.was: dict[str, dict] = {}         # memories before the AI changed or forgot them, for Undo (notebook.keep)
         self.full = ""                         # the month in which the server's limit was reached
         self._wake, self._guard = threading.Event(), threading.Lock()
         self._thread = None
         self._asked = self._closed = False
         self._long: dict[str, int] = {}        # chats whose summary may be behind, and conversation.py's `short`
+        self._old: list | None = None          # what is left of the chats from before
+        self._look = 0.0                       # when to see again whether the account includes that
+        self._failed = 0
 
     # ---- what is still to do
     def queue(self) -> list[dict]:
@@ -97,6 +106,8 @@ class Learner:
         with self.store.lock:
             left = [x for x in self.queue() if (x["chat"], x["ts"]) != (chat, ts)][-200:]
             self.store.set_meta(QUEUE, json.dumps(left + [{"chat": chat, "ts": ts, "at": time.time()}]))
+            if not self.store.get_meta(OLD):
+                self.store.set_meta(OLD, json.dumps({"until": ts}))
         self.wake(asked=True)
 
     def _done(self, item: dict) -> None:
@@ -146,6 +157,8 @@ class Learner:
                 pass
             try:
                 later = None if self.round(asked) else RETRY
+                if later is None:
+                    later = self.old_chats(asked)
             except Exception:                  # the database was closed, or a surprise: never disturb the app
                 later = RETRY
 
@@ -235,15 +248,23 @@ class Learner:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
         return json.loads(row[0]) if row else []
 
+    @staticmethod
+    def _telling(turn: dict) -> str:
+        """What the user says for themselves in a turn. "" when there is nothing to learn from it."""
+        if not turn.get("answer") or turn.get("online"):
+            return ""
+        said = own_words(str(turn.get("q") or ""))
+        # "Forget that I..." must not teach it the same thing again.
+        if not worth_reading(said) or _NOT_THIS.search(said) or any(
+                c.get("op") == "forgot" for c in (turn.get("mem") or {}).get("changes", [])):
+            return ""
+        return said
+
     def _from_chat(self, provider, item: dict) -> None:
         turns = self._turns(item["chat"])
         n = next((i for i, t in enumerate(turns) if t.get("ts") == item["ts"]), None)
-        if n is None or not turns[n].get("answer") or turns[n].get("online"):
-            return
-        said = own_words(str(turns[n]["q"]))
-        # "Forget that I..." must not teach it the same thing again.
-        if not worth_reading(said) or _NOT_THIS.search(said) or any(
-                c.get("op") == "forgot" for c in (turns[n].get("mem") or {}).get("changes", [])):
+        said = self._telling(turns[n]) if n is not None else ""
+        if not said:
             return
         when = datetime.fromtimestamp(item["ts"])
         near = self._near(said)
@@ -311,6 +332,104 @@ class Learner:
                     change(t)
                     self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
                     return
+
+    # ---- from the chats there were before
+    def old_chats(self, asked: bool = False) -> float | None:
+        """One part of them. Returns when to go on: at once (what was asked in the meantime comes first),
+        later, or None when there is nothing (more) to do or it isn't possible now."""
+        from . import busy
+        from .ask import ProviderError
+        state, month = self._read_old(), datetime.now(timezone.utc).strftime("%Y-%m")
+        if (state.get("done") or not memories.prefs(self.store)["learn"] or self.full == month
+                or not asked and time.time() < self._look):
+            return None
+        self._look = time.time() + 3600        # the plan can change, but not every ten minutes
+        provider, may = self.connect(False)    # the app does this on its own, also right after a question
+        if provider is None or "auto_memory" not in may or self._closed:
+            return None
+        self._look = 0.0
+        if busy.busy():
+            return RETRY
+        if self._old is None:
+            state.setdefault("until", time.time())
+            self._old = self._from_before(state)
+        part, chats, size, n = [], {}, 0, 0
+        for ts, chat in self._old:
+            if len(part) == scope.MAX_READ or size >= OLD_PART:
+                break
+            n += 1
+            if chat not in chats:              # read again: it can be deleted by now
+                chats[chat] = {t.get("ts"): t for t in self._turns(chat)}
+            if said := redact_for_ai(self._telling(chats[chat].get(ts) or {}))[:600]:
+                part.append((ts, chat, said))
+                size += len(said)
+        if not part:
+            return self._end_old(state)
+        try:
+            self._from_old(provider, part, state)
+        except ProviderError as e:
+            if self._limit(e) or e.code == 402:
+                self._old = None
+                return None
+            self._failed += 1
+            if e.code != 400 and self._failed < 3:
+                return RETRY                   # no connection, or the server is busy
+        self._failed = 0                       # a part that is not understood is left out, the others are fine
+        if self._old is None:                  # everything was cleared in the meantime
+            return None
+        state["at"] = self._old[n - 1][0]
+        del self._old[:n]
+        self._save_old(state)
+        return 0 if self._old else self._end_old(state)
+
+    def _read_old(self) -> dict:
+        try:
+            return json.loads(self.store.get_meta(OLD) or "{}")
+        except ValueError:
+            return {}
+
+    def _save_old(self, state: dict) -> None:
+        with self.store.lock:
+            if not self._read_old().get("done"):          # not when the memories were cleared in the meantime
+                self.store.set_meta(OLD, json.dumps(state))
+
+    def _end_old(self, state: dict) -> None:
+        rows = [r for id in dict.fromkeys(state.get("found") or []) if (r := memories.get(self.store, id))]
+        self.leave_old()
+        if rows:
+            self.tell(sum(r["status"] == "active" for r in rows), sum(r["status"] == "pending" for r in rows))
+
+    def leave_old(self) -> None:
+        """The chats from before are read, or never will be: nothing that was cleared comes back."""
+        with self.store.lock:
+            self.store.set_meta(OLD, json.dumps({"done": True}))
+        self._old = None
+
+    def _from_before(self, state: dict) -> list[tuple[float, str]]:
+        """(when, in which chat) the user said something that is still to read, oldest first."""
+        begin, end, out = float(state.get("at") or 0), float(state["until"]), []
+        with self.store.lock:
+            chats = [id for (id,) in self.store.conn.execute("SELECT id FROM chats WHERE created < ? AND updated > ?", (end, begin))]
+        for chat in chats:
+            if self._closed:
+                raise RuntimeError("closed")
+            for t in self._turns(chat):
+                if begin < float(t.get("ts") or 0) < end and self._telling(t):
+                    out.append((t["ts"], chat))
+            time.sleep(.002)                   # there can be thousands, and whatever the user does comes first
+        return sorted(out)[-OLD_MOST:]
+
+    def _from_old(self, provider, part: list[tuple[float, str, str]], state: dict) -> None:
+        near = {r["id"]: r for _, _, said in part for r in self._near(said)[:3]}
+        near = list(near.values())[-KNOWN:]
+        day = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d")  # noqa: E731
+        found = self._ask(provider, {"task": "chats", "today": datetime.now().strftime("%Y-%m-%d %A"), "known": self._listed(near),
+                                     "said": [{"day": day(ts), "text": said} for ts, _, said in part]})
+        if self._read_old().get("done"):       # everything was cleared in the meantime
+            return
+        for c in found.get("changes") or []:
+            ts, chat, _ = part[c["at"]]
+            state["found"] = (state.get("found") or []) + [x["id"] for x in self.apply([c], near, "chat", chat, day(ts))]
 
     # ---- from daily summaries (off by default)
     def _read(self) -> list[str]:

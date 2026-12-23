@@ -417,7 +417,7 @@ class Api:
             pass
         self.login_state = {"running": False, "error": ""}
         from .learn import Learner
-        self.memory = Learner(store, self._memory_ai)   # 12-23: what the AI notes down by itself, and Undo
+        self.memory = Learner(store, self._memory_ai, self._memory_told)   # 12-23: what the AI notes down by itself, and Undo
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
         self._phone_guard = threading.Lock()
@@ -513,6 +513,10 @@ class Api:
             return None, ()
         return ask.RelayProvider(s.ai_relay_url, token), me.get("features") or ()
 
+    def _memory_told(self, noted: int, waiting: int) -> None:
+        """The chats from before have been read, and something was found in them."""
+        self.notice_op({"op": "add", "kind": "learned", "args": [noted, waiting]})
+
     @staticmethod
     def _memory_row(row: dict) -> dict:
         return {k: row[k] for k in ("id", "text", "kind", "source", "pinned", "status")} | {
@@ -594,6 +598,7 @@ class Api:
         elif op == "clear":
             memories.clear(self.store)
             self.memory.was.clear()
+            self.memory.leave_old()
         elif op == "prefs":
             memories.set_prefs(self.store, body.get("prefs") if isinstance(body.get("prefs"), dict) else {})
             self.memory.wake()
@@ -2958,6 +2963,7 @@ class Api:
                     return {"error": "cloud_delete"}
                 paths = st.delete_everything()
                 self.memory.was.clear()
+                self.memory.leave_old()
                 from . import outside
                 for source in outside.ACCOUNTS:
                     outside.account(source).forget(self.data_dir)
@@ -3962,7 +3968,7 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit")
+                    "tidyday", "diskfull", "pcfit", "learned")
     NOTICE_KEEP = 50
 
     def _notices_raw(self) -> list:

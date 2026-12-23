@@ -94,7 +94,7 @@ def test_remember_costs_the_member_nothing_and_counts_for_us(maxed):
     assert found.json() == {"changes": [{"op": "add", "id": "", "text": "妈妈不吃辣", "kind": "person",
                                          "when": ["火锅", "川菜"], "private": False}]}
     model, sent = r.test.calls[-1]
-    assert model == r.HAIKU and sent["systemInstruction"]["parts"][0]["text"] == scope.LEARN and "tools" not in sent
+    assert model == r.HAIKU and sent["systemInstruction"]["parts"][0]["text"] == scope.LEARN.replace("{most}", "10") and "tools" not in sent
     assert json.loads(sent["contents"][0]["parts"][0]["text"])["said"] == "周末带爸妈吃什么？我妈不吃辣"
     me = c.get("/v1/me").json()
     assert me["points_used"] == 0
@@ -143,7 +143,9 @@ def test_a_failed_request_holds_nothing(maxed, monkeypatch):
 @pytest.mark.parametrize("body", [
     {}, {"task": "chat"}, {"task": "chat", "said": " ", "today": "x"}, {"task": "other", "said": "x", "today": "x"},
     {"task": "chat", "said": "x", "today": "x", "known": "x"}, {"task": "chat", "said": "x", "today": "x", "known": ["x"]},
-    {"task": "cues", "memories": []}, {"task": "cues", "memories": ["x"] * 31}, {"task": "cues", "memories": [1]}])
+    {"task": "cues", "memories": []}, {"task": "cues", "memories": ["x"] * 31}, {"task": "cues", "memories": [1]},
+    {"task": "chats", "said": "x", "today": "x"}, {"task": "chats", "said": [], "today": "x"}, {"task": "chats", "said": ["x"], "today": "x"},
+    {"task": "chats", "said": [{"day": "2026-01-02", "text": "x"}] * 41, "today": "x"}, {"task": "chats", "said": [{"text": "x"}], "today": "x"}])
 def test_remember_refuses_what_it_does_not_know(maxed, body):
     r, c = maxed
     assert c.post("/v1/remember", json=body).status_code == 400
@@ -164,7 +166,7 @@ def test_only_what_the_user_said_is_kept():
     assert kept(change(op="change", id="mem1"), known=["mem1"])[0]["id"] == "mem1"
     gone = kept({"op": "forget", "id": "mem1", "quote": "我妈不吃辣", "text": "x"}, known=["mem1"])
     assert gone[0]["op"] == "forget" and gone[0]["text"] == ""
-    assert len(kept(*[change()] * 9)) == 4
+    assert len(kept(*[change()] * 19)) == 10
     assert kept(change(kind="boss", when="火锅", private="yes"))[0] == {
         "op": "add", "id": "", "text": "妈妈不吃辣", "kind": "other", "when": [], "private": False}
 
@@ -174,3 +176,19 @@ def test_only_what_the_user_said_is_kept():
     ('```json\n{"changes": [{"op": "add", "text": "Has a cat", "quote": "my cat"},]}\n```', 1)])
 def test_a_reply_that_is_not_json_changes_nothing(reply, count):  # noqa: F811
     assert len(scope.learned({"said": "Feeding my cat"}, reply)["changes"]) == count
+
+
+def test_messages_of_earlier_chats_are_read_together(paid):  # noqa: F811
+    r, c = paid
+    body = {"task": "chats", "today": "2026-12-23 Wednesday", "known": [{"id": "mem1", "day": "2026-05-01", "text": "住在杭州"}],
+            "said": [{"day": "2026-01-02", "text": "我妈不吃辣，去哪吃"}, {"day": "2026-08-15", "text": "我在苏州上班，" + "很" * 700}]}
+    assert c.post("/v1/remember", json=body).status_code == 402                       # Max only, like the rest of it
+    r.usage.set_account(USER, {"plan": "max", "why": "paid", "until": r.time.time() + 9e6})
+    reply(r, {"changes": [change(), change(op="change", id="mem1", text="住在苏州", quote="我在苏州上班"), change(quote="辣，去哪吃我在苏州")]})
+    found = c.post("/v1/remember", json=body).json()["changes"]
+    assert [(x["op"], x["at"]) for x in found] == [("add", 0), ("change", 1)]            # a quote is from one message
+    model, sent = r.test.calls[-1]
+    facts = json.loads(sent["contents"][0]["parts"][0]["text"])
+    assert model == r.HAIKU and facts["said"][0] == body["said"][0] and len(facts["said"][1]["text"]) == 600
+    assert "at most 20" in sent["systemInstruction"]["parts"][0]["text"]
+    assert c.get("/v1/me").json()["points_used"] == 0
