@@ -1,0 +1,295 @@
+"""Memories the AI notes down by itself (Max), in the background, so that no answer waits for it.
+
+After a question, the user's own words (never the answer, a file or a page) go to /v1/remember, which says
+what is worth keeping. It is checked here, saved, and shown under the answer, where one click takes it
+back. Private matters, and whatever comes from a daily summary, wait for the user's yes first.
+
+The same thread asks once for the cues of memories that were added by hand or imported (recall.py).
+What still has to be done is kept in the database, so closing the app loses nothing.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+
+from server import memory_scope as scope
+
+from . import memories, recall
+from .redact import redact_for_ai
+
+QUEUE, DAYS = "memory_queue", "memory_days"      # chats still to read; days whose summary was read
+KEPT = 7 * 86400            # a chat waits this long for a connection, then it is let go
+RETRY = 600
+BACK = 7                    # daily summaries: this many days back
+KNOWN = 20                  # memories that go along, so that the AI sees what is new or changed
+
+# What only an explicit "remember this" may save without asking. The AI marks it too; this is for when it doesn't.
+_PRIVATE = re.compile(
+    r"病|癌|肿瘤|过敏|手术|受过伤|受伤|怀孕|流产|备孕|抑郁|焦虑症|自闭|糖尿|血压|血糖|血脂|痛风|哮喘|失眠|住院|确诊|诊断|复查|化疗|残疾|吃药|药物|心理医生|"
+    r"信佛|信教|佛教|基督|天主教|穆斯林|伊斯兰|教会|礼拜|无神论|党员|入党|共产党|民主党|共和党|投票给|同性恋|双性恋|出柜|性取向|"
+    r"坐牢|判刑|前科|官司|起诉|破产|欠债|离婚|"
+    r"\b(?:allerg\w*|cancer|tumou?r|surgery|injur\w*|pregnan\w*|miscarriage|depress\w*|anxiety|autis\w*|adhd|bipolar|diabet\w*|asthma\w*|"
+    r"insulin|blood (?:pressure|sugar)|cholesterol|insomnia|diagnos\w*|disease|disorder|disabilit\w*|medication|chemo\w*|therap(?:y|ist)|"
+    r"christian|catholic|muslim|jewish|hindu|buddhist|atheist|church|mosque|synagogue|republican|democrat|voted for|"
+    r"gay|lesbian|bisexual|transgender|queer|prison|convict\w*|lawsuit|bankrupt\w*|divorc\w*|in debt)\b", re.I)
+
+
+_NOT_THIS = re.compile(r"(?:不要|不用|不必|别|別)(?:再)?(?:记住|記住|记下|記下|记录|記錄|记|記)(?!得|错|錯|混)|(?:don'?t|do not|never) (?:remember|save|store|note) (?:this|that|it)|"
+                       r"off the record", re.I)
+
+
+def private(text: str) -> bool:
+    return bool(_PRIVATE.search(recall._plain(text)))
+
+
+def own_words(message: str) -> str:
+    """What the user says for themselves. A text to translate or polish is not about their life."""
+    if not recall._ABOUT_TEXT.search(message):
+        return message.strip()
+    head = re.split(r"[:：]\s*\n|\n\s*\n", message, maxsplit=1)[0]
+    return recall._QUOTED.sub(" ", head).strip()
+
+
+def worth_reading(words: str) -> bool:
+    """Not "ok", a link or a number."""
+    words = re.sub(r"https?://\S+", " ", words)
+    return len(re.findall(r"[\u3400-\u9fff]", words)) >= 4 or len(re.findall(r"[^\W\d_]{2,}", words)) >= 3
+
+
+def _same(a: str, b: str) -> bool:
+    """The same fact in almost the same words. Different people or numbers make it another fact."""
+    a, b = recall._plain(a), recall._plain(b)
+    if recall._people(a) != recall._people(b) or re.findall(r"\d+", a) != re.findall(r"\d+", b):
+        return False
+    x, y = set(recall._words(a)), set(recall._words(b))
+    return bool(x and y) and len(x & y) / len(x | y) >= .85
+
+
+class Learner:
+    def __init__(self, store, connect):
+        """connect(asked) -> (the AI to ask or None, what the account includes: "memory", "auto_memory").
+        asked: the user just sent a question; otherwise the app is doing this on its own."""
+        self.store, self.connect = store, connect
+        self.was: dict[str, dict] = {}         # id -> a memory before the AI changed or forgot it. Undo, until the app closes
+        self.full = ""                         # the month in which the server's limit was reached
+        self._wake, self._guard = threading.Event(), threading.Lock()
+        self._thread = None
+        self._asked = self._closed = False
+
+    # ---- what is still to do
+    def queue(self) -> list[dict]:
+        try:
+            saved = json.loads(self.store.get_meta(QUEUE) or "[]")
+        except ValueError:
+            return []
+        return [x for x in saved if isinstance(x, dict) and time.time() - float(x.get("at") or 0) < KEPT]
+
+    def add(self, chat: str, ts: float) -> None:
+        """Read what the user said in this turn, soon."""
+        with self.store.lock:
+            left = [x for x in self.queue() if (x["chat"], x["ts"]) != (chat, ts)][-200:]
+            self.store.set_meta(QUEUE, json.dumps(left + [{"chat": chat, "ts": ts, "at": time.time()}]))
+        self.wake(asked=True)
+
+    def _done(self, item: dict) -> None:
+        with self.store.lock:
+            self.store.set_meta(QUEUE, json.dumps([x for x in self.queue() if x != item]))
+
+    def waiting(self, chat: str) -> bool:
+        """Is something of this chat still being read?"""
+        return any(x["chat"] == chat for x in self.queue())
+
+    # ---- the background thread
+    def wake(self, *, asked: bool = False) -> None:
+        with self._guard:
+            if self._closed:
+                return
+            self._asked = self._asked or asked
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="memory", daemon=True)
+                self._thread.start()
+        self._wake.set()
+
+    def close(self) -> None:
+        self._closed = True
+        self._wake.set()
+
+    def _run(self) -> None:
+        later = None
+        while not self._closed:
+            self._wake.wait(later)
+            self._wake.clear()
+            if self._closed:
+                return
+            asked, self._asked = self._asked, False
+            try:
+                later = None if self.round(asked) else RETRY
+            except Exception:                  # the database was closed, or a surprise: never disturb the app
+                later = RETRY
+
+    def round(self, asked: bool = True) -> bool:
+        """Do what is waiting. False: something didn't work and should be tried again later."""
+        from .ask import ProviderError
+        prefs = memories.prefs(self.store)
+        month = datetime.now(timezone.utc).strftime("%Y-%m")
+        if self.full == month or not self._waiting(prefs):
+            return True
+        provider, may = self.connect(asked)
+        if provider is None:
+            return False
+        try:
+            for item in self.queue():
+                try:
+                    if prefs["learn"] and "auto_memory" in may:
+                        self._from_chat(provider, item)
+                except ProviderError as e:
+                    if e.code != 400:          # this one is not understood: let it go, the others are fine
+                        raise
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    pass
+                self._done(item)
+            if prefs["diary"] and "auto_memory" in may:
+                self._from_days(provider)
+            if "memory" in may:
+                self._cues(provider)
+        except ProviderError as e:
+            if e.code == 429 and "memory limit" in str(e):
+                self.full = month
+                return True
+            return e.code in (400, 402)        # not understood, or not for this account: asking again won't help
+        return True
+
+    def _waiting(self, prefs: dict) -> bool:
+        return bool(self.queue() or prefs["diary"] or any(
+            not r["cues"] for status in ("active", "pending") for r in memories.rows(self.store, status)))
+
+    @staticmethod
+    def _ask(provider, body: dict) -> dict:
+        if hasattr(provider, "remember"):
+            return provider.remember(body)
+        system, message, _ = scope.learning(body)      # the user's own AI key: no server in between
+        reply = provider.step(system, [{"role": "user", "parts": [{"text": message}]}], None, retries=1)
+        return scope.learned(body, "".join(p.get("text", "") for p in reply.get("parts", []) if not p.get("thought")))
+
+    # ---- from chats
+    def _turns(self, chat: str) -> list[dict]:
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+        return json.loads(row[0]) if row else []
+
+    def _from_chat(self, provider, item: dict) -> None:
+        turns = self._turns(item["chat"])
+        n = next((i for i, t in enumerate(turns) if t.get("ts") == item["ts"]), None)
+        if n is None or not turns[n].get("answer") or turns[n].get("online"):
+            return
+        said = own_words(str(turns[n]["q"]))
+        # "Forget that I..." must not teach it the same thing again.
+        if not worth_reading(said) or _NOT_THIS.search(said) or any(
+                c.get("op") == "forgot" for c in (turns[n].get("mem") or {}).get("changes", [])):
+            return
+        when = datetime.fromtimestamp(item["ts"])
+        near = self._near(said)
+        found = self._ask(provider, {
+            "task": "chat", "said": redact_for_ai(said)[:6000], "today": when.strftime("%Y-%m-%d %A"), "known": self._listed(near),
+            "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600], "a": redact_for_ai(str(t.get("answer") or ""))[:600]}
+                        for t in turns[max(0, n - 2):n]]})
+        self._mark(item, self.apply(found.get("changes"), near, "chat", item["chat"], when.strftime("%Y-%m-%d")))
+
+    def _near(self, text: str) -> list[dict]:
+        """What is remembered about the same things. Those waiting for a yes count too, or they would be asked about again."""
+        rows = memories.rows(self.store) + memories.rows(self.store, "pending")
+        return [r for score, r in recall.rank(text[:700], rows)[:KNOWN] if score > .5]
+
+    @staticmethod
+    def _listed(rows: list[dict]) -> list[dict]:
+        return [{"id": f"mem{i}", "day": r["source_date"] or datetime.fromtimestamp(r["created"]).strftime("%Y-%m-%d"),
+                 "text": r["text"]} for i, r in enumerate(rows, 1)]
+
+    def apply(self, changes, known: list[dict], source: str, ref: str, day: str) -> list[dict]:
+        """Save what /v1/remember found. Returns what changed: {"id", "op": new | changed | forgot}."""
+        by = {f"mem{i}": r["id"] for i, r in enumerate(known, 1)}
+        out: list[dict] = []
+        for c in changes if isinstance(changes, list) else []:
+            op, old = c.get("op"), memories.get(self.store, by.get(c.get("id"), ""))
+            text, hidden = memories.clean(c.get("text"))
+            if op != "forget" and (hidden or not text) or op != "add" and not old:
+                continue
+            # What was noted later than this was said is newer, whatever the AI thinks of it.
+            if op != "add" and (source != "chat" or (old["source_date"] or "") > day):
+                if op == "forget" or source == "chat":
+                    continue
+                op = "add"
+            if op == "forget":
+                memories.remove(self.store, [old["id"]])
+                self.was.setdefault(old["id"], old)
+                out.append({"id": old["id"], "op": "forgot"})
+                continue
+            more = {"cues": memories.clean_cues(c.get("when")), "source_ref": ref, "source_date": day}
+            wait = source != "chat" or c.get("private") is True or private(text)
+            if op == "change" and (not wait or private(old["text"])):
+                if memories.digest(text) == old["hash"]:
+                    continue
+                row = memories.change(self.store, old["id"], text=text, kind=c.get("kind"), source=source, **more)
+                if row and old["status"] == "active":
+                    self.was.setdefault(old["id"], old)
+                    out.append({"id": old["id"], "op": "changed" if row["id"] == old["id"] else "forgot"})
+                continue
+            if any(_same(text, r["text"]) for r in self._near(text)):
+                continue
+            row, new = memories.add(self.store, text, str(c.get("kind")), source, chosen=False, status="pending" if wait else "active", **more)
+            if new:
+                out.append({"id": row["id"], "op": "new"})
+        return out
+
+    def _mark(self, item: dict, changes: list[dict]) -> None:
+        """Under the answer: what was noted. The chat keeps its place in the list."""
+        if not changes:
+            return
+        with self.store.lock, self.store.conn:
+            turns = self._turns(item["chat"])
+            for t in turns:
+                if t.get("ts") == item["ts"]:
+                    t.setdefault("mem", {}).setdefault("changes", []).extend(changes)
+                    self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?",
+                                            (json.dumps(turns, ensure_ascii=False), item["chat"]))
+                    return
+
+    # ---- from daily summaries (off by default)
+    def _from_days(self, provider) -> None:
+        from . import diary
+        try:
+            read = json.loads(self.store.get_meta(DAYS) or "[]")
+        except ValueError:
+            read = []
+        for back in range(BACK, 0, -1):        # today isn't over yet
+            day = (date.today() - timedelta(days=back)).isoformat()
+            with self.store.lock:
+                kept = None if day in read else diary.saved(self.store, day)
+            if not kept or not str(kept.get("summary") or "").strip():
+                continue
+            lines = [str(kept["summary"])] + [f"{a.get('label', '')}: {a.get('what', '')}" for a in kept.get("activities") or []
+                                              if isinstance(a, dict)]
+            said = redact_for_ai("\n".join(lines))[:6000]
+            near = self._near(said)
+            found = self._ask(provider, {"task": "day", "said": said, "today": day, "known": self._listed(near)})
+            self.apply(found.get("changes"), near, "diary", day, day)
+            read = (read + [day])[-30:]
+            self.store.set_meta(DAYS, json.dumps(read))
+
+    # ---- when does a memory matter
+    def _cues(self, provider) -> None:
+        for _ in range(40):                    # 1,200 memories in one go are plenty
+            rows = [r for status in ("active", "pending") for r in memories.rows(self.store, status) if not r["cues"]][:scope.MAX_CUED]
+            if not rows or self._closed:
+                return
+            found = self._ask(provider, {"task": "cues", "memories": [redact_for_ai(r["text"]) for r in rows]}).get("cues")
+            for row, words in zip(rows, found if isinstance(found, list) else []):
+                with self.store.lock:
+                    now = memories.get(self.store, row["id"])
+                    if now and now["hash"] == row["hash"]:       # not changed in the meantime
+                        memories.change(self.store, row["id"], cues=memories.clean_cues(words) or "-")
+            if not isinstance(found, list) or len(found) < len(rows):
+                return

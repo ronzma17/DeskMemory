@@ -306,6 +306,10 @@ class RelayProvider(GeminiProvider):
             self.quota_reached = "points"
         return r
 
+    def remember(self, body: dict) -> dict:
+        """What is worth remembering in the user's own words (learn.py). Costs no points."""
+        return self._post(f"{self.url}/v1/remember", body)
+
     def list_models(self) -> list[str]:
         return self._post(f"{self.url}/v1/me").get("models", [])
 
