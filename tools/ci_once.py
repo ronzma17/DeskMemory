@@ -93,32 +93,128 @@ def prepare():
 
 
 def trials():
+    """What a friend goes through: download, unpack with the Explorer, double-click, agree, play, and one who gives up."""
     import win32api
     m = win32api.EnumDisplaySettings(None, -1)
     m.PelsWidth, m.PelsHeight = 1920, 1080
     print("1920x1080:", win32api.ChangeDisplaySettings(m, 0))
-    taskbar()
-    # the packed one, by double-click as far as possible: old and new again and again
     run("tools/make_game_test.py", "kit.zip", check=True)
+    kit = ROOT / "kit.zip"
+    with open(f"{kit}:Zone.Identifier", "w") as f:                   # as a browser marks what it downloads
+        f.write("[ZoneTransfer]\r\nZoneId=3\r\n")
     away = Path(os.environ["RUNNER_TEMP"]) / "测试 文件夹"
-    zipfile.ZipFile(ROOT / "kit.zip").extractall(away)
-    folder = next(away.iterdir())
-    subprocess.run(["cmd", "/c", str(folder / "开始测试.cmd"), "--stay", "--game", "python.exe", "--parts", ",".join(["idle,old,new"] * 4)], timeout=60)
-    time.sleep(50)
-    p = game(500, "--free")
-    show("with the game in front")
-    for wait in (3, 40, 25, 25):                      # the first one starts it
-        time.sleep(wait)
-        for up in (0, 2):
-            win32api.keybd_event(0x77, 0, up, 0)
-            time.sleep(.06)
-    end = time.monotonic() + 420
+    away.mkdir()
+    began = time.monotonic()
+    subprocess.run(["powershell", "-NoProfile", "-Command",
+                    "$s = New-Object -ComObject Shell.Application; $to = $s.NameSpace($env:TO);"
+                    "$to.CopyHere($s.NameSpace($env:KIT).Items(), 0x14); Start-Sleep 3"],
+                   env={**os.environ, "KIT": str(kit), "TO": str(away)}, timeout=240)
+    folder = away / "DeskMemory游戏测试"
+    files = [f for f in folder.rglob("*") if f.is_file()]
+    print(f"unpacked by the Explorer in {time.monotonic() - began:.0f} s:", len(files), "files;", [f.name for f in folder.iterdir()])
+    start = folder / "开始测试.cmd"
+    for f in (start, folder / "app/python.exe", folder / "app/game_test.py"):
+        try:
+            print("  mark on", f.name, repr(open(f"{f}:Zone.Identifier").read()))
+        except OSError as e:
+            print("  no mark on", f.name, e.errno)
+
+    # a double-click on the marked file: what does Windows ask?
+    os.startfile(start)
+    time.sleep(10)
+    windows("after the double-click")
+    read_screen()
+    subprocess.run(["taskkill", "/f", "/im", "cmd.exe"], capture_output=True)
+
+    # agreed; then the way over "Do you want to allow this app to make changes", which this machine doesn't ask
+    subprocess.run(["powershell", "-NoProfile", "-Command", "Get-ChildItem -Recurse -File $env:TO | Unblock-File"], env={**os.environ, "TO": str(away)})
+    tool = folder / "app/game_test.py"
+    pretend = ("import ctypes, runpy, sys; ctypes.windll.shell32.IsUserAnAdmin = lambda: 0;"
+               f"sys.argv = [{str(tool)!r}, '--game', 'python.exe', '--parts', 'idle,old,new', '--seconds', '10']; runpy.run_path({str(tool)!r}, run_name='__main__')")
+
+    def begin():
+        since = time.monotonic()
+        code = subprocess.run([str(folder / "app/python.exe"), "-X", "utf8", "-c", pretend], cwd=ROOT, timeout=60).returncode
+        print(f"asked for an administrator: exit {code} after {time.monotonic() - since:.1f} s")
+        time.sleep(45)
+        windows("ready")
+        p = game(150, "--free")
+        press()
+        return p
+    p = begin()
+    end = time.monotonic() + 120
     while not (folder / "结果.txt").exists() and time.monotonic() < end:
-        time.sleep(2)
-    show("at the end")
-    print([(f.name, f.stat().st_size) for f in folder.iterdir() if f.is_file()])
+        time.sleep(1)
+    time.sleep(3)
+    windows("at the end")
     print((folder / "结果.txt").read_text(encoding="utf-8-sig"))
+    print("ways:", left())
     p.kill()
+    close_test()
+    time.sleep(2)
+    print("closed:", left())
+
+    # one who gives up halfway
+    (folder / "结果.txt").unlink()
+    p = begin()
+    time.sleep(16)
+    print("halfway:", left())
+    close_test()
+    time.sleep(2)
+    print("2 s after closing the window:", left())
+    time.sleep(25)
+    print("25 s later:", left())
+    p.kill()
+    import shutil
+    shutil.rmtree(folder)
+    print("the folder can be deleted:", not folder.exists())
+
+
+def press():
+    import win32api
+    time.sleep(2)
+    for up in (0, 2):
+        win32api.keybd_event(0x77, 0, up, 0)
+        time.sleep(.06)
+
+
+def close_test():
+    import win32gui
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append(h) if "游戏卡顿测试" in win32gui.GetWindowText(h) else None, None)
+    for h in found:
+        win32gui.PostMessage(h, 0x10, 0, 0)
+    print("closing", len(found), "window")
+
+
+def left():
+    import tempfile
+    import psutil
+    trace = subprocess.run(["logman", "query", "DeskMemory game test", "-ets"], capture_output=True).returncode == 0
+    ours = [(p.pid, p.info["cmdline"][-1][-40:]) for p in psutil.process_iter(["name", "cmdline"])
+            if "游戏测试" in " ".join(p.info["cmdline"] or [])]
+    return {"trace": trace, "programs": ours, "folders": [f.name for f in Path(tempfile.gettempdir()).glob("DM-game-*")]}
+
+
+def windows(when):
+    import win32gui
+    import win32process
+    print(when + ":")
+
+    def one(h, _):
+        if win32gui.IsWindowVisible(h) and win32gui.GetWindowText(h):
+            print("  ", h, repr(win32gui.GetWindowText(h)), win32gui.GetClassName(h), win32gui.GetWindowRect(h), win32process.GetWindowThreadProcessId(h)[1])
+    win32gui.EnumWindows(one, None)
+
+
+def read_screen():
+    from deskmemory.capture import grab_screen
+    from deskmemory.ocr import MultiOcr
+    img = grab_screen()[0]
+    try:
+        print("the screen says:", MultiOcr(["en-US"]).recognize_full(img)[0][:1500])
+    except Exception as e:
+        print("couldn't read the screen:", repr(e))
 
 
 def show(when):

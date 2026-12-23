@@ -12,6 +12,7 @@ encrypted in a temporary folder, which is deleted at the end.
 from __future__ import annotations
 
 import argparse
+import atexit
 import ctypes
 import json
 import os
@@ -198,6 +199,7 @@ def work() -> None:
                     running = None
                 tell("ended", now(), now(), "")
     finally:
+        sys.stdout = sys.stderr = open(os.devnull, "w")      # somebody closed the window: nobody listens any more
         control.stop.set()
         app.join(20)
         shutil.rmtree(folder, ignore_errors=True)
@@ -207,7 +209,8 @@ class Worker:
     def __init__(self):
         self.done, self.log, self.news, self.ending = [], [], threading.Condition(), False      # done: (what, from, to, error)
         self.process = subprocess.Popen([sys.executable, "-X", "utf8", __file__, "--work"], stdin=subprocess.PIPE, encoding="utf-8",
-                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x4000)  # below normal
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        creationflags=0x4000 | 0x08000000)     # below normal; closing our window doesn't kill it
         threading.Thread(target=self._listen, daemon=True).start()
 
     def _listen(self):
@@ -445,6 +448,13 @@ class Keys:
             time.sleep(.02)
 
 
+def whatever_happens(do) -> None:
+    """Do this at the end, also if somebody closes the window halfway."""
+    atexit.register(do)
+    whatever_happens.kept = ctypes.WINFUNCTYPE(c_int32, c_uint32)(lambda _: do() or 0)       # Windows doesn't keep it for us
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(whatever_happens.kept, 1)
+
+
 def beep(times: int = 1, tone: int = 900) -> None:
     for _ in range(times):
         ctypes.windll.kernel32.Beep(tone, 180)
@@ -527,6 +537,7 @@ def test(args) -> int:
     say(f"开始了：{name}")
     beep()
     trace = Trace(Path(args.out) / "原始记录.etl")
+    whatever_happens(trace.stop)                                    # Windows would go on writing for ever
     time.sleep(3)
     began = now()
     for part in args.parts.split(","):
