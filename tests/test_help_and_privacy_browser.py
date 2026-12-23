@@ -21,6 +21,8 @@ def desktop(browser, tmp_path):
         window.fetch = async (url, opts = {}) => {
             if (url === "/api/privacy")
                 return Response.json({apps:[], titles:[], sites:[], folders:[], files:[], seen:[]});
+            if (url === "/api/capture/consent" && opts.method === "POST")
+                return Response.json({capture_enabled:JSON.parse(opts.body).enabled});
             if (url === "/api/settings" && opts.method === "POST") {
                 const patch = JSON.parse(opts.body);
                 changes.push(patch);
@@ -51,16 +53,53 @@ def desktop(browser, tmp_path):
     assert not errors
 
 
-def test_general_and_privacy_share_one_revocable_ai_permission(desktop):
+@pytest.mark.parametrize("choice", ("welNext", "welLocal", "welNo"))
+def test_welcome_waits_for_confirmation_before_saving_ai_choice(desktop, choice):
+    page = desktop
+    page.set_viewport_size({"width": 800, "height": 520})
+    page.evaluate("""() => {
+        Object.assign(settings, {capture_supported:true, capture_enabled:null, offer_mac_login:false});
+        playWelcome();
+    }""")
+    primary = page.locator("#welNext")
+    playwright.expect(primary).to_be_focused()
+    playwright.expect(primary).to_have_text("开启记录和 AI 自动整理")
+    playwright.expect(page.locator("#welSay .consent")).to_contain_text("AI 服务商")
+    for button in ("#welNext", "#welLocal", "#welNo"):
+        playwright.expect(page.locator(button)).to_be_in_viewport(ratio=1)
+    assert page.evaluate("[settings.capture_enabled, changes]") == [None, []]
+    if choice == "welNext":
+        page.keyboard.press("Enter")
+    else:
+        page.locator("#" + choice).click()
+    playwright.expect(primary).to_have_count(0)
+    assert page.evaluate("settings.capture_enabled") is (choice != "welNo")
+    assert page.evaluate("changes") == ([{"ai_enabled": True}] if choice == "welNext" else [])
+
+
+def test_only_general_controls_automatic_ai_and_remembers_the_choice(desktop):
     page = desktop
     page.evaluate('openSettings("general")')
     playwright.expect(page.locator("#autoTodo")).to_be_checked()
     switch = page.get_by_role("checkbox", name="AI 自动整理", exact=True)
+
+    def visit_privacy_and_return():
+        before = page.evaluate("changes")
+        page.locator("#sPriv").click()
+        playwright.expect(page.locator("#autoDiagTitle")).to_be_visible()
+        playwright.expect(page.locator("#manageAI")).to_have_count(0)
+        playwright.expect(page.get_by_role("heading", name="后台 AI 数据权限")).to_have_count(0)
+        page.locator("#sGeneral").click()
+        playwright.expect(switch).to_be_visible()
+        assert page.evaluate("changes") == before
+
     playwright.expect(switch).not_to_be_checked()
     for word in ("每日小结", "周报", "待办", "还没回复的邮件", "AI 服务商"):
         playwright.expect(page.locator("#autoAIDesc")).to_contain_text(word)
     switch.click()
     page.locator("dialog.privacyChoice [data-no]").click()
+    playwright.expect(switch).not_to_be_checked()
+    visit_privacy_and_return()
     playwright.expect(switch).not_to_be_checked()
     assert page.evaluate("changes") == []
     switch.click()
@@ -69,29 +108,15 @@ def test_general_and_privacy_share_one_revocable_ai_permission(desktop):
     playwright.expect(switch).to_be_checked()
     assert page.evaluate("changes") == [{"ai_enabled": True}]
 
-    page.locator("#sPriv").click()
-    permission = page.locator("#manageAI")
-    playwright.expect(permission).to_have_text("撤回授权")
-    permission.click()
-    playwright.expect(permission).to_have_text("允许访问")
-    grant = permission.inner_text()
-    permission.click()
-    page.locator("dialog.privacyChoice [data-no]").click()
-    playwright.expect(permission).to_be_enabled()
-    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}]
-
-    permission.click()
-    page.locator("dialog.privacyChoice [data-yes]").click()
-    playwright.expect(permission).to_have_text("撤回授权")
-    page.locator("#sGeneral").click()
+    visit_privacy_and_return()
     playwright.expect(switch).to_be_checked()
     switch.click()
     playwright.expect(switch).to_be_enabled()
     playwright.expect(switch).not_to_be_checked()
+    visit_privacy_and_return()
+    playwright.expect(switch).not_to_be_checked()
     playwright.expect(page.locator("#autoTodo")).to_be_checked()
-    page.locator("#sPriv").click()
-    playwright.expect(permission).to_have_text(grant)
-    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}] * 2
+    assert page.evaluate("changes") == [{"ai_enabled": True}, {"ai_enabled": False}]
 
 
 def test_failed_ai_write_restores_the_saved_choice(desktop):

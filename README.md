@@ -83,12 +83,12 @@ the app. Only remember the gist? Ask AI in plain words.
   first-year target is an estimate. Older versions may lack support for
   layered pictures or incremental screenshots.
   [See the retention and testing notes](docs/SMART_STORAGE.md).
-- **Background AI.** With your permission and an eligible plan or gift,
+- **Automatic AI summaries and tasks.** Choose **Record and organize with AI**
+  during setup or turn it on in **Settings → General**. With an eligible plan or gift,
   DeskMemory sends relevant record text to the model provider to generate
-  daily summaries, weekly reports and to-dos. You can change this in Settings →
-  General → Automatic AI summaries and tasks or Settings → Privacy →
-  Background AI access. Spending Credits on suggested questions requires
-  a separate opt-in in Settings → General.
+  daily summaries, weekly reports and to-dos. You can turn it off in
+  **Settings → General**. Spending Credits on suggested questions requires
+  a separate opt-in there.
 - **Optional online features.** Ask and Chats work independently of background
   AI access. A regular AI question can share its text, recent messages,
   relevant records and selected attachment text with the model provider.
