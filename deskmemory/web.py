@@ -3690,7 +3690,7 @@ class Api:
                 self._paused.running.discard(resume_id)
 
     def web_answer(self, body: dict) -> dict:
-        """The user's reply to "may the AI search for this?" (web search set to ask first)."""
+        """The user's reply to "may the AI open this page?"."""
         with self._progress_lock:
             progress = self._chat_progress.get(str(body.get("c", ""))) or {}
             wait = progress.get("_wait")
@@ -3701,9 +3701,9 @@ class Api:
         return {"ok": True}
 
     def _approve_web(self, progress, wanted):
-        """wanted: [{"query"} for a search, {"page", "query"} for a page]"""
+        """wanted: [{"page", "query"}], pages whose address the user hasn't given in this chat."""
         wait = {"id": secrets.token_hex(8), "event": threading.Event(), "yes": False}
-        stage = "confirm_web" if any("page" not in x for x in wanted) else "confirm_pages" if len(wanted) > 1 else "confirm_page"
+        stage = "confirm_pages" if len(wanted) > 1 else "confirm_page"
         with self._progress_lock:
             progress.update(stage=stage, confirm={"id": wait["id"], "wanted": wanted}, _wait=wait)
         wait["event"].wait(WEB_CONFIRM_S)          # no reply: answer without the web
@@ -3767,7 +3767,7 @@ class Api:
         # keeps the choices it was sent with (they are in its checkpoint).
         features = account.get("features") or []
         asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
-        if "auto_web" in features and explicit and web in ("auto", "ask") and (web == "auto" or chat):
+        if "auto_web" in features and explicit and web == "auto":
             asker.web = web
             if account.get("web"):             # how much one question may look up, by the plan
                 asker.lookups = account["web"]

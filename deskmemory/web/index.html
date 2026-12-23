@@ -2950,14 +2950,9 @@
   #f:not(.ai) #webBtn { display:none }
   .composer #cIn { min-width:0 }
   .crow .webToggle { margin-bottom:2px }
-  .webChoice { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; margin:8px 0; cursor:pointer;
-    border:1.5px solid var(--line); border-radius:8px; background:var(--panel) }
-  .webChoice:has(input:checked) { border-color:var(--edge); box-shadow:2px 2px 0 var(--hard) }
-  .webChoice input { margin:3px 0 0; accent-color:var(--accent) }
-  .webChoice b { display:block; font-size:14px } .webChoice small { color:var(--muted); font-size:12.5px; line-height:1.5 }
   .webConfirm { margin-top:10px; padding:12px 14px; max-width:420px; border:1.5px solid var(--edge); border-radius:8px;
     background:var(--panel); box-shadow:2px 2px 0 var(--hard); overflow-wrap:anywhere }
-  .webConfirm .row { display:flex; gap:8px; margin-top:10px; scroll-margin-bottom:16px } .webConfirm b { display:block } .webConfirm small + b, .webConfirm b + b { margin-top:8px }
+  .webConfirm .row { display:flex; gap:8px; margin-top:10px; scroll-margin-bottom:16px } .webConfirm b { display:block } .webConfirm small + b { margin-top:8px }
   .webConfirm small { display:block; color:var(--muted); font-size:12.5px; line-height:1.5 }
   .webTurns { margin:10px 0 4px; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; background:var(--paper);
     font-size:13px; line-height:1.7; overflow-wrap:anywhere }
@@ -6650,7 +6645,7 @@ function showAttached() {
 const webSelected = () => pref("webSearch", false) === true;
 const webHint = fromTop => document.querySelector(fromTop ? "#tools .askSharing" : "#cForm .askSharing");
 function paintWebButtons() {
-  const auto = autoWeb(), mode = webModeName(webMode() || "auto"), online = !auto && webSelected();
+  const auto = autoWeb(), online = !auto && webSelected();
   const price = me?.own_key ? localPrice("Billed to your Google API key", "使用你的 Google API 密钥计费", "使用你的 Google API 金鑰計費") : t("faq6a");
   const sharing = localPrice("Only this question goes to Gemini and Google Search.",
     "只将本次问题发送给 Gemini 和 Google 搜索。", "只將本次問題傳給 Gemini 和 Google 搜尋。");
@@ -6659,10 +6654,11 @@ function paintWebButtons() {
   for (const id of ["webBtn", "cWeb"]) {
     const button = $(id);
     if (!button) continue;
-    button.querySelector(".webLabel").textContent = auto ? mode : "Online";
-    button.setAttribute("aria-pressed", String(auto ? webMode() !== "off" : online));
-    button.setAttribute("aria-label", auto ? mode : "Online · " + t("webSearch"));
-    button.title = auto ? t("webSearch") : sharing + " " + price;
+    const label = auto ? localPrice("Web", "联网", "聯網") : "Online";
+    button.querySelector(".webLabel").textContent = label;
+    button.setAttribute("aria-pressed", String(auto ? webOn() : online));
+    button.setAttribute("aria-label", auto ? label : "Online · " + t("webSearch"));
+    button.title = auto ? webAbout() : sharing + " " + price;
     const hint = webHint(id === "webBtn");
     hint.title = online ? price : "";
     // Your own Google key: only Gemini, and on a free key Google may learn from what it gets.
@@ -6670,52 +6666,35 @@ function paintWebButtons() {
     delete hint.dataset.invalid;
   }
 }
-// Servers that let the AI search by itself replace the per-question switch with a standing choice.
+// Servers that let the AI search by itself: the button says whether it may go online when it has to.
 const autoWeb = () => !!me?.signed_in && Array.isArray(me.features) && me.features.includes("auto_web");
-const webMode = () => ["auto","ask","off"].includes(pref("webMode", "")) ? pref("webMode", "") : "";
-const webModeName = mode => ({
-  auto: localPrice("Web: Auto", "联网：自动", "聯網：自動"),
-  ask: localPrice("Web: Ask first", "联网：先问我", "聯網：先問我"),
-  off: localPrice("Web: Off", "联网：关闭", "聯網：關閉")})[mode];
-function webModeDialog() {
-  const d = document.createElement("dialog"), now = webMode() || "auto", { searches: n, pages: m } = me?.web || { searches: 5, pages: 5 };
-  d.className = "privacyChoice webMode";
-  const choice = (mode, name, note) => `<label class="webChoice"><input type="radio" name="webMode" value="${mode}"${mode === now ? " checked" : ""}>
-    <span><b>${name}</b><small>${note}</small></span></label>`;
-  d.innerHTML = `<h2>${t("webSearch")}</h2><p>${localPrice(
-    "The AI searches the web when it needs current information, and reads pages it finds or links you send. Only the search terms, the address and what to look for are sent, not your screenshots, attachments or chats. They may include details from your question, such as your city. Whatever you pick, it still looks in your own records.",
-    "需要最新信息时，AI 会自己上网查，也会打开搜到的网页和你发的链接。只发送搜索词、网址和要找的内容，不发送截图、附件和聊天记录。里面可能带有你问题中的信息，比如所在城市。不管选哪个，都照常查你电脑里的记录。",
-    "需要最新資訊時，AI 會自己上網查，也會打開搜到的網頁和你傳的連結。只傳送搜尋詞、網址和要找的內容，不傳送截圖、附件和聊天記錄。裡面可能帶有你問題中的資訊，例如所在城市。不管選哪個，都照常查你電腦裡的記錄。")}</p>
-    ${choice("auto", localPrice("Auto (recommended)", "自动（推荐）", "自動（推薦）"), localPrice(
-      "Only when needed. Search terms, sources and pages are listed under the answer.",
-      "AI 判断需要时才查，回答下面会列出搜索词、来源和看过的网页。", "AI 判斷需要時才查，回答下面會列出搜尋詞、來源和看過的網頁。"))}
-    ${choice("ask", localPrice("Ask me first", "每次先问我", "每次先問我"), localPrice(
-      "Shows you the search terms or the address and waits for your OK.", "查之前给你看搜索词或网址，你同意后再查。", "查之前給你看搜尋詞或網址，你同意後再查。"))}
-    ${choice("off", localPrice("Off", "关闭", "關閉"), localPrice(
-      "Answers from your records and what the AI already knows.", "只用你的记录和 AI 自己的知识回答。", "只用你的記錄和 AI 自己的知識回答。"))}
-    <div class="meta">${localPrice(
-      `20 Credits per search with sources, up to ${n} searches per question. 5 Credits per page it reads, up to ${m} pages. A PDF with many pages costs more. The answer itself uses Credits as usual.`,
-      `每次搜到来源扣 20 点，每个问题最多查 ${n} 次。打开网页每页扣 5 点，最多 ${m} 页，页数很多的 PDF 会更贵。回答本身照常按用量扣点。`,
-      `每次搜到來源扣 20 點，每個問題最多查 ${n} 次。打開網頁每頁扣 5 點，最多 ${m} 頁，頁數很多的 PDF 會更貴。回答本身照常按用量扣點。`)}</div>
-    <div class="row"><button class="btn dark" data-yes>${localPrice("Done", "完成")}</button></div>`;
-  return new Promise(resolve => {
-    d.querySelector("[data-yes]").onclick = () => d.close(d.querySelector("input:checked").value);
-    d.onkeydown = e => e.stopPropagation();
-    d.onclose = () => {
-      d.remove();
-      if (d.returnValue) { setPref("webMode", d.returnValue); paintWebButtons(); }
-      resolve(d.returnValue);
-    };
-    document.body.appendChild(d);
-    d.showModal();
-  });
+const webOn = () => pref("webMode", "auto") !== "off";
+function webAbout() {
+  if (!webOn()) return localPrice(
+    "Web is off. The AI answers from your own records and what it already knows.\nClick to turn it on.",
+    "联网已关闭，AI 只用你电脑里的记录和自己的知识回答。\n点一下开启。",
+    "聯網已關閉，AI 只用你電腦裡的記錄和自己的知識回答。\n點一下開啟。");
+  const { searches: n, pages: m } = me?.web || { searches: 5, pages: 5 };
+  return localPrice(
+    `Web is on. The AI looks in your own records and goes online only when it needs to, also to read pages it finds or links you send.
+Only search terms, addresses and what to look for are sent, not your screenshots, attachments or chats. They may include details from your question, such as your city.
+20 Credits per search with sources, 5 per page it reads, more for a long PDF. Up to ${n} searches and ${m} pages per question.
+Click to turn it off.`,
+    `联网已开启。AI 会查你电脑里的记录，需要时才上网，也会打开搜到的网页和你发的链接。
+只发送搜索词、网址和要找的内容，不发送截图、附件和聊天记录。里面可能带有你问题中的信息，比如所在城市。
+每次搜到来源扣 20 点，打开网页每页扣 5 点，很长的 PDF 会更贵。每个问题最多搜 ${n} 次、看 ${m} 页。
+点一下关闭。`,
+    `聯網已開啟。AI 會查你電腦裡的記錄，需要時才上網，也會打開搜到的網頁和你傳的連結。
+只傳送搜尋詞、網址和要找的內容，不傳送截圖、附件和聊天記錄。裡面可能帶有你問題中的資訊，例如所在城市。
+每次搜到來源扣 20 點，打開網頁每頁扣 5 點，很長的 PDF 會更貴。每個問題最多搜 ${n} 次、看 ${m} 頁。
+點一下關閉。`);
 }
 document.addEventListener("input", e => {
   if ((e.target.id === "q" || e.target.id === "cIn") && webHint(e.target.id === "q")?.hasAttribute("data-invalid")) paintWebButtons();
 });
 function toggleWebSearch() {
-  if (autoWeb()) { if (!document.querySelector(".webMode")) webModeDialog(); return; }
-  setPref("webSearch", !webSelected());
+  if (autoWeb()) setPref("webMode", webOn() ? "off" : "auto");
+  else setPref("webSearch", !webSelected());
   paintWebButtons();
 }
 window.addEventListener("langchange", paintWebButtons);
@@ -6893,7 +6872,6 @@ function chatWaitText(stage) {
     forget_memory: ["Forgetting that", "正在删掉这条记忆", "正在刪掉這項記憶"],
     search_past_chats: ["Looking through earlier chats", "正在查找以前的对话", "正在查找以前的對話"],
     search_this_chat: ["Looking back in this chat", "正在往前翻这个对话", "正在往前翻這個對話"],
-    confirm_web: ["Search the web for this?", "可以上网查这个吗？", "可以上網查這個嗎？"],
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
@@ -6905,7 +6883,7 @@ function chatWait(ts) {
     <i class="dots" aria-hidden="true"></i>
     <div class="waitLabel" role="status">${chatWaitText("prepare")}</div></div>`;
 }
-// "Ask me first": the answer waits on this computer until the search terms or addresses are approved.
+// An address from the browsing history or an earlier chat is opened only once the user agrees. The answer waits.
 function confirmWeb(box, cid, ask) {
   const old = box.parentNode.querySelector(".webConfirm");
   if (old && old.dataset.id === ask?.id) return;
@@ -6913,10 +6891,9 @@ function confirmWeb(box, cid, ask) {
   if (!ask) return;
   const card = document.createElement("div");
   card.className = "webConfirm"; card.dataset.id = ask.id;
-  const pages = ask.wanted.every(w => w.page);
-  card.innerHTML = ask.wanted.map(w => w.page ? `<b>${esc(w.page)}</b><small>${esc(w.query)}</small>` : `<b>${esc(w.query)}</b>`).join("") +
-    `<div class="row"><button type="button" class="btn sm dark" data-yes>${pages ? localPrice("Open", "打开", "打開") : localPrice("Search", "上网查", "上網查")}</button>
-    <button type="button" class="btn sm" data-no>${pages ? localPrice("Don’t open", "不用打开", "不用打開") : localPrice("Don’t search", "不用查")}</button></div>`;
+  card.innerHTML = ask.wanted.map(w => `<b>${esc(w.page)}</b><small>${esc(w.query)}</small>`).join("") +
+    `<div class="row"><button type="button" class="btn sm dark" data-yes>${localPrice("Open", "打开", "打開")}</button>
+    <button type="button" class="btn sm" data-no>${localPrice("Don’t open", "不用打开", "不用打開")}</button></div>`;
   for (const b of card.querySelectorAll("button")) b.onclick = () => {
     card.querySelectorAll("button").forEach(x => x.disabled = true);
     api("/api/ask/web", {c:cid, id:ask.id, yes:"yes" in b.dataset}).catch(showErr);
@@ -7539,13 +7516,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (!q || document.body.classList.contains("locked")) return;
   online = !autoWeb() && !fromQuick && online && !declinesWeb(q);
   if (online && !checkWebQuery(q, fromTop)) return;
-  let web = "off";
-  if (autoWeb() && !declinesWeb(q)) {
-    if (document.querySelector(".webMode")) return;
-    const before = chatId;
-    web = webMode() || await webModeDialog() || "off";      // explained once, before anything is sent
-    if (changed() || before !== chatId || document.body.classList.contains("locked")) return;
-  }
+  const web = autoWeb() && webOn() && !declinesWeb(q) ? "auto" : "off";
   if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread;                        // this chat, even if you open another one
   if (asking[cid]) return;

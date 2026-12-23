@@ -1,14 +1,15 @@
-"""The web search choice, the ask-first card and the sources under an answer, in a real page."""
+"""The web button, the card before a page is opened and the sources under an answer, in a real page."""
 from types import SimpleNamespace
 
 from deskmemory import __main__ as cli
+from deskmemory.addresses import Addresses
 from deskmemory.ask import Asker
 from server import memory_scope as scope
 from test_chat_ui_memory import _desktop
 from test_phone_ui import browser, playwright  # noqa: F401
 
 
-def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
+def test_one_button_says_whether_the_ai_may_go_online(browser, tmp_path, monkeypatch):
     queries = []
 
     def make_asker(cfg, store, relay_model, *, interactive=False):
@@ -25,14 +26,14 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
 
     monkeypatch.setattr(cli, "make_asker", make_asker)
     with _desktop(browser, tmp_path) as (page, api):
-        account = {"signed_in": True, "user": "fixture", "plan": "pro", "ai": True,
+        account = {"signed_in": True, "user": "fixture", "plan": "max", "ai": True, "web": {"searches": 10, "pages": 10},
                    "features": ["assistant", "auto_web"]}
         real = api._settings()
         real.ai_provider = "relay"
         monkeypatch.setattr(api, "_settings", lambda: real)
         monkeypatch.setattr(api, "_me_real", lambda **kw: account)
         # The Online switch of an earlier version was on. It never sends a question to the web only again.
-        page.evaluate("setPref('webSearch', true); me.features = ['assistant','auto_web']; fillModels()")
+        page.evaluate("setPref('webSearch', true); me.features = ['assistant','auto_web']; me.web = {searches:10, pages:10}; fillModels()")
         sent, ask = [], api.ask
         monkeypatch.setattr(api, "ask", lambda *a, **kw: sent.append((kw["online"], kw["web"])) or ask(*a, **kw))
 
@@ -40,37 +41,34 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
             page.fill("#cIn", text)
             page.click("#cSend")
 
-        # Explained once, before the first question leaves the page.
-        send("When does Example close?")
-        page.locator(".webMode").wait_for()
-        assert "still looks in your own records" in page.locator(".webMode").inner_text()
-        assert not page.locator("#chatScroll .me").count()
-        page.locator(".webMode input[value=ask]").check()
-        page.click(".webMode [data-yes]")
-        card = page.locator(".webConfirm")
-        playwright.expect(card.locator("b")).to_have_text("example <b>hours</b>")
-        assert not queries
-        card.locator("[data-yes]").click()
+        web = page.locator("#cWeb")
+        assert (web.inner_text().strip(), web.get_attribute("aria-pressed")) == ("Web", "true")       # on from the start
+        about = web.get_attribute("title")
+        assert "looks in your own records" in about and "20 Credits" in about and "Up to 10 searches and 10 pages" in about
+        send("When does Example close?")                                   # and nothing to answer before the first question
         links = page.locator(".webTurns a")
         playwright.expect(links).to_have_text("example.org")
         assert links.get_attribute("href") == "https://www.example.org/a" and len(queries) == 1
-        assert page.locator("#cWeb").inner_text().strip() == "Web: Ask first"
+        assert not page.locator("dialog[open]").count()
 
+        web.click()
+        assert web.get_attribute("aria-pressed") == "false" and "what it already knows" in web.get_attribute("title")
+        assert page.locator("#webBtn").get_attribute("aria-pressed") == "false" and not page.locator("dialog[open]").count()
         send("And tomorrow?")
-        card.locator("[data-no]").click()
         playwright.expect(page.locator("#ans1")).to_contain_text("21:30")
         assert len(queries) == 1 and page.locator(".webTurns").count() == 1
 
-        page.click("#cWeb")
-        page.locator(".webMode input[value=auto]").check()
-        page.click(".webMode [data-yes]")
-        send("And on Sunday?")
+        web.click()
+        send("不要联网，周一呢？")                                            # said in the question: off just this once
         playwright.expect(page.locator("#ans2")).to_contain_text("21:30")
-        assert len(queries) == 2
-        send("不要联网，周一呢？")
+        assert len(queries) == 1 and web.get_attribute("aria-pressed") == "true"
+        send("And on Sunday?")
         playwright.expect(page.locator("#ans3")).to_contain_text("21:30")
         assert len(queries) == 2
-        assert sent == [(False, "ask"), (False, "ask"), (False, "auto"), (False, "off")]
+        assert sent == [(False, "auto"), (False, "off"), (False, "off"), (False, "auto")]
+        for lang, label in (("zh-Hans", "联网"), ("zh-Hant", "聯網")):
+            page.evaluate("l => { LANG = l; paintWebButtons(); }", lang)
+            assert web.inner_text().strip() == label and "20 " in web.get_attribute("title")
 
 
 def test_code_tables_and_copying(browser, tmp_path):
@@ -113,6 +111,8 @@ def test_pages_on_the_card_and_under_the_answer(browser, tmp_path, monkeypatch):
         return Asker(store, SimpleNamespace(model="demo", step=step, open_page=open_page, public_search=None, spent=6)), ""
 
     monkeypatch.setattr(cli, "make_asker", make_asker)
+    # As if both addresses came from the browsing history: those need a yes.
+    monkeypatch.setattr(Addresses, "page", lambda self, url: (url, True))
     with _desktop(browser, tmp_path) as (page, api):
         account = {"signed_in": True, "user": "fixture", "plan": "max", "ai": True, "web": {"searches": 10, "pages": 10},
                    "features": ["assistant", "auto_web"]}
@@ -126,14 +126,9 @@ def test_pages_on_the_card_and_under_the_answer(browser, tmp_path, monkeypatch):
             page.fill("#cIn", text)
             page.click("#cSend")
 
-        send("When? http://www.example.org/a https://members.example.com/b")
-        dialog = page.locator(".webMode")
-        playwright.expect(dialog).to_contain_text("up to 10 searches per question")
-        playwright.expect(dialog).to_contain_text("5 Credits per page it reads, up to 10 pages")
-        dialog.locator("input[value=ask]").check()
         size = page.viewport_size
         page.set_viewport_size({"width": 720, "height": 480})
-        dialog.locator("[data-yes]").click()
+        send("When? http://www.example.org/a https://members.example.com/b")
         card = page.locator(".webConfirm")
         playwright.expect(card.locator("b")).to_have_text(["http://www.example.org/a", "https://members.example.com/b"])
         assert page.evaluate("""() => { const all = document.querySelector("#chatScroll"), low = x => x.getBoundingClientRect().bottom;

@@ -16,7 +16,8 @@ are those of `memory_scope.tokens`; Claude counts up to 1.7 times as many.
 
 ## The user's records come first
 
-The web setting (Auto, Ask first, Off) decides only whether the AI may go online as well. A question about
+The Web button decides only whether the AI may go online as well. It is on until the user turns it off, and its
+tooltip says what is sent and what it costs. A question about
 people, accounts, addresses or numbers is looked up in the records first, also when nothing in it says "my".
 The web comes in for what is public and still missing. The earlier Online switch, which asked the web and
 nothing else, is left only where automatic search isn't offered: with a Google key of your own, or when the server

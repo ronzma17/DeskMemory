@@ -633,9 +633,9 @@ class Asker:
         self.lang = ""
         # 12-23: ordinary questions are answered too, not only questions about the records.
         self.assistant = False
-        self.web = "off"                    # may the AI look things up online: "auto", "ask" (each time) or "off"
+        self.web = "off"                    # may the AI look things up online: "auto" or "off"
         self.lookups = {"searches": scope.MAX_WEB_SEARCHES, "pages": 0}      # for one question. The server says how many
-        self.approve_web = lambda wanted: False  # shows [{"query"} or {"page"}], True once the user agrees
+        self.approve_web = lambda wanted: False  # shows [{"page", "query"}], True once the user agrees
         self.addresses = Addresses()        # the web pages that came up in this chat
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
@@ -815,20 +815,18 @@ class Asker:
                     told[i] = row
                 else:
                     ask = row.pop("ask")
-                    jobs.append((i, row, ask or self.web == "ask"))
+                    jobs.append((i, row, ask))
                     ans.web.append(row)
         if asked := [row for _, row, ask in jobs if ask]:
             t0 = time.monotonic()
-            allowed = self.approve_web([{k: row[k] for k in ("page", "query") if k in row} for row in asked])
+            allowed = self.approve_web([{k: row[k] for k in ("page", "query")} for row in asked])
             self.waited += time.monotonic() - t0
             if not allowed:
                 for row in asked:
                     row["declined"] = True
-                told.update((i, {"error": "the user chose not to look this up online; answer without it"})
+                told.update((i, {"error": "the user chose not to open this; answer without it"})
                             for i, row, ask in jobs if ask)
                 jobs = [job for job in jobs if not job[2]]
-                if self.web == "ask":
-                    self.web = self.checkpoint["web"] = "off"       # asked once is enough for one question
         if jobs:
             self.on_stage(scope.PAGE_TOOL if all("page" in row for _, row, _ in jobs) else scope.WEB_TOOL)
 
@@ -847,7 +845,7 @@ class Asker:
     def _wanted(self, tool, args, ans) -> dict:
         """One search or page the AI asks for: its row in ans.web, or an error."""
         page = tool == scope.PAGE_TOOL
-        if self.web not in ("auto", "ask") or not hasattr(self.provider, "public_search"):
+        if self.web == "off" or not hasattr(self.provider, "public_search"):
             return {"error": "web search is off"}
         words = " ".join(redact_for_ai(str(args.get("look_for" if page else "query") or "")).split())[:300]
         url, ask = self.addresses.page(str(args.get("url") or "")) if page else ("", False)
@@ -1020,7 +1018,7 @@ class Asker:
         pairs = [] if earlier else _history(history, self.assistant)
         started = time.monotonic()
         today = today or datetime.now().strftime("%Y-%m-%d %A")
-        web = self.assistant and self.web in ("auto", "ask")
+        web = self.assistant and self.web == "auto"
         if not self.assistant:
             self.notebook, self.past_chats = None, False
         masked = self.addresses.given if self.assistant else redact_for_ai

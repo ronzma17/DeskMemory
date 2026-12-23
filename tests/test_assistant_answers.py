@@ -62,15 +62,6 @@ def test_at_most_three_different_searches(run):
     assert sorted(queries) == ["a", "b", "c"] and [w["query"] for w in a.web] == ["a", "b", "c"]
 
 
-def test_ask_first_shows_the_exact_query_and_no_means_no(run):
-    shown = []
-    a, _, queries = run([call("a"), call("b")], [{"text": "好"}], web="ask",
-                        approve=lambda q: shown.append(q) or False)
-    assert shown == [[{"query": "a"}, {"query": "b"}]] and not queries and a.text == "好"      # one question for one round
-    a, _, queries = run([call("a")], [{"text": "好"}], web="ask", approve=lambda q: True)
-    assert queries == ["a"]
-
-
 @pytest.mark.parametrize("quota", [None, "points"])
 def test_a_failed_search_never_loses_the_answer(run, quota):
     def fail(query):
@@ -124,7 +115,7 @@ def test_saying_yes_to_an_offer_reaches_the_model(run, reply):
 def test_only_searches_that_ran_are_logged(run):
     a, _, _ = run([call("a")], [{"text": "好"}])
     assert a.memory["searches"] == [{"tool": scope.WEB_TOOL, "query": "a", "returned": 1}]
-    a, _, _ = run([call("a")], [{"text": "好"}], web="ask", approve=lambda q: False)
+    a, _, _ = run([call("a")], [{"text": "好"}], web="off")
     assert a.memory["searches"] == []
 
 
@@ -148,7 +139,7 @@ def test_an_answer_from_records_is_still_masked(run, tmp_path):
     assert "hunter2" not in a.text
 
 
-@pytest.mark.parametrize("web", ["auto", "ask", "off"])
+@pytest.mark.parametrize("web", ["auto", "off"])
 def test_people_and_accounts_are_looked_up_in_the_records_whatever_the_web_setting(run, tmp_path, web):
     """12-23: with Online on, "these three mailboxes" only went to the public web and found nothing."""
     store = Store(tmp_path / "t.db", bytes(range(32)))

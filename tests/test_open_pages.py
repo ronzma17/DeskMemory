@@ -116,18 +116,6 @@ def test_a_page_from_the_browsing_history_needs_a_yes(run):
     assert r.opened == [("https://wiki.example.com/plan", "讲了什么")]
 
 
-def test_ask_first_shows_everything_of_a_round_at_once(run):
-    go, told = run
-    rounds = ([search("a"), page("https://b.example.com/2")], [search("c")], [says("好")])
-    question = "看看 https://b.example.com/2"
-    r = go(*rounds, web="ask", question=question, approve=lambda wanted: True)
-    assert r.asked == [[{"query": "a"}, {"page": "https://b.example.com/2", "query": "讲了什么"}], [{"query": "c"}]]
-    assert r.searched == ["a", "c"] and len(r.opened) == 1
-    r = go(*rounds, web="ask", question=question)
-    assert len(r.asked) == 1 and not r.searched and not r.opened                       # no means no, for the whole question
-    assert "web search is off" in told(r)["error"] and all(w["declined"] for w in r.answer.web)
-
-
 def test_the_server_says_how_many(run):
     go, told = run
     links = [f"https://a.example.com/{i}" for i in range(9)]
