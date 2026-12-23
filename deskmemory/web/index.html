@@ -2197,10 +2197,26 @@
   .vbtn.vfav { font-size: 17px; } .vbtn.vfav.on { background: #FFD84D; color: #1d1d1b; }
 
   /* ---- chats page: list of conversations + the conversation, composer at the bottom ---- */
-  .chatpage { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; height: calc(100vh / var(--z, 1) - 158px); }
-  @media (max-width: 760px) { .chatpage { grid-template-columns: 1fr; height: auto; } .chatlist { max-height: 200px; } }
-  .chatlist { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-  .chis { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 4px; }
+  /* Let the header size itself (Ask tools, account row, zoom). Only the two
+     lists scroll. The composer takes its own space below the messages. */
+  body:has(#main > .chatpage) { display:flex; flex-direction:column; overflow:clip; }
+  body:has(#main > .chatpage) > header { flex:none; }
+  .wrap:has(> #main > .chatpage) {
+    flex:1; width:100%; min-height:0; container:chatShell / size;
+    display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+  }
+  .wrap:has(.chatpage) nav.side {
+    grid-area:2 / 1; width:184px; position:static; max-height:100%; scrollbar-width:none;
+  }
+  #main:has(> .chatpage) {
+    grid-area:2 / 2; min-height:0; padding:16px 20px 16px 14px; container-type:size;
+  }
+  .chatpage { display:grid; height:100%; grid-template-columns:clamp(158px,27%,250px) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr); gap:clamp(10px,1.7cqw,18px); }
+  .chatlist { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; }
+  .chis { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding-right:4px; }
+  .chis, #chatScroll { overscroll-behavior:contain; }
+  .chis > *, #chatScroll > * { flex-shrink:0; }
   .chi { display: flex; align-items: center; border-radius: 8px; border: 1.5px solid transparent; }
   .chi.on { border-color: var(--edge); background: var(--panel); box-shadow: 2px 2px 0 var(--hard); }
   .chi:hover:not(.on) { background: var(--panel); }
@@ -2211,11 +2227,11 @@
   .ic:hover { background: var(--line); color: var(--ink); }
   .chi .ic { opacity: 0; } .chi:hover .ic, .chi.on .ic { opacity: 1; }
   .chatmain { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-  .chatmain .chat { position: relative; flex: 1; overflow-y: auto; max-width: none; padding: 4px 8px 16px 2px; }
+  .chatmain .chat { position: relative; flex: 1; min-height: 0; overflow-y: auto; max-width: none; padding: 4px 8px 16px 2px; }
   .chatmain .chat > * { max-width: 860px; }
   .chatmain .chat .me { margin-left: auto; }
   .chatmain .srcbig .pic { max-height: 360px; width: auto; max-width: 100%; display: block; }
-  .composer { display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1.5px solid var(--edge);
+  .composer { flex:none; width:100%; margin-inline:auto; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1.5px solid var(--edge);
               border-radius: 12px; box-shadow: 3px 3px 0 var(--hard); max-width: 860px; }
   .composer textarea { flex: 1; border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 15px;
                        line-height: 1.5; padding: 6px 6px; max-height: 180px; color: var(--ink); }
@@ -2814,7 +2830,7 @@
   #phoneError { color:var(--err); margin-top:10px }
   #phoneError:empty { display:none }
   .askSharing { flex-basis:100%; font-size:12px; color:var(--muted); line-height:1.4; overflow-wrap:anywhere; }
-  .composer .askSharing { margin-top:4px; }
+  .composer .askSharing { flex:none; margin-top:4px; }
   .webToggle { display:inline-flex; align-items:center; gap:5px; flex:none; position:relative; cursor:pointer;
     min-height:34px; padding:0 10px; border-radius:9px; border:1.5px solid transparent;
     color:var(--muted); background:transparent; font-size:12.5px; font-weight:650; }
@@ -3158,13 +3174,75 @@
     .box.ai .seg button { flex:1; justify-content:center; }
   }
   main { container: content / inline-size; }
-  .chatpage { min-height: 380px; }
+  .chatmain { container:conversation / size; }
+  .composer #cIn { max-height:clamp(36px, 100cqh - 190px, 180px); }
+  @media (max-width: 1200px), (max-height: 750px) {
+    body:has(#main > .chatpage) .pet { display:none; }
+  }
+  /* At minimum window height, avoid duplicating the sharing line above the chat. */
+  @media (max-height: 670px) {
+    body:has(.chatpage) header .bar { padding-bottom:5px; row-gap:4px; }
+    body:has(.chatpage) header .center { gap:4px; }
+    body:has(.chatpage) #tools.on { padding-bottom:2px; gap:4px; }
+    body:has(.chatpage) #tools .askSharing:not([data-invalid]) { display:none; }
+    body:has(.chatpage) #tools:has([data-invalid]) > :not(.askSharing) { display:none; }
+    body:has(.chatpage) #f.ai { flex-wrap:nowrap; }
+    body:has(.chatpage) #f.ai .seg { flex-basis:auto; }
+    body:has(.chatpage) #f.ai .seg button { flex:none; white-space:nowrap; }
+    @container compactHeader (max-width: 459px) {
+      body.framed:has(.chatpage) header .bar { padding-top:5px; }
+      body.framed:has(.chatpage) header .brand { display:none; }
+      body.framed:has(.chatpage) header .acct { order:-2; flex-basis:100%; margin-right:102px; }
+    }
+    body:has(.chatpage) #tools .asktool b { max-width:92px; }
+    body:has(.chatpage) #tools .asktool .sk { display:none; }
+    body:has(.chatpage) .bar > :is(.acct,.brand) { min-height:34px; }
+  }
+  @container chatShell (max-width: 960px) {
+    .wrap:has(.chatpage) nav.side { width:54px; flex-direction:column; flex-wrap:nowrap; padding:10px 6px; }
+    nav.side #mainNav button { justify-content:center; padding:8px 0; }
+    nav.side #mainNav button > :not(svg) { display:none; }
+    #main:has(> .chatpage) { padding:10px 12px; }
+  }
+  @container chatShell (max-width: 620px) or (max-height: 375px) {
+    .wrap:has(.chatpage) nav.side { grid-area:1 / 1 / 2 / -1; width:100%; max-width:none; padding:4px 10px 0; }
+    nav.side #mainNav { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:2px; }
+    nav.side #mainNav button { justify-content:center; padding:5px 0; min-width:0; }
+    nav.side #mainNav button > :not(svg) { display:none; }
+    #main:has(> .chatpage) { grid-column:1 / -1; padding:8px 12px 10px; }
+  }
+  @container content (max-width: 530px) {
+    .chatpage { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(48px,17cqh,80px) minmax(0,1fr); gap:6px; }
+    .chatlist { flex-direction:row; align-items:center; }
+    #cNew { flex:0 0 auto; max-width:35%; padding:6px; }
+    .chis { height:100%; min-width:0; }
+    .cht { padding-block:4px; }
+  }
+  @container content (max-width: 530px) and (max-height: 320px) {
+    .chatpage { grid-template-rows:36px minmax(0,1fr); }
+    .cht > span { display:none; }
+    .cht { padding-block:2px; }
+    #cNew { min-height:30px; padding:4px; }
+  }
+  @container conversation (max-width: 420px) or (max-height: 330px) {
+    .composer { padding:6px; gap:2px; }
+    .composer .ctools { gap:4px; padding:2px 0; }
+    .composer .asktool { padding-inline:6px; height:30px; }
+    .composer .asktool b { max-width:94px; }
+    .composer .asktool .chev { display:none; }
+    .composer .asktool .sk { display:none; }
+    .composer .askSharing { margin-top:2px; }
+    .composer .webToggle { padding-inline:6px; }
+  }
+  @container conversation (max-height: 250px) {
+    .composer .askSharing:not([data-invalid]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .composer #cIn { max-height:36px; }
+  }
   .chatmain .chat, .sum, .rnotes, .rmeta { overflow-wrap: anywhere; }
   @container content (max-width: 910px) {
   }
   @container content (max-width: 660px) {
-    .chatpage, .rmd { grid-template-columns: minmax(0, 1fr); height: auto; }
-    .chatlist { max-height: 180px; }
+    .rmd { grid-template-columns: minmax(0, 1fr); height: auto; }
     .rside { position: static; }
   }
   @container content (max-width: 460px) {
@@ -5706,7 +5784,7 @@ function setPage(p) {
   }
   document.querySelectorAll("#mainNav button").forEach(b=>{
     const title=b.querySelector("span[data-t]")?.textContent;if(title){
-      if(String(p).startsWith("set:")) b.title=title;
+      if(p==="chats" || String(p).startsWith("set:")) b.title=title;
       else { b.removeAttribute("title"); delete b.dataset.fullHint; }
       b.setAttribute("aria-label",title);
     }
@@ -5891,7 +5969,6 @@ document.addEventListener("input", e => {
 function toggleWebSearch() {
   setPref("webSearch", !webSelected());
   paintWebButtons();
-  if (this === $("cWeb") && webSelected()) webHint(false).scrollIntoView({block:"nearest"});
 }
 window.addEventListener("langchange", paintWebButtons);
 $("webBtn").onclick = toggleWebSearch;
@@ -6205,6 +6282,7 @@ function renderChat(pending, typeLast) {
   const list = chatList.map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">${cxIcon("📌")}</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${c.pinned ? grip() : ""}</div>`).join("");
+  const listTop = document.querySelector(".chatlist .chis")?.scrollTop || 0;
   const turns = thread.map(turnHtml).join("");
   mainFor("chats").innerHTML = `<div class="chatpage">
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
@@ -6222,6 +6300,7 @@ function renderChat(pending, typeLast) {
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
+  document.querySelector(".chatlist .chis").scrollTop = listTop;
   watchChatWait(chatId);
   checkChatCredits();
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
@@ -6233,7 +6312,7 @@ function renderChat(pending, typeLast) {
   $("cModelBtn").onclick = () => modelMenu($("cModelBtn"));
   paintModel();
   showAttached();
-  $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); $("cIn").focus(); };
+  $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); };
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
   wireChatDrag();
   document.querySelectorAll("[data-menu]").forEach(b => b.onclick = (e) => { e.stopPropagation(); chatMenu(b); });
@@ -6260,7 +6339,7 @@ function renderChat(pending, typeLast) {
   wireJumps();
   if (typeLast) typeOut(thread.length - 1);
   follow();
-  if (!pending) box.focus();
+  if (!pending) box.focus({preventScroll:true});
   pollPending();
 }
 // keep the newest question in view: at the top once its answer is longer than the screen
@@ -6278,6 +6357,7 @@ function typeOut(k) {
   let n = 0; clearInterval(typing);
   el.innerHTML = `<span class="caret"></span>`;
   typing = setInterval(() => {
+    if (!el.isConnected) { clearInterval(typing); typing = null; return; }
     n = Math.min(full.length, n + step);
     el.innerHTML = md(esc(full.slice(0, n))) + `<span class="caret"></span>`;
     follow();
@@ -6319,8 +6399,7 @@ function checkWebQuery(q, fromTop) {
   const input = $(fromTop ? "q" : "cIn"), hint = webHint(fromTop);
   hint.dataset.invalid = "true";
   input.focus();
-  // When both composers are open the chat footer can sit below the viewport.
-  const reveal = () => hint.scrollIntoView({block:"nearest"});
+  const reveal = () => { if (fromTop) hint.scrollIntoView({block:"nearest"}); };
   if (tooLong) {
     hint.textContent = localPrice("Shorten your question to 1,200 characters to search online.",
       "联网搜索的问题不能超过 1200 个字，请缩短后发送。", "聯網搜尋的問題不能超過 1200 個字，請縮短後傳送。");
@@ -15192,7 +15271,7 @@ async function editSave() {
   const paint = () => {
     raf = 0;
     const sh = sc.scrollHeight, ch = sc.clientHeight;
-    const show = sh > ch + 2 && !document.body.classList.contains("auth");
+    const show = sh > ch + 2 && !sc.classList.contains("auth") && !$("chatScroll");
     bar.classList.toggle("on", show); if (!show) return;
     const H = bar.clientHeight;
     const h = Math.max(44, H * ch / sh), top = (H - h) * sc.scrollTop / (sh - ch);

@@ -187,3 +187,63 @@ def test_online_buttons_share_the_setting_and_send_typed_text(open_composers, ap
     for rim in page.locator(".webToggle .webRim rect").all():
         assert "stroke-dasharray" in rim.evaluate("r => getComputedStyle(r).transitionProperty")
         assert rim.evaluate("r => getComputedStyle(r).transitionDuration") != "0s"
+
+
+def test_chat_scrolls_titles_and_messages_without_moving_composer(open_composers):
+    page = open_composers()
+    page.evaluate("""() => {
+        document.body.classList.add("framed");
+        renderAccount();
+        chatList = Array.from({length:32}, (_, i) => ({
+            id:i ? "chat-"+i : chatId, title:i+" "+ "Long conversation title ".repeat(5), updated:1800000000-i
+        }));
+        thread = Array.from({length:20}, (_, i) => ({
+            q:"Question "+i, answer:"A detailed reply with several lines of text. ".repeat(12)
+        }));
+        renderChat();
+    }""")
+    page.click("#webBtn")
+    page.fill("#cIn", "A multiline draft.\n" * 12)
+    for width, height, font, mode in [
+        (1280, 760, "m", "ask"), (680, 720, "m", "ask"),
+        (500, 720, "m", "ask"), (680, 720, "m", "search"),
+        (420, 520, "xl", "ask"), (1120, 760, "xl", "ask"),
+    ]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate("""async ([font, mode]) => {
+            document.documentElement.dataset.font = font;
+            setMode(mode);
+            await Promise.all($("tools").getAnimations().map(a=>a.finished));
+            await document.fonts.ready;
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        }""", [font, mode])
+        layout = page.evaluate("""() => {
+            const list = document.querySelector(".chis"), chat = $("chatScroll"), form = $("cForm");
+            const bottom = () => form.getBoundingClientRect().bottom;
+            const before = bottom();
+            list.scrollTop = chat.scrollTop = 0;
+            list.scrollTop = list.scrollHeight;
+            const titleOffset = list.scrollTop;
+            const onlyList = titleOffset > 0 && !chat.scrollTop && before === bottom();
+            chat.scrollTop = chat.scrollHeight;
+            return {
+                outer:document.body.scrollHeight - document.body.clientHeight,
+                moved:document.body.scrollTop,
+                gap:innerHeight - bottom(),
+                separate:onlyList && chat.scrollTop > 0 && list.scrollTop === titleOffset && before === bottom(),
+                overlap:chat.getBoundingClientRect().bottom - form.getBoundingClientRect().top,
+                scrollable:[list, chat].every(el=>el.clientHeight > 0 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+            };
+        }""")
+        case = (width, height, font, mode, layout)
+        assert layout["outer"] <= 2 and layout["moved"] == 0, case
+        assert layout["scrollable"] and layout["separate"], case
+        assert layout["overlap"] <= 1 and -1 <= layout["gap"] < 60, case
+        assert page.locator("#pgBar").is_hidden(), case
+        for selector in (".chis", "#chatScroll", "#cForm", "#cIn", "#cSend", ".composerFoot", "#cForm .askSharing"):
+            playwright.expect(page.locator(selector)).to_be_in_viewport(ratio=0.99, timeout=1000)
+    # Refreshing the displayed answer must not reset the independent list position.
+    before = page.locator(".chis").evaluate("el => {el.scrollTop = 156; return el.scrollTop}")
+    assert before > 0
+    page.evaluate("renderChat()")
+    assert page.locator(".chis").evaluate("el => el.scrollTop") == pytest.approx(before, abs=1)

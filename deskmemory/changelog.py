@@ -29,9 +29,12 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
     {"version": "1.0.6", "date": "2026-12-23", "items": {
-        "en": ["In Ask and Chat, select Online and send your question to search the web without a second confirmation."],
-        "zh-Hans": ["在问 AI 和聊天里，选中 Online 后发送问题即可联网搜索，不再弹出确认框。"],
-        "zh-Hant": ["在問 AI 和聊天裡，選取 Online 後傳送問題即可聯網搜尋，不再顯示確認視窗。"]}},
+        "en": ["In Ask and Chat, select Online and send your question to search the web without a second confirmation.",
+               "The chat input stays at the bottom of the window. Messages and conversation titles scroll independently."],
+        "zh-Hans": ["在问 AI 和聊天里，选中 Online 后发送问题即可联网搜索，不再弹出确认框。",
+                    "聊天输入框固定在底部，聊天内容和左侧对话列表可分别滚动。"],
+        "zh-Hant": ["在問 AI 和聊天裡，選取 Online 後傳送問題即可聯網搜尋，不再顯示確認視窗。",
+                    "聊天輸入框固定在底部，聊天內容和左側對話清單可分別捲動。"]}},
     {"version": "1.0.5", "date": "2026-12-23", "items": {
         "en": [
             "Use Alt+V for Clipboard, Alt+1–9 to paste, Alt+` for a screenshot, Alt+M for Quick Search and Alt+P to pause or resume recording. On Mac, use Option in place of Alt.",
