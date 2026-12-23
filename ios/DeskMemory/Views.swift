@@ -89,6 +89,7 @@ struct RootView: View {
         .sheet(isPresented: $settings) {
             SettingsPage(session: connection.session)
         }
+        .modifier(ImportOffer(importer: connection.importer, ready: active))
         .environmentObject(inbox)
         .environmentObject(chats)
         .environmentObject(cloud)
@@ -397,6 +398,7 @@ private struct SettingsPage: View {
                     Section {
                         ComputerNameRow(originalName: connection.isDemo ? Demo.session.name : session.name)
                             .disabled(pairing)
+                        ImportRow().disabled(pairing)
                         if connection.isSnapshot {
                             if let date = connection.snapshotDate {
                                 LabeledContent(wording("Copy created", "副本生成于"),

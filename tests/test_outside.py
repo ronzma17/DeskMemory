@@ -277,6 +277,124 @@ def test_the_same_reminders_from_two_computers_are_kept_once(tmp_path):
     dst.close(), src.close()
 
 
+# ---- the same thing from two sources ------------------------------------------------------------------
+@pytest.fixture
+def both(store, tmp_path, apple):
+    """A Mac that is connected, with "Buy milk" (a) and "Report" (b) in Reminders."""
+    outside.refresh(store, tmp_path, "apple", connect="ab")
+    return store
+
+
+def phone(store, *lists, n=1, key="p" * 32, **found):
+    return outside.receive(store, {"id": key, "n": n, "off": False, "lists": list(lists) or None, "events": None, **found}, "zh-Hans")
+
+
+def test_a_mac_and_an_iphone_make_one_to_do(both, tmp_path, apple):
+    today = datetime.now().strftime("%Y-%m-%d")
+    assert phone(both, home(reminder("a"), reminder("x", "Only on the phone"), key="P1"))["todos"] == 1
+    have = todos(both, today)
+    assert sorted(have) == ["Buy milk", "Only on the phone", "Report"] and outside.summary(both)["iphone"]["todos"] == 2
+    # changed on the Mac, then here. What the phone still remembers doesn't bring the old words back
+    apple.found["lists"][0]["items"][0] = reminder("a", "Buy oat milk", notes="2 l")
+    outside.refresh(both, tmp_path, "apple")
+    diary.update_loop(both, today, have["Buy milk"]["id"], "set", item={"notes": "the green one"})
+    phone(both, home(reminder("a"), key="P1"), n=2)
+    phone(both, home(reminder("a", "Buy oat milk", notes="2 l"), key="P1"), n=3)
+    o = todos(both, today)["Buy oat milk"]
+    assert (o["id"], o["notes"]) == (have["Buy milk"]["id"], "the green one")
+    # changed again, and the phone is the first to say so
+    phone(both, home(reminder("a", "Buy oat milk", notes="3 l"), key="P1"), n=4)
+    assert todos(both, today)["Buy oat milk"]["notes"] == "3 l"
+    # finished on either side
+    phone(both, home(key="P1"), n=5, done={"a"})
+    assert todos(both, today)["Buy oat milk"]["status"] == "done"
+
+
+def test_deleted_only_when_nobody_has_it_any_more(both, tmp_path, apple):
+    today = datetime.now().strftime("%Y-%m-%d")
+    phone(both, home(reminder("a"), key="P1"))
+    apple.found["lists"][0]["items"][0] = reminder("a", "Buy oat milk")
+    outside.refresh(both, tmp_path, "apple")                                  # still "not touched by you" for both
+    for n in (2, 3):
+        phone(both, home(key="P1"), n=n)
+        assert outside.for_phone(both)["again"] is (n == 2)
+    assert "Buy oat milk" in todos(both, today)
+    del apple.found["lists"][0]["items"][0]
+    for _ in range(2):
+        outside.refresh(both, tmp_path, "apple")
+    assert set(todos(both, today)) == {"Report"}
+    phone(both, home(reminder("b", "Report"), key="P1"), n=4)
+    diary.update_loop(both, today, todos(both, today)["Report"]["id"], "delete")
+    phone(both, home(reminder("b", "Report"), key="P1"), n=5)
+    assert not todos(both, today)                                             # deleted here stays deleted
+
+
+def test_undo_leaves_what_the_other_one_brought_in(both, tmp_path):
+    today = datetime.now().strftime("%Y-%m-%d")
+    phone(both, home(reminder("a"), reminder("x", "Only on the phone"), key="P1"))
+    assert outside.undo(both, "iphone") == {"kept": 0} and set(todos(both, today)) == {"Buy milk", "Report"}
+    phone(both, home(reminder("a"), reminder("x", "Only on the phone"), key="P1"), key="q" * 32)
+    assert outside.undo(both, "apple") == {"kept": 0} and set(todos(both, today)) == {"Buy milk", "Only on the phone"}
+
+
+def test_the_same_words_and_date_from_another_app_are_one(store, monkeypatch):
+    outside.sync_todos(store, "microsoft", [home(reminder("m1", "Pay rent", due="2027-01-01", notes="by card"), reminder("m2", "Call"))], now=NOW)
+    new, _ = outside.sync_todos(store, "iphone", [home(
+        reminder("p1", "Pay rent", due="2027-01-01"), reminder("p2", "Pay rent", due="2027-02-01"), reminder("p3", "Call"), reminder("p4", "Call"))], now=NOW)
+    rows = [(o["text"], o["due"], o["notes"]) for o in diary.loops(store, DAY)]
+    assert new == 2 and sorted(rows) == [("Call", "", ""), ("Call", "", ""), ("Pay rent", "2027-01-01", "by card"), ("Pay rent", "2027-02-01", "")]
+
+
+def test_one_copy_of_an_event_on_both(both, tmp_path, apple):
+    def there(key, title, hour, cal="P", source="iphone"):
+        start = datetime.now().replace(hour=hour, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        return outside.event(source, f"{key}/{cal}", title, start, start + timedelta(hours=1), False)
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    titles = lambda: [(e["title"], e["time"]) for e in outside.between(both, day, day)]
+    apple.found["events"] = [there("e", "Standup", 9, "M", "apple")]
+    outside.refresh(both, tmp_path, "apple")
+    phone(both, events=[there("e", "Standup", 8), there("f", "Yoga", 19)])        # not opened since it moved to 9
+    assert titles() == [("Standup", "09:00"), ("Yoga", "19:00")]
+    outside.sync_events(both, "microsoft", [there("ms", "Yoga", 19, source="microsoft")], datetime.now())
+    assert titles() == [("Standup", "09:00"), ("Yoga", "19:00")] and len(outside.search(both, "yoga")) == 1
+    outside.stop(both, "apple")                                                   # the phone goes on alone
+    phone(both, n=2, events=[there("e", "Standup", 10), there("f", "Yoga", 19)])
+    assert titles() == [("Standup", "10:00"), ("Yoga", "19:00")]
+    outside.refresh(both, tmp_path, "apple", connect="cd")
+    assert titles() == [("Standup", "09:00"), ("Yoga", "19:00")]
+
+
+def test_what_was_stopped_here_stays_away(store):
+    lists = home(reminder("a"))
+    assert outside.for_phone(store) == {"id": "", "ask": "", "on": False, "n": 0, "again": False}
+    outside.ask_phone(store)
+    assert outside.for_phone(store)["ask"]
+    assert phone(store, lists)["changed"] and outside.for_phone(store) == {"id": "p" * 32, "ask": "", "on": True, "n": 1, "again": False}
+    assert phone(store, home(reminder("a", "Late")))["changed"] is False          # n = 1 again: that was the same file
+    for away in (lambda: outside.stop(store, "iphone"), lambda: outside.undo(store, "iphone"), store.delete_everything):
+        away()
+        assert phone(store, lists, n=9)["state"] == "off" and not outside.summary(store)
+        assert outside.for_phone(store)["on"] is False
+        key = outside.new_id() * 2                                                # tapped again on the phone
+        assert phone(store, lists, key=key)["state"] == "ok"
+        assert phone(store, key=key, n=2, off=True)["state"] == "off" and not outside.summary(store)      # stopped there
+        assert phone(store, lists, key="p" * 32)["state"] == "ok"
+    assert len(diary.loops(store, datetime.now().strftime("%Y-%m-%d"))) == 1
+
+
+def test_a_mac_and_a_pc_joining_have_one_of_each(tmp_path):
+    a, b = (tmp_path / n for n in "ab")
+    a.mkdir(), b.mkdir()
+    dst, src = Store(a / "screenmemory.db", bytes(32)), Store(b / "screenmemory.db", bytes(32))
+    outside.sync_todos(dst, "iphone", [home(reminder("a", "Report"), reminder("c", "Yours"))], now=NOW)
+    sync(src, home(reminder("a", "Report"), reminder("b", "Only there"), reminder("c", "Yours")), now=NOW - timedelta(days=3))
+    diary.update_loop(src, "2026-12-20", todos(src, "2026-12-20")["Yours"]["id"], "set", item={"notes": "changed there"})
+    merge.merge(src, b, dst, a)
+    assert sorted(o["text"] for d in diary._days_with_loops(dst) for o in diary.loops(dst, d)) == ["Only there", "Report", "Yours", "Yours"]
+    assert sync(dst, home(reminder("a", "Report"), reminder("b", "Only there"), reminder("c", "Yours")))[0] == 0
+    dst.close(), src.close()
+
+
 def wait(api):
     for _ in range(200):
         s = api.import_data({"action": "sources"})

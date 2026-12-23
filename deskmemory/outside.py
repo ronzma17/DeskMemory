@@ -1,14 +1,15 @@
 """To-dos and calendar events copied from other apps, and kept up to date (Apple's Reminders and
-Calendar on a Mac, Microsoft To Do and Outlook). One way only: nothing is ever written back there.
+Calendar on a Mac or an iPhone, Microsoft To Do and Outlook). One way only: nothing is ever written back there.
 
 outside_events  a read-only copy of the calendars, a year back and a year ahead
 outside_todos   which of our to-dos is which reminder over there. The to-do itself lives with all the
                 others (diary.py): edit it, tick it, delete it like any other.
     home    the list it is in over there
-    marks   what each field looked like over there last time. Only what changed THERE is copied
-            again, so what you changed here stays
+    marks   what each field looked like over there last time ("at": when a change was last copied). Only
+            what changed THERE is copied again, so what you changed here stays
     mine    the to-do as it was last written from here: still the same = you haven't touched it
     state   "" | done (ticked, because it was done there) | away (not there any more, seen once) | gone
+The same reminder can come from two of them, like this Mac and an iPhone: one to-do, linked twice.
 
 A reader (mac_eventkit.read, microsoft.read) answers
     {"state": "ok" | "denied" | "ask" (this Mac never asked you) | "signin" | "offline" | "error" | "unavailable",
@@ -17,6 +18,7 @@ A reader (mac_eventkit.read, microsoft.read) answers
      "done": {ids that were finished there},
      "events": [...] or None,
      "window": (first, last)}                               the days those events were read for, if not all of span()
+An iPhone reads its own and sends the same (phone_import.py), so it goes to receive() instead of refresh().
 """
 from __future__ import annotations
 
@@ -60,8 +62,9 @@ CREATE TABLE IF NOT EXISTS outside_todos (
 );
 """
 EVENT = ("id", "source", "item", "calendar", "color", "title", "place", "url", "all_day", "start", "until", "day", "last_day")
-SOURCES = ("apple", "microsoft")
+SOURCES = ("apple", "microsoft", "iphone")
 CONNECTED = "outside"        # meta: {source: {"id", "since", "at", "full", "state", "denied", "lists": [the lists made for it]}}
+PHONE = "outside_iphone"     # meta: {"id": the connection the iPhone made last, "ask": new when the phone should show its Import page}
 SPAN = 365                   # days of calendar kept up to date, back and ahead
 MAX_EVENTS = 20_000
 PER_DAY = 300                # a day keeps 500 at most (diary.set_loops): leave room for what you add yourself
@@ -85,6 +88,12 @@ def _connect(store, source: str, conn: dict | None) -> None:
     store.set_meta(CONNECTED, json.dumps({**every, **({source: conn} if conn else {})}, ensure_ascii=False))
 
 
+def live(store) -> set:
+    """The ones that are still read. A Mac's connection also comes with a backup of that Mac."""
+    return {s for s, c in connections(store).items()
+            if c.get("state", "ok") == "ok" and (s != "apple" or sys.platform == "darwin")}
+
+
 def summary(store) -> dict:
     """For the page: what is connected, and how much came from it."""
     with store.lock:
@@ -98,7 +107,7 @@ def refresh(store, data_dir, source: str, lang: str = "en", *, connect: str = ""
     """Read the source and bring our copy up to date. connect = the new connection's id, the first time:
     only then may the computer ask the person for permission.
     {"state", "denied", "todos": new ones, "changed": anything to draw again}"""
-    if source not in SOURCES:
+    if source not in FRESH:
         raise ValueError("unknown source")
     with _ONE:
         with store.lock:
@@ -131,17 +140,57 @@ def refresh(store, data_dir, source: str, lang: str = "en", *, connect: str = ""
                 if now_conn and found["state"] in ("denied", "ask", "signin"):
                     _connect(store, source, {**now_conn, "state": found["state"]})
                 return {"state": found["state"], "denied": found.get("denied", []), "changed": False}
-            conn = {"lists": [], "since": now.timestamp(), **(now_conn or {}), "id": connect or now_conn["id"],
-                    "at": now.timestamp(), "state": "ok", "denied": found.get("denied", [])}
-            new, changed = 0, False
-            if found.get("lists") is not None:
-                new, changed = sync_todos(store, source, found["lists"], found.get("done", ()), lang, now, conn["lists"])
-            if found.get("events") is not None:
-                changed |= sync_events(store, source, found["events"], now, found.get("window"))
-                if full:
-                    conn["full"] = now.timestamp()
-            _connect(store, source, conn)
-        return {"state": "ok", "denied": conn["denied"], "todos": new, "changed": changed}
+            return _bring_in(store, source, found, {**(now_conn or {}), "id": connect or now_conn["id"]}, lang, now, full)
+
+
+def _bring_in(store, source: str, found: dict, conn: dict, lang: str, now: datetime, full: bool) -> dict:
+    conn = {"lists": [], "since": now.timestamp(), **conn, "at": now.timestamp(), "state": "ok", "denied": found.get("denied", [])}
+    new, changed = 0, False
+    if found.get("lists") is not None:
+        new, changed = sync_todos(store, source, found["lists"], found.get("done", ()), lang, now, conn["lists"])
+    if found.get("events") is not None:
+        changed |= sync_events(store, source, found["events"], now, found.get("window"))
+        if full:
+            conn["full"] = now.timestamp()
+    _connect(store, source, conn)
+    return {"state": "ok", "denied": conn["denied"], "todos": new, "changed": changed}
+
+
+def _phone(store) -> dict:
+    return {"id": "", "ask": "", **json.loads(store.get_meta(PHONE) or "{}")}
+
+
+def ask_phone(store) -> None:
+    """The iPhone shows its Import page the next time it's opened."""
+    with store.lock:
+        store.set_meta(PHONE, json.dumps({**_phone(store), "ask": new_id()}))
+
+
+def receive(store, found: dict, lang: str = "en") -> dict:
+    """What a paired iPhone read and sent. found["id"] is new every time Import is tapped there, and "n" goes up
+    with every update. Once a connection was stopped, undone or deleted here, what still comes in for it is left out."""
+    with _ONE, store.lock:
+        old, phone = connections(store).get("iphone"), _phone(store)
+        mine = (old or {}).get("id") == found["id"]
+        if not mine and found["id"] == phone["id"] or mine and found["n"] <= old.get("n", 0):
+            return {"state": "ok" if mine else "off", "changed": False}
+        if found.get("off"):                                   # stopped on the phone
+            result = {"state": "off", "changed": mine}
+            if mine:
+                _connect(store, "iphone", None)
+        else:
+            result = _bring_in(store, "iphone", found, {**(old or {}), "id": found["id"], "n": found["n"]}, lang, datetime.now(), True)
+        store.set_meta(PHONE, json.dumps({"id": found["id"], "ask": ""}))
+        return result
+
+
+def for_phone(store) -> dict:
+    """Goes to the iPhone with its to-dos (phone_todos.py): what arrived, and whether it should go on.
+    again = something isn't there any more. One more look tells whether it was deleted or still loading."""
+    phone, conn = _phone(store), connections(store).get("iphone") or {}
+    on = bool(conn) and conn["id"] == phone["id"]
+    again = on and store.conn.execute("SELECT 1 FROM outside_todos WHERE source = 'iphone' AND state = 'away' LIMIT 1").fetchone()
+    return {**phone, "on": on, "n": conn.get("n", 0) if on else 0, "again": bool(again)}
 
 
 def stop(store, source: str) -> None:
@@ -157,12 +206,14 @@ def undo(store, source: str) -> dict:
     with _ONE, store.lock:
         made = connections(store).get(source, {}).get("lists", [])
         days, dropped, kept = _Days(store), [], 0
+        others = _Others(store, source, days)
         for link in _links(store, source).values():
             o = days.find(link)
-            if o and _shape(o) != link["mine"]:
+            shared = bool(o) and any(x["state"] != "gone" for x in others.of(link, o["id"]))
+            if o and not shared and _shape(o) != link["mine"]:
                 kept += 1                           # still known: importing again won't add it twice
                 continue
-            if o:
+            if o and not shared:                    # another app brought it in too: it's still here because of that one
                 days.remove(link["day"], o["id"])
             dropped.append((source, link["item"]))
         days.save()
@@ -271,11 +322,56 @@ class _Days:
             diary.set_loops(self.store, day, self.days[day])
 
 
+class _Others:
+    """The links of the other sources, to find what they already brought in."""
+
+    def __init__(self, store, source: str, days: _Days):
+        self.live = live(store) - {source}
+        self.links = [{**x, "source": s} for s in SOURCES if s != source for x in _links(store, s).values()]
+        self.was = [x["mine"] for x in self.links]
+        self.items = {x["item"]: x for x in self.links}
+        self.words, self.todos = {}, {}
+        for x in self.links:
+            o = days.find(x)
+            self.todos.setdefault((x["day"], o["id"] if o else x["todo"]), []).append(x)
+            if x["state"] in ("", "away"):
+                self.words[x["marks"].get("text"), x["marks"].get("when")] = x
+
+    def of(self, link: dict, todo: str) -> list:
+        return self.todos.get((link["day"], todo), [])
+
+    def same(self, item: str, marks: dict, source: str, taken: set) -> dict | None:
+        """A link for a reminder that another source already brought in: Apple's ids are the same on a Mac and
+        an iPhone, otherwise the same words and date."""
+        x = self.items.get(item)
+        known = x is not None
+        x = x or self.words.get((marks["text"], marks["when"]))
+        if not x or (x["day"], x["todo"]) in taken:
+            return None
+        # what is different: a Mac shows it as it is now, an iPhone as it was when you last opened DeskMemory there
+        newer = known and (source != "iphone" or x["source"] not in self.live)
+        return {**{k: x[k] for k in ("day", "todo", "mine")}, "item": item, "state": "",
+                "marks": {**(x["marks"] if newer else marks), "at": 0}}
+
+    def new(self, link: dict, todo: str, marks: dict, changed: list) -> list:
+        """Without what the other source already copied: what you changed here since then stays."""
+        last = max((link, *self.of(link, todo)), key=lambda x: x["marks"].get("at", 0))
+        return changed if last is link else [k for k in changed if last["marks"].get(k) != marks[k]]
+
+    def there(self, link: dict, todo: str) -> bool:
+        return any(x["source"] in self.live and x["state"] in ("", "away") for x in self.of(link, todo))
+
+    def save(self, store) -> None:
+        store.conn.executemany("UPDATE outside_todos SET mine = ? WHERE source = ? AND item = ?",
+                               [(x["mine"], x["source"], x["item"]) for x, mine in zip(self.links, self.was) if x["mine"] != mine])
+
+
 def sync_todos(store, source: str, lists: list[dict], done=(), lang: str = "en", now: datetime | None = None,
                made: list | None = None) -> tuple[int, bool]:
     """(how many are new, whether anything changed)"""
     now, made = now or datetime.now(), [] if made is None else made
     links, days = _links(store, source), _Days(store)
+    others = _Others(store, source, days)
     here = {r["id"]: (r, x) for x in lists for r in x["items"] if r["title"].strip()}
     homes = {x["id"] for x in lists}
     done = set(done) - set(here)
@@ -284,28 +380,41 @@ def sync_todos(store, source: str, lists: list[dict], done=(), lang: str = "en",
     # some apps give a reminder a new id when it moves to another list: the same words and date = the same one
     lost = {(x["marks"]["text"], x["marks"]["when"]): item for item, x in links.items()
             if item not in here and item not in done and x["state"] != "done"}
+    taken = {(x["day"], x["todo"]) for x in links.values()}
+
+    def write(o: dict, link: dict, new: dict) -> None:
+        """Every source that brought it in goes on knowing that you haven't touched it."""
+        before = _shape(o)
+        o.update(new)
+        for x in (link, *others.of(link, o["id"])):
+            if x["mine"] == before:
+                x["mine"] = _shape(o)
+        days.dirty.add(link["day"])
+
     for item, (r, home) in here.items():
         marks, link = _marks(r, home["id"]), links.get(item)
         if link is None:
             old = lost.pop((marks["text"], marks["when"]), None)
-            if old is None:
+            link = {**links.pop(old), "item": item} if old is not None else others.same(item, marks, source, taken)
+            if link is None:
                 fresh.append((item, r, home, marks))
                 continue
-            link = links[item] = {**links.pop(old), "item": item}
-            renamed.append(old)
-        changed = [k for k in marks if marks[k] != link["marks"].get(k)]
+            links[item] = link
+            taken.add((link["day"], link["todo"]))
+            if old is not None:
+                renamed.append(old)
+        changed, at = [k for k in marks if marks[k] != link["marks"].get(k)], link["marks"].get("at", 0)
         o = days.find(link)
+        if o:
+            changed = others.new(link, o["id"], marks, changed)
         reopen = bool(o) and o["status"] == "done" and link["state"] == "done"
         if o and (reopen or changed and o["status"] == "open"):
-            untouched = _shape(o) == link["mine"]
             want = _todo(r, _list_for(store, home, made) if "list" in changed else "", lang, now)
-            o.update({f: want[f] for k in changed for f in _FIELDS[k]})
-            if reopen:                                    # finished there, and open there again
-                o.update(status="open", done_at=None, done_by=None, archived=False)
-            if untouched:
-                link["mine"] = _shape(o)
-            days.dirty.add(link["day"])
-        link.update(home=home["id"], marks=marks, state="", **({"todo": o["id"]} if o else {}))
+            again = {"status": "open", "done_at": None, "done_by": None, "archived": False}
+            # reopen: finished there, and open there again
+            write(o, link, {**{f: want[f] for k in changed for f in _FIELDS[k]}, **(again if reopen else {})})
+            at = now.timestamp()
+        link.update(home=home["id"], marks={**marks, "at": at}, state="", **({"todo": o["id"]} if o else {}))
     for link in list(links.values()):
         if link["item"] in here:
             continue
@@ -313,19 +422,15 @@ def sync_todos(store, source: str, lists: list[dict], done=(), lang: str = "en",
             if link["state"] in ("", "away"):
                 o = days.find(link)
                 if o and o["status"] == "open":
-                    untouched = _shape(o) == link["mine"]
-                    o.update(status="done", done_at=now.timestamp(), done_by="you", archived=False)
+                    write(o, link, {"status": "done", "done_at": now.timestamp(), "done_by": "you", "archived": False})
                     link["todo"] = o["id"]
-                    if untouched:
-                        link["mine"] = _shape(o)
-                    days.dirty.add(link["day"])
                 link["state"] = "done"
         elif link["home"] in homes and link["state"] == "":
             link["state"] = "away"                        # maybe the app is still loading: look again next time
         elif link["home"] in homes and link["state"] == "away":
             o = days.find(link)                           # deleted there. Yours to keep if you worked on it here
             link["state"] = "gone"
-            if o and o["status"] == "open" and _shape(o) == link["mine"]:
+            if o and o["status"] == "open" and _shape(o) == link["mine"] and not others.there(link, o["id"]):
                 days.remove(link["day"], o["id"])
                 renamed.append(link["item"])
                 del links[link["item"]]
@@ -337,6 +442,7 @@ def sync_todos(store, source: str, lists: list[dict], done=(), lang: str = "en",
             "INSERT OR REPLACE INTO outside_todos (source, item, home, day, todo, marks, mine, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [(source, x["item"], x["home"], x["day"], x["todo"], json.dumps(x["marks"]), x["mine"], x["state"])
              for x in links.values() if json.dumps(x, sort_keys=True) != was.get(x["item"])])
+        others.save(store)
     _quiet(store, added, now.timestamp())
     return len(added), bool(days.dirty)
 
@@ -350,7 +456,8 @@ def _add(store, days: _Days, links: dict, fresh: list, lang: str, now: datetime,
         d, o = day.isoformat(), _todo(r, _list_for(store, home, made), lang, now)
         days.items(d).append(o)
         days.dirty.add(d)
-        links[item] = {"item": item, "home": home["id"], "day": d, "todo": o["id"], "marks": marks, "mine": _shape(o), "state": ""}
+        links[item] = {"item": item, "home": home["id"], "day": d, "todo": o["id"],
+                       "marks": {**marks, "at": now.timestamp()}, "mine": _shape(o), "state": ""}
         added.append((d, o))
     return added
 
@@ -395,6 +502,22 @@ def event(source: str, item: str, title: str, start: datetime, until: datetime, 
             "day": f"{start:%Y-%m-%d}" if all_day else "", "last_day": f"{until:%Y-%m-%d}" if all_day else ""}
 
 
+def _one_copy(store, source: str, events: list[dict]) -> list[dict]:
+    """A Mac and an iPhone usually show the same calendars, with the same ids (before the "/"). While this Mac
+    is connected its copy is the one that's up to date. Otherwise it's whichever is read now."""
+    other = {"apple": "iphone", "iphone": "apple"}.get(source)
+    theirs: dict = {}
+    for item, in store.conn.execute("SELECT DISTINCT item FROM outside_events WHERE source = ?", (other,)):
+        theirs.setdefault(item.rpartition("/")[0], []).append(item)
+    if source == "iphone" and "apple" in live(store):
+        return [e for e in events if e["item"].rpartition("/")[0] not in theirs]
+    both = theirs.keys() & {e["item"].rpartition("/")[0] for e in events} if theirs else ()
+    with store.conn:
+        store.conn.executemany("DELETE FROM outside_events WHERE source = ? AND item = ?",
+                               [(other, item) for key in both for item in theirs[key]])
+    return events
+
+
 def sync_events(store, source: str, events: list[dict], now: datetime | None = None, window: tuple | None = None) -> bool:
     """Make our copy of those days the same as the calendars. What is further back than a year stays."""
     now = now or datetime.now()
@@ -403,7 +526,7 @@ def sync_events(store, source: str, events: list[dict], now: datetime | None = N
     a, b = (a + timedelta(days=1)).timestamp(), (b - timedelta(days=1)).timestamp()
     if len(events) > MAX_EVENTS:
         events = sorted(events, key=lambda e: abs(e["start"] - now.timestamp()))[:MAX_EVENTS]
-    new = {e["id"]: tuple(e[k] for k in EVENT) for e in events if e["title"]}
+    new = {e["id"]: tuple(e[k] for k in EVENT) for e in _one_copy(store, source, events) if e["title"]}
     rows = [dict(zip(EVENT, r)) for r in store.conn.execute(f"SELECT {','.join(EVENT)} FROM outside_events WHERE source = ?", (source,))]
     old = {e["id"]: tuple(e.values()) for e in rows}
     write = [row for key, row in new.items() if old.get(key) != row]
@@ -429,6 +552,14 @@ def _for_page(row) -> dict:
             "all_day": bool(e["all_day"]), "from": days[0], "to": days[1], "time": clock, "end": end}
 
 
+def _once(events: list[dict]) -> list[dict]:
+    """The same event can be in two calendars, or come from two apps."""
+    seen: dict = {}
+    for e in events:
+        seen.setdefault((e["title"], e["from"], e["to"], e["time"], e["end"]), e)
+    return list(seen.values())
+
+
 def between(store, first: str, last: str) -> list[dict]:
     """Every event that touches the days first..last."""
     a, b = datetime.strptime(first, "%Y-%m-%d"), datetime.strptime(last, "%Y-%m-%d") + timedelta(days=1)
@@ -439,7 +570,7 @@ def between(store, first: str, last: str) -> list[dict]:
             f"SELECT {','.join(_FOR_PAGE)} FROM outside_events WHERE (all_day = 0 AND start < ? AND until >= ?)"
             " OR (all_day = 1 AND day <= ? AND last_day >= ?) ORDER BY all_day DESC, start, title",
             (b.timestamp(), a.timestamp(), last, first)).fetchall()
-    return [e for e in map(_for_page, rows) if e["to"] >= first]
+    return _once([e for e in map(_for_page, rows) if e["to"] >= first])
 
 
 def search(store, words: str, limit: int = 50, now: float | None = None) -> list[dict]:
@@ -452,7 +583,7 @@ def search(store, words: str, limit: int = 50, now: float | None = None) -> list
         rows = store.conn.execute(
             f"SELECT {','.join(_FOR_PAGE)} FROM outside_events WHERE title LIKE ?1 ESCAPE '\\' OR place LIKE ?1 ESCAPE '\\'"
             " OR calendar LIKE ?1 ESCAPE '\\' ORDER BY until < ?2, ABS(start - ?2) LIMIT ?3", (like, now, limit)).fetchall()
-    return [_for_page(r) for r in rows]
+    return _once([_for_page(r) for r in rows])
 
 
 # ---- another computer's history joins this one -----------------------------------------------------
@@ -464,15 +595,19 @@ def merge(dst, src) -> None:
         dst.conn.executemany(f"INSERT OR IGNORE INTO outside_events ({','.join(EVENT)}) VALUES ({','.join('?' * len(EVENT))})",
                              src.conn.execute(f"SELECT {','.join(EVENT)} FROM outside_events").fetchall())
     days = _Days(dst)
+    every = {item: x for source in SOURCES for item, x in _links(dst, source).items()}     # a Mac and an iPhone share ids
     for source in SOURCES:
         here, new = _links(dst, source), []
         for item, link in _links(src, source).items():
+            ours = here.get(item) or every.get(item)
+            if ours and (link["day"], link["todo"]) != (ours["day"], ours["todo"]):
+                o = next((x for x in days.items(link["day"]) if x["id"] == link["todo"]), None)
+                if not o or _shape(o) == link["mine"]:
+                    if o:
+                        days.remove(link["day"], o["id"])
+                    link.update(day=ours["day"], todo=ours["todo"])
             if item not in here:
                 new.append((source, item, link["home"], link["day"], link["todo"], json.dumps(link["marks"]), link["mine"], link["state"]))
-            elif (link["day"], link["todo"]) != (here[item]["day"], here[item]["todo"]):
-                o = next((x for x in days.items(link["day"]) if x["id"] == link["todo"]), None)
-                if o and _shape(o) == link["mine"]:
-                    days.remove(link["day"], o["id"])
         with dst.conn:
             dst.conn.executemany("INSERT INTO outside_todos (source, item, home, day, todo, marks, mine, state)"
                                  " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new)

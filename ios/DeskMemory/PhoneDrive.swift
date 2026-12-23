@@ -228,7 +228,12 @@ struct PhoneDrive {
         try await writeJournal(prefix + "mp", data)
     }
 
-    private func writeJournal(_ label: String, _ data: Data) async throws {
+    /// A full calendar can come close to the limit, so a slow network gets more time.
+    func writeImport(_ data: Data) async throws {
+        try await writeJournal(prefix + "iw", data, timeout: 60)
+    }
+
+    private func writeJournal(_ label: String, _ data: Data, timeout: TimeInterval = 15) async throws {
         guard !data.isEmpty, data.count <= Self.journalLimit else { throw PhoneError("too_large") }
         let item = try await journalEntry(label)
         let box = try AES.GCM.seal(data, using: SymmetricKey(data: key), authenticating: Data(label.utf8))
@@ -236,7 +241,7 @@ struct PhoneDrive {
         var req = try request(Self.uploadURL + (item.map { "/" + $0.id } ?? ""), [
             "uploadType": item == nil ? "multipart" : "media", "fields": "id,name,size"
         ])
-        req.timeoutInterval = 15
+        req.timeoutInterval = timeout
         if item != nil {
             req.httpMethod = "PATCH"
             req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

@@ -83,7 +83,7 @@ class FakeDrive:
             assert "trashed = false" in query["q"][0]
             q = query["q"][0]
             assert q.startswith(f"name contains '{PREFIX}") or q.startswith(f"name = '{PREFIX}")
-            for label in (PREFIX + "ts", PREFIX + "tw", PREFIX + "md", PREFIX + "mp"):
+            for label in (PREFIX + "ts", PREFIX + "tw", PREFIX + "iw", PREFIX + "md", PREFIX + "mp"):
                 if q == f"name = '{label}' and trashed = false":
                     assert query["pageSize"] == ["1"] and query["orderBy"] == ["modifiedTime desc"]
                     return Reply({"files": [row for row in self.files.values() if row["name"] == label]})

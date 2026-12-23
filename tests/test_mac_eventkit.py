@@ -43,7 +43,7 @@ def test_apple_dates_and_priorities():
     assert mac_eventkit._due(parts(9, 5, "Asia/Shanghai", here)) == ("2026-12-04", "20:05")
     assert mac_eventkit._due(parts(unset, unset, "Asia/Shanghai", here)) == ("2026-12-05", "")      # a day stays that day
     assert mac_eventkit._due(parts(9, 5, "Asia/Shanghai")) == ("2026-12-05", "09:05")
-    assert [mac_eventkit._priority(n) for n in (0, 1, 5, 9)] == [0, 3, 2, 1]
+    assert [mac_eventkit.priority(n) for n in (0, 1, 5, 9)] == [0, 3, 2, 1]
 
 
 def fake_eventkit(monkeypatch, status, reminders=(), finished=(), events=()):

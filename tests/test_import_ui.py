@@ -127,7 +127,7 @@ def test_the_card_says_what_is_missing(page):  # noqa: F811
 def test_the_window_offers_only_what_works(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     rows = lambda: page.locator(".imsrc b").all_inner_texts()  # noqa: E731
-    assert rows() == ["Memories from other AIs"]                                          # Windows, no Microsoft yet
+    assert rows() == ["iPhone", "Memories from other AIs"]                                # Windows, no Microsoft yet
     state(page, offer=["microsoft"])
     page.evaluate("importHub()")
     page.wait_for_selector("[data-what=microsoft]")
@@ -153,6 +153,41 @@ def test_the_window_offers_only_what_works(page):  # noqa: F811
     page.click("[data-do=stop]")
     page.wait_for_function("() => !document.querySelector('[data-do=stop]')")
     assert page.evaluate("sent.at(-1)[1]") == {"action": "stop", "source": "microsoft"}
+
+
+def test_an_iphone_is_scanned_first_then_waited_for(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    row = page.locator(".imsrc").first
+    state(page, offer=[])
+    page.evaluate("() => { phonePage.open = () => opened.push('phone'); importHub(); }")
+    assert row.locator("button").all_inner_texts() == ["Scan code"]
+    row.locator("button").click()
+    assert page.evaluate("[opened, $('modal').classList.contains('on')]") == [["phone"], False]
+    state(page, offer=["iphone"])
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=iphone][data-do=connect]")
+    page.evaluate("() => { answers.connect = b => (server.job = {source: b.source, running: true, state: ''}, server); }")
+    row.locator("button").click()
+    page.wait_for_function("() => imState.offer.length && imState.job.running")
+    assert "tap “Import now”" in row.inner_text() and row.locator("button").count() == 0
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').innerText.includes('Now tap once on your iPhone')")
+    page.click("#imCard button")                                                         # or something else, meanwhile
+    page.evaluate("$('x').remove()")
+    page.evaluate("done => { server.connected = {iphone: done}; server.job = {source: 'iphone', running: false, state: 'ok'}; }", DONE)
+    page.wait_for_selector("[data-do=stop]")
+    assert row.locator("button").all_inner_texts() == ["Stop updating", "Undo"]
+    assert row.inner_text().split("\n")[1] == "Updates when you open the iPhone app · Imported reminders: 33, events: 58"
+    page.evaluate(CARD)
+    page.wait_for_function("() => $('imCard').innerText.includes('33')")
+    # nobody opened it: the button is back. And without the phone: scan it again, or take everything back
+    state(page, offer=["iphone"], job={"source": "iphone", "running": False, "state": ""})
+    page.evaluate("() => { $('x').remove(); importHub(); }")
+    page.wait_for_selector("[data-what=iphone][data-do=connect]")
+    state(page, offer=[], connected={"iphone": DONE})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-do=undo]")
+    assert row.locator("button").all_inner_texts() == ["Scan code", "Undo"] and "Updates when" not in row.inner_text()
 
 
 def test_what_came_with_another_computers_backup(page):  # noqa: F811

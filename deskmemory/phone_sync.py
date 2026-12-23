@@ -21,7 +21,7 @@ import zlib
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import busy, crypto, jobs
+from . import busy, crypto, jobs, outside
 from .phone_drop import _check_dir
 from .phone_records import RECENT_LIMITS, PhoneRecords
 
@@ -300,6 +300,9 @@ class Mirror:
             from .phone_todos import TodoSync
             self.todos = TodoSync(self.store, delivery, self.settings)
             self.todos.start()
+            if hasattr(delivery.box, "read_import"):
+                from .phone_import import PhoneImport
+                PhoneImport(self.store, delivery, self.settings, self.todos).start()
         self.worker = threading.Event()
 
         def run(stop):
@@ -347,6 +350,8 @@ class Mirror:
             if forget:
                 self.config.unlink(missing_ok=True)
                 self.reconnect_drive = False
+                if self.store is not None:
+                    outside.stop(self.store, "iphone")     # its reminders and calendars. Pairing again starts over
             else:
                 self.closed = True
 

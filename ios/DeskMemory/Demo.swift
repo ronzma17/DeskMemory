@@ -132,6 +132,36 @@ enum Demo {
     }
 }
 
+/// Stands in for Reminders and Calendar, so the demo never asks for permission.
+final class DemoCalendars: ImportSource {
+    // Interface tests list what happens on each tap: "denied,offline,slow,partly"
+    private var script: [Substring] = []
+    private var trouble = Substring()
+
+    init() {
+        #if DEBUG && targetEnvironment(simulator)
+        script = (ProcessInfo.processInfo.environment["DM_UI_IMPORT"] ?? "").split(separator: ",")
+        #endif
+    }
+
+    var delay: Duration { .seconds(trouble == "slow" ? 5 : 1) }     // until the computer has it
+    var allowed: (reminders: Bool, events: Bool) { (trouble != "denied", trouble != "denied" && trouble != "partly") }
+
+    func ask() async { trouble = script.isEmpty ? "" : script.removeFirst() }
+
+    func read(since: Date) async throws -> ImportContents {
+        try await Task.sleep(for: .seconds(1))
+        if trouble == "offline" { throw PhoneError("cloud_offline") }
+        let todos = [wording("Buy milk", "买牛奶"), wording("Return library books", "还图书馆的书"),
+                     wording("Renew passport", "换护照"), wording("Book a dentist", "约牙医"), wording("Water the plants", "浇花")]
+        let days = [wording("Study group", "学习小组"), wording("Dinner with Sam", "和 Sam 吃晚饭"), wording("Final exam", "期末考试")]
+        var out = ImportContents(done: [])
+        out.lists = [.init(id: "home", name: wording("Personal", "生活"), items: todos.map { .init(id: $0, title: $0) })]
+        if allowed.events { out.events = days.map { .init(id: $0, title: $0, cal: 0) } }
+        return out
+    }
+}
+
 extension Demo {
     static var sampleAccount: Bool {
         #if DEBUG && targetEnvironment(simulator)
