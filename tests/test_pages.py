@@ -834,17 +834,17 @@ def test_keep_separate_stops_a_download_but_not_a_merge(data):
     assert "drive" in api.cloud_status()
 
 
-def test_cloud_uploads_every_few_hours_when_something_new_was_recorded(data):
+def test_cloud_uploads_every_half_hour_when_something_new_was_recorded(data):
     """12-10: once a day wasn't enough (a day on one computer, then the cloud had nothing)."""
     from deskmemory import cloud
     from deskmemory.privacy import Settings
     tmp_path, _ = data
     api = api_of(tmp_path)
-    s = Settings(cloud_mode="convenient", cloud_every_min=180)
+    s = Settings(cloud_mode="convenient")
     newest = api.store.conn.execute("SELECT MAX(ts) FROM captures").fetchone()[0]
     api.store.set_meta(cloud.LAST_CLOUD, str(newest - 1))
-    assert not cloud.cloud_due(api.store, s, newest + 3600)              # too soon
-    assert cloud.cloud_due(api.store, s, newest - 1 + 3 * 3600)          # 3 hours, and new screens
+    assert not cloud.cloud_due(api.store, s, newest + 1200)              # too soon
+    assert cloud.cloud_due(api.store, s, newest - 1 + 1800)              # half an hour, and new screens
     api.store.set_meta(cloud.LAST_CLOUD, str(newest + 1))                # nothing new since
     assert not cloud.cloud_due(api.store, s, newest + 1 + 5 * 3600)
     assert cloud.cloud_due(api.store, s, newest + 1 + 86400)             # once a day anyway
@@ -861,7 +861,7 @@ def test_the_weekly_report_is_announced_once_and_remembered(data):
     assert api.set_flag({"name": "week_seen", "value": "2026-12-07"})["value"] == "2026-12-07"
 
 
-def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
+def test_a_change_without_new_screenshots_still_goes_up_within_half_an_hour(data):
     """12-10: favorites, chats, to-dos, notes and uploaded files count as something new, so
     they don't wait a whole day for the cloud when nothing new was recorded."""
     import time
@@ -869,8 +869,8 @@ def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
     from deskmemory.privacy import Settings
     tmp_path, _ = data
     api = api_of(tmp_path)
-    st, s = api.store, Settings(cloud_mode="convenient", cloud_every_min=180)
-    gap = 3 * 3600 + 60
+    st, s = api.store, Settings(cloud_mode="convenient")
+    gap = 1800 + 60
     for what, act in [
         ("favorite", lambda: favs.save(st, {1: {"at": 1}})),
         ("chat", lambda: st.conn.execute("INSERT INTO chats (id, title, created, updated, turns) VALUES ('c1', 't', 1, 1, '[]')")),
@@ -887,29 +887,39 @@ def test_a_change_without_new_screenshots_still_goes_up_within_3_hours(data):
         time.sleep(0.02)
         act(); st.conn.commit()
         assert cloud.cloud_due(st, s, last + gap) == (what != "the app's own bookkeeping"), what
-        assert not cloud.cloud_due(st, s, last + 3600), what          # still not before 3 hours
+        assert not cloud.cloud_due(st, s, last + 1200), what          # still not before half an hour
 
 
-def test_the_cloud_can_go_up_every_hour_or_half_hour(data):
-    """12-10: 3 hours, 1 hour or 30 minutes (default); a try that didn't upload waits an hour."""
+def test_automatic_uploads_are_on_or_off(data):
+    """12-23: a switch instead of 3 hours, 1 hour or 30 minutes. While on it's every 30 minutes,
+    a try that didn't upload waits an hour. Off, nothing goes up by itself."""
+    import json
     import time
     from deskmemory import cloud
-    from deskmemory.privacy import load_settings
+    from deskmemory.privacy import load_settings, settings_path
     tmp_path, _ = data
     api = api_of(tmp_path)
-    assert api.settings()["cloud_every_min"] == 30
-    assert api.set_settings({"cloud_every_min": 45})["cloud_every_min"] == 30      # only the three choices
+    assert api.settings()["cloud_auto"] is True                                    # on by default
     st, last = api.store, time.time()
     st.set_meta(cloud.LAST_CLOUD, str(last))
     time.sleep(0.02); st.set_meta("notes", "{}")
-    for n, due_after in [(180, 3 * 3600), (60, 3600), (30, 1800)]:
-        assert api.set_settings({"cloud_every_min": n})["cloud_every_min"] == n
+
+    def due(after):
         s = load_settings(tmp_path); s.cloud_mode = "convenient"
-        assert not cloud.cloud_due(st, s, last + due_after - 60), n
-        assert cloud.cloud_due(st, s, last + due_after + 60), n
+        return cloud.cloud_due(st, s, last + after)
+    # somebody who had picked 3 hours in an older version
+    old = json.loads(settings_path(tmp_path).read_text(encoding="utf-8"))
+    del old["cloud_auto"]
+    settings_path(tmp_path).write_text(json.dumps({**old, "cloud_every_min": 180}), encoding="utf-8")
+    assert api.settings()["cloud_auto"] is True
+    assert not due(1800 - 60) and due(1800 + 60)
+    assert api.set_settings({"cloud_auto": 0})["cloud_auto"] is True               # only true or false
+    assert api.set_settings({"cloud_auto": False})["cloud_auto"] is False
+    assert not due(1800 + 60) and not due(2 * 86400)                               # not once a day either
+    assert api.set_settings({"cloud_auto": True})["cloud_auto"] is True
     cloud.hold(st, now=last + 1800)                                  # offline at 30 min: next try at 90
-    assert not cloud.cloud_due(st, s, last + 1800 + 600)
-    assert cloud.cloud_due(st, s, last + 1800 + 3600 + 60)
+    assert not due(1800 + 600)
+    assert due(1800 + 3600 + 60)
 
 
 def test_favorite_cover_uses_local_frame_without_changing_timeline_anchor(data):

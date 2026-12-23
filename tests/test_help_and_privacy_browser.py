@@ -78,6 +78,51 @@ def test_welcome_waits_for_confirmation_before_saving_ai_choice(desktop, choice)
     assert page.evaluate("changes") == ([{"ai_enabled": True}] if choice == "welNext" else [])
 
 
+def test_privacy_has_no_recording_switch_or_history_import(desktop):
+    page = desktop
+    page.evaluate("""() => {
+        Object.assign(settings, {capture_supported:true, capture_enabled:true});
+        openSettings("priv");
+    }""")
+    playwright.expect(page.locator("#autoDiagTitle")).to_be_visible()
+    for text in ("本机记录", "导入以前的浏览记录"):
+        playwright.expect(page.locator("#main")).not_to_contain_text(text)
+    # The first-run question no longer points to a setting that is gone.
+    texts = page.evaluate("Object.values(I18N).map(x => x.consent).filter(Boolean)")
+    assert len(texts) == 3
+    assert not any(gone in text for text in texts for gone in ("→", "Earlier browser", "导入", "匯入"))
+
+
+@pytest.mark.parametrize("language,turn_on,pause", [
+    ("zh-Hans", "开启录制", "暂停录制"), ("zh-Hant", "開啟錄製", "暫停錄製"), ("en", "Turn on recording", "Pause recording"),
+])
+def test_recording_left_off_can_be_turned_on_from_general(desktop, language, turn_on, pause):
+    page = desktop
+    page.evaluate("""language => {
+        LANG = language;
+        applyLang();
+        Object.assign(settings, {capture_supported:true, capture_enabled:false});
+        const request = window.fetch;
+        window.fetch = async (url, opts = {}) => url === "/api/system"
+            ? Response.json({recorder:{paused:!settings.capture_enabled, kept:0}, safe_mode:false, autostart:true})
+            : request(url, opts);
+        openSettings("general");
+    }""", language)
+    button, dialog = page.locator("#sPause"), page.locator("dialog.privacyChoice")
+    playwright.expect(button).to_have_text(turn_on)
+    for dismiss in (lambda: page.keyboard.press("Escape"), lambda: dialog.locator("[data-no]").click()):
+        button.click()
+        playwright.expect(dialog.locator("p")).to_have_text(page.evaluate("t('consent')"))
+        dismiss()
+        playwright.expect(dialog).to_have_count(0)
+        assert page.evaluate("settings.capture_enabled") is False
+        playwright.expect(button).to_have_text(turn_on)
+    button.click()
+    dialog.locator("[data-yes]").click()
+    playwright.expect(button).to_have_text(pause)
+    assert page.evaluate("settings.capture_enabled") is True
+
+
 def test_only_general_controls_automatic_ai_and_remembers_the_choice(desktop):
     page = desktop
     page.evaluate('openSettings("general")')
@@ -134,6 +179,55 @@ def test_failed_ai_write_restores_the_saved_choice(desktop):
     assert page.evaluate("settings.ai_enabled") is True
 
 
+@pytest.mark.parametrize("language", ("zh-Hans", "zh-Hant", "en"))
+def test_capture_interval_explains_every_choice(desktop, language):
+    page = desktop
+    page.evaluate("""language => {
+        LANG = language;
+        settings.capture_every = 5;
+        captureEveryBox();
+    }""", language)
+    notes = page.locator("#ceNotes")
+    playwright.expect(notes.locator("dt")).to_have_text(page.locator("#ceChoices button").all_inner_texts())
+    texts = notes.locator("dd").all_inner_texts()
+    assert len(set(texts)) == 3
+    assert not any(text.startswith("ce") for text in texts)       # t() gives the key back when a text is missing
+
+
+@pytest.mark.parametrize("language,label", [
+    ("zh-Hans", "每 30 分钟自动上传"), ("zh-Hant", "每 30 分鐘自動上傳"), ("en", "Upload automatically every 30 minutes"),
+])
+def test_automatic_upload_is_one_switch(desktop, language, label):
+    page = desktop
+    page.evaluate("""language => {
+        LANG = language;
+        applyLang();
+        window.reject = false;
+        const request = window.fetch;
+        window.fetch = async (url, opts = {}) => {
+            if (url === "/api/cloud") return Response.json({on:true, last:Date.now()/1000 - 1500, last_bytes:492e6});
+            if (url === "/api/cloud/space") return Response.json({error:"offline"});
+            if (reject && url === "/api/settings") return Response.json({error:"busy"});
+            return request(url, opts);
+        };
+        openSettings("backup");
+    }""", language)
+    switch = page.get_by_role("checkbox", name=label, exact=True)
+    playwright.expect(switch).to_be_checked()
+    playwright.expect(page.locator("#cloudCard input")).to_have_count(1)
+    switch.click()
+    playwright.expect(switch).to_be_enabled()
+    playwright.expect(switch).not_to_be_checked()
+    assert page.evaluate("changes") == [{"cloud_auto": False}]
+    # It stays off after leaving the page, and a change that isn't saved goes back.
+    page.evaluate('openSettings("help"); openSettings("backup"); reject = true')
+    playwright.expect(switch).not_to_be_checked()
+    switch.click()
+    playwright.expect(page.locator(".say", has_text=page.evaluate("t('saveChoiceError')"))).to_be_visible()
+    playwright.expect(switch).not_to_be_checked()
+    assert page.evaluate("settings.cloud_auto") is False
+
+
 @pytest.mark.parametrize("language,detected,suggest", [
     ("zh-Hans", "检测到", "建议"), ("zh-Hant", "偵測到", "建議"), ("en", "", "Try"),
 ])
@@ -152,8 +246,7 @@ def test_notice_measurements_and_cleanup_actions(desktop, language, detected, su
             auto: sample("tidyday", "9 GB", "auto"), ask: sample("tidyday", "9 GB", "ask"),
             off: sample("tidyday", "9 GB", "off"),
             memory: sample("pcfit", "capture_every", "10", "ram", "4 GB"),
-            cores: sample("pcfit", "capture_every", "10", "cores", "2"),
-            speed: sample("pcfit", "cloud_every_min", "180", "up", "1.2 Mbit/s")
+            cores: sample("pcfit", "capture_every", "10", "cores", "2")
         };
     }""", language)
     for entry in notices.values():
@@ -162,8 +255,7 @@ def test_notice_measurements_and_cleanup_actions(desktop, language, detected, su
     assert "500 MB" in notices["reserve"]["title"]
     assert "0.4 GB" in notices["pause"]["body"]
     assert "4 GB" in notices["memory"]["title"]
-    assert "1.2 Mbit/s" in notices["speed"]["title"]
-    for key in ("memory", "cores", "speed"):
+    for key in ("memory", "cores"):
         assert suggest in notices[key]["body"]
     assert len({notices[k]["action"] for k in ("auto", "ask", "off")}) == 3
     if language == "zh-Hans":
