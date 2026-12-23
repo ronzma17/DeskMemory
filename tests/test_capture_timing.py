@@ -2,11 +2,13 @@
 window switch, and a video-like window taken 3x less often."""
 import random
 import threading
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from deskmemory import recorder
+from deskmemory.capture import GameScreen
 from deskmemory.config import Config
 from deskmemory.privacy import load_settings, save_settings
 
@@ -80,6 +82,8 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None
     monkeypatch.setattr(recorder, "active_window", lambda: script(clock.t - start)[:2])
     monkeypatch.setattr(recorder, "visible_windows", lambda: [])
     monkeypatch.setattr(recorder, "grab_screen", grab)
+    if recorder.GameScreen is GameScreen:                # on Windows it would take the real screen
+        monkeypatch.setattr(recorder, "GameScreen", lambda: SimpleNamespace(grab=lambda: grab(None), close=lambda: None))
     monkeypatch.setattr(recorder, "is_blank", lambda img: False)
     monkeypatch.setattr(recorder, "MultiOcr", Ocr)
     monkeypatch.setattr(recorder, "save_image", lambda img, cfg, ts, key: "x.jpg")
