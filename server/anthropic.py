@@ -149,12 +149,14 @@ def _https(url) -> bool:
         return False
 
 
-def web_search(model: str, query: str, key: str, timeout: float = 40) -> tuple[int, dict]:
+def web_search(model: str, query: str, key: str, timeout: float = 40, today: str = "") -> tuple[int, dict]:
     """One public web search. Returns (status, {text, sources, searches, usage}).
 
-    Only the query is sent. The sources are the pages Claude actually cited, so a result
+    Only the query and the date are sent. The sources are the pages Claude actually cited, so a result
     list that didn't support an answer is not presented as evidence."""
-    body = {"model": model, "max_tokens": 1024, "system": SEARCH_SYSTEM,
+    # Without the date, "this weekend" and "latest" could be answered from an old page.
+    body = {"model": model, "max_tokens": 1024,
+            "system": SEARCH_SYSTEM + (f"\nToday is {today}. Prefer results that are current." if today else ""),
             "messages": [{"role": "user", "content": query}],
             "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]}
     req = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST",

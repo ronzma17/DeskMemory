@@ -29,7 +29,8 @@ def paid(relay, monkeypatch):
         calls.append((model, body))
         return 200, {"candidates": [{"content": {"role": "model", "parts": [dict(reply)]}}]}
 
-    def search(model, query, key, timeout=40):
+    def search(model, query, key, timeout=40, today=""):
+        assert today.startswith("20")
         searches.append((model, query))
         return 200, dict(found)
 
@@ -74,6 +75,11 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     sent = r.test.calls[-1][1]
     assert scope.WEB_TOOL in str(sent["tools"]) and "Public web: call" in str(sent["systemInstruction"])
     assert c.get("/v1/me").json()["features"] == ["assistant", "auto_web"]
+    offline = dict(body, tools=[{"functionDeclarations": scope.TOOLS}], assistant=True)
+    for request, words in ((offline, True), (dict(body, tools=[], assistant=True), False)):
+        assert c.post("/v1/step", json=request).status_code == 200
+        system = str(r.test.calls[-1][1]["systemInstruction"])
+        assert ("cannot look things up online" in system) is words and "Public web: call" not in system
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     assert c.get("/v1/me").json()["features"] == ["assistant"]
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 400
@@ -134,7 +140,8 @@ def test_claude_reply_keeps_only_cited_https_pages(monkeypatch):
         sent.append(json.loads(req.data))
         return io.BytesIO(json.dumps(reply).encode())
     monkeypatch.setattr(anthropic.urllib.request, "urlopen", urlopen)
-    status, d = anthropic.web_search("claude-haiku-5-5", "x", "key")
+    status, d = anthropic.web_search("claude-haiku-5-5", "x", "key", today="2026-12-23 Wednesday")
     assert (status, d["text"], d["searches"]) == (200, "Open until 9.", 1)
     assert d["sources"] == [{"title": "T", "url": "https://a.example/1"}]
     assert sent[0]["messages"] == [{"role": "user", "content": "x"}] and sent[0]["tools"][0]["max_uses"] == 1
+    assert "Today is 2026-12-23 Wednesday." in sent[0]["system"]

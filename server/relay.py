@@ -5188,8 +5188,9 @@ def _memory_request(upstream, tz, assistant=False):
     system = (scope.SYSTEM.format(today=today) if tools or turn.searched
               else scope.NO_TOOLS + f"\nToday is {today}.")
     if assistant:
-        system = scope.assistant_system(today, records=bool(tools or turn.searched),
-                                        web=bool(tools) and scope.WEB_TOOL in names)
+        # The last round has no tools, but may have to answer from web results.
+        web = scope.WEB_TOOL in names if tools else None
+        system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
@@ -5443,7 +5444,8 @@ def _public_search(user, plan, query, tz):
     ticket = os.urandom(16).hex()
     usage.lease(user, ticket, (period, plan["points"], WEB_QUERY_POINTS))
     try:
-        status, found = _anthropic().web_search(HAIKU, query, env("ANTHROPIC_API_KEY"))
+        today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
+        status, found = _anthropic().web_search(HAIKU, query, env("ANTHROPIC_API_KEY"), today=today)
         if status != 200:                  # never pass on our own key's 401 as the user's
             raise HTTPException(status if status in (429, 503, 504) else 502, "web search failed")
         meta = found["usage"]
