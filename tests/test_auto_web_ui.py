@@ -131,9 +131,14 @@ def test_pages_on_the_card_and_under_the_answer(browser, tmp_path, monkeypatch):
         playwright.expect(dialog).to_contain_text("up to 10 searches per question")
         playwright.expect(dialog).to_contain_text("5 Credits per page it reads, up to 10 pages")
         dialog.locator("input[value=ask]").check()
+        size = page.viewport_size
+        page.set_viewport_size({"width": 720, "height": 480})
         dialog.locator("[data-yes]").click()
         card = page.locator(".webConfirm")
         playwright.expect(card.locator("b")).to_have_text(["http://www.example.org/a", "https://members.example.com/b"])
+        assert page.evaluate("""() => { const all = document.querySelector("#chatScroll"), low = x => x.getBoundingClientRect().bottom;
+            return all.scrollTop > 0 && low(document.querySelector(".webConfirm [data-yes]")) < low(all) }"""), "the buttons are in view"
+        page.set_viewport_size(size)
         assert card.locator("small").all_inner_texts() == ["<i>start</i> time"] * 2 and not opened
         assert page.locator(".waitLabel").inner_text() == "Open these pages?"
         assert card.locator("button").all_inner_texts() == ["Open", "Don’t open"]

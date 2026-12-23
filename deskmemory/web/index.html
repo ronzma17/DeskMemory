@@ -2922,7 +2922,7 @@
   .webChoice b { display:block; font-size:14px } .webChoice small { color:var(--muted); font-size:12.5px; line-height:1.5 }
   .webConfirm { margin-top:10px; padding:12px 14px; max-width:420px; border:1.5px solid var(--edge); border-radius:8px;
     background:var(--panel); box-shadow:2px 2px 0 var(--hard); overflow-wrap:anywhere }
-  .webConfirm .row { display:flex; gap:8px; margin-top:10px } .webConfirm b { display:block } .webConfirm small + b, .webConfirm b + b { margin-top:8px }
+  .webConfirm .row { display:flex; gap:8px; margin-top:10px; scroll-margin-bottom:16px } .webConfirm b { display:block } .webConfirm small + b, .webConfirm b + b { margin-top:8px }
   .webConfirm small { display:block; color:var(--muted); font-size:12.5px; line-height:1.5 }
   .webTurns { margin:10px 0 4px; padding:9px 12px; border:1.5px solid var(--line); border-radius:8px; background:var(--paper);
     font-size:13px; line-height:1.7; overflow-wrap:anywhere }
@@ -6758,6 +6758,7 @@ function confirmWeb(box, cid, ask) {
     api("/api/ask/web", {c:cid, id:ask.id, yes:"yes" in b.dataset}).catch(showErr);
   };
   box.after(card);
+  card.lastElementChild.scrollIntoView({block:"nearest"});            // the answer waits for these buttons
 }
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
