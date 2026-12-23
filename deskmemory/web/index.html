@@ -972,6 +972,35 @@
   #diagQuestion + .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:18px; }
   #diagErr:empty { display:none; }
 
+  /* ==== bring in what you already have (12-23) ==== */
+  .imcard { display:flex; align-items:center; gap:14px; margin-top:18px; }
+  .imcard > div { flex:1; min-width:0; }
+  .imcard b { font-size:16px; }
+  .imcard .meta { margin-top:4px; }
+  .imbox h1 { font-size:20px; margin:0 0 4px; }
+  .imbox .imnote { margin:0; font-size:12.5px; }
+  .imsrc { display:flex; align-items:center; gap:14px; border:1.5px solid var(--edge); border-radius:10px; padding:13px 14px; margin-top:10px; }
+  .imsrc > i { width:38px; height:38px; flex:none; border:1.5px solid var(--edge); border-radius:9px; display:grid; place-items:center; }
+  .imsrc > div, .imstep > div { flex:1; min-width:0; }
+  .imsrc b, .imstep b { display:block; font-size:15px; }
+  .imsrc span, .imstep div > span { font-size:13px; color:var(--muted); }
+  .imsrc .btn { white-space:nowrap; }
+  .imstep { display:flex; gap:12px; margin-top:14px; }
+  .imstep > em { width:26px; height:26px; flex:none; border:1.5px solid var(--edge); border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:700; font-size:13px; }
+  .imstep b { line-height:26px; }
+  .imais { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .imwait { margin-top:16px; border:1.5px dashed var(--edge); border-radius:10px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:14px; }
+  .imbox textarea { width:100%; min-height:130px; margin-top:14px; resize:vertical; }
+  .imlist { max-height:min(46vh,420px); overflow:auto; margin-top:12px; }
+  .imlist h2 { font-size:13px; margin:14px 0 2px; }
+  .imlist h2:first-child { margin-top:0; }
+  .imitem { display:flex; align-items:flex-start; gap:10px; padding:9px 2px; border-bottom:1px solid var(--line); font-size:14px; line-height:1.45; }
+  .imitem input { width:17px; height:17px; flex:none; margin:2px 0 0; }
+  .imitem [contenteditable] { flex:1; min-width:0; overflow-wrap:anywhere; border-radius:4px; outline-offset:3px; }
+  .imitem label { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .imitem small { color:var(--muted); white-space:nowrap; }
+  .imfoot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
+
   /* ==== "pixel desk" look (12-04): paper, ink outlines, hard shadows; pink only on the brain ==== */
   :root { --bg: #F6F3EC; --panel: #FFFFFF; --ink: #1E1530; --muted: #5E5670; --line: #DDD6C8;
           --accent: #3D4FB8; --edge: #1E1530; --hard: #1E1530;
@@ -4589,6 +4618,183 @@ const PRIVACY_TEXT = {
   }
 };
 for (const [lang, words] of Object.entries(PRIVACY_TEXT)) Object.assign(I18N[lang], words);
+const IMPORT_TEXT = {
+  "en": {
+    imT: "Bring in what you already have",
+    imCard: "Memories from other AIs and browsing history",
+    imCardMac: "Reminders, memories from other AIs, and browsing history",
+    imGo: "Import",
+    imStart: "Start",
+    imLater: "Not now",
+    imPick: "Pick one to start. Nothing is imported until you confirm.",
+    imAgain: "You can open this again in Settings → General",
+    imAI: "Memories from other AIs",
+    imAINote: "ChatGPT, Claude, Gemini and others",
+    imRem: "Apple Reminders",
+    imRemNote: "Reads open reminders on this Mac",
+    imWeb: "Browsing history",
+    imWebNote: "Earlier visits and downloads in Chrome, Edge and other browsers",
+    imAIT: "Import memories from another AI",
+    imAIBody: "Ask it what it remembers about you, then bring it back.",
+    imS1: "Choose an AI",
+    imS1Note: "This copies a question and opens its website",
+    imOther: "Other",
+    imS2: "Paste and send",
+    imS2Note: "The question is on your clipboard",
+    imS3: "Click Copy under its answer",
+    imS3Note: "Come back here. It’s picked up automatically",
+    imWait: "Waiting for you to copy the answer…",
+    imChoose: "Choose an AI first",
+    imPaste: "Paste it myself",
+    imPastePh: "Paste the answer here",
+    imRead: "Continue",
+    imNone: "No memories found in this text.",
+    imFree: "Importing doesn’t use Credits",
+    imFound: "Memories found: {0}",
+    imFrom: "From {0}. Clear any you don’t want. Click the text to edit it.",
+    imFromOther: "another AI",
+    imK_me: "About me",
+    imK_preference: "Preferences",
+    imK_person: "People",
+    imK_project: "Projects",
+    imK_other: "Other",
+    imHave: "Already saved",
+    imRemoved: "Possible passwords or card numbers removed: {0}",
+    imNoneSel: "Clear all",
+    imAll: "Select all",
+    imN: "Import {0}",
+    imDone: "Imported {0}.",
+    imUndo: "Undo",
+    imUndone: "Import undone.",
+    imAsk: "Reading your reminders. If your Mac asks, choose Allow.",
+    imRemT: "Import reminders",
+    imRemBody: "Choose lists. Only open reminders are copied. The originals stay as they are.",
+    imRemKeep: "Dates, notes, priority and lists come along. Flags and tags can’t be read.",
+    imRemNone: "Nothing new to import.",
+    imDenied: "DeskMemory isn’t allowed to read Reminders. Allow it in System Settings, then try again.",
+    imOpenSet: "Open System Settings",
+    imFail: "Couldn’t import. Please try again.",
+    imOff: "Turn on recording in Settings → Privacy first.",
+    imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
+  },
+  "zh-Hans": {
+    imT: "把以前的内容带过来",
+    imCard: "其他 AI 的记忆、浏览记录",
+    imCardMac: "提醒事项、其他 AI 的记忆、浏览记录",
+    imGo: "导入",
+    imStart: "开始",
+    imLater: "以后再说",
+    imPick: "选一项开始，确认后才会导入。",
+    imAgain: "以后可在「设置 → 通用」里再打开",
+    imAI: "其他 AI 的记忆",
+    imAINote: "ChatGPT、Claude、Gemini 等",
+    imRem: "Apple 提醒事项",
+    imRemNote: "读取这台 Mac 上未完成的提醒事项",
+    imWeb: "浏览记录",
+    imWebNote: "Chrome、Edge 等浏览器里以前的访问和下载",
+    imAIT: "导入其他 AI 的记忆",
+    imAIBody: "让它写出记得你的内容，再带回来。",
+    imS1: "选一个 AI",
+    imS1Note: "会复制一段提问，并打开它的网页",
+    imOther: "其他",
+    imS2: "粘贴并发送",
+    imS2Note: "提问已经在剪贴板里",
+    imS3: "点它回答下方的「复制」",
+    imS3Note: "回到这里会自动识别，不用再粘贴",
+    imWait: "正在等待你复制回答…",
+    imChoose: "先选一个 AI",
+    imPaste: "手动粘贴",
+    imPastePh: "把回答粘贴到这里",
+    imRead: "继续",
+    imNone: "这段文字里没有找到记忆。",
+    imFree: "导入不扣点数",
+    imFound: "找到 {0} 条记忆",
+    imFrom: "来自 {0}。取消勾选不想要的，也可以点文字修改。",
+    imFromOther: "其他 AI",
+    imK_me: "关于我",
+    imK_preference: "偏好",
+    imK_person: "人",
+    imK_project: "项目",
+    imK_other: "其他",
+    imHave: "已有",
+    imRemoved: "已去掉 {0} 处疑似密码或卡号",
+    imNoneSel: "全不选",
+    imAll: "全选",
+    imN: "导入 {0} 条",
+    imDone: "已导入 {0} 条。",
+    imUndo: "撤销",
+    imUndone: "已撤销导入。",
+    imAsk: "正在读取提醒事项。如果 Mac 询问，请点「允许」。",
+    imRemT: "导入提醒事项",
+    imRemBody: "选择要导入的列表。只导入未完成的，原来的提醒事项不会改动。",
+    imRemKeep: "日期、备注、优先级和列表会一起带过来，旗标和标签读取不到。",
+    imRemNone: "没有新的提醒事项可以导入。",
+    imDenied: "DeskMemory 还没有读取提醒事项的权限。请在系统设置里允许，然后重试。",
+    imOpenSet: "打开系统设置",
+    imFail: "未能导入，请重试。",
+    imOff: "请先在「设置 → 隐私」里开启记录。",
+    imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
+  },
+  "zh-Hant": {
+    imT: "把以前的內容帶過來",
+    imCard: "其他 AI 的記憶、瀏覽紀錄",
+    imCardMac: "提醒事項、其他 AI 的記憶、瀏覽紀錄",
+    imGo: "匯入",
+    imStart: "開始",
+    imLater: "以後再說",
+    imPick: "選一項開始，確認後才會匯入。",
+    imAgain: "以後可在「設定 → 一般」裡再開啟",
+    imAI: "其他 AI 的記憶",
+    imAINote: "ChatGPT、Claude、Gemini 等",
+    imRem: "Apple 提醒事項",
+    imRemNote: "讀取這台 Mac 上未完成的提醒事項",
+    imWeb: "瀏覽紀錄",
+    imWebNote: "Chrome、Edge 等瀏覽器裡以前的瀏覽和下載",
+    imAIT: "匯入其他 AI 的記憶",
+    imAIBody: "讓它寫出記得你的內容，再帶回來。",
+    imS1: "選一個 AI",
+    imS1Note: "會複製一段提問，並開啟它的網頁",
+    imOther: "其他",
+    imS2: "貼上並傳送",
+    imS2Note: "提問已經在剪貼簿裡",
+    imS3: "點它回答下方的「複製」",
+    imS3Note: "回到這裡會自動辨識，不用再貼上",
+    imWait: "正在等待你複製回答…",
+    imChoose: "先選一個 AI",
+    imPaste: "手動貼上",
+    imPastePh: "把回答貼到這裡",
+    imRead: "繼續",
+    imNone: "這段文字裡沒有找到記憶。",
+    imFree: "匯入不扣點數",
+    imFound: "找到 {0} 項記憶",
+    imFrom: "來自 {0}。取消勾選不想要的，也可以點文字修改。",
+    imFromOther: "其他 AI",
+    imK_me: "關於我",
+    imK_preference: "偏好",
+    imK_person: "人",
+    imK_project: "專案",
+    imK_other: "其他",
+    imHave: "已有",
+    imRemoved: "已去掉 {0} 處疑似密碼或卡號",
+    imNoneSel: "全不選",
+    imAll: "全選",
+    imN: "匯入 {0} 項",
+    imDone: "已匯入 {0} 項。",
+    imUndo: "復原",
+    imUndone: "已復原匯入。",
+    imAsk: "正在讀取提醒事項。如果 Mac 詢問，請點「允許」。",
+    imRemT: "匯入提醒事項",
+    imRemBody: "選擇要匯入的列表。只匯入未完成的，原來的提醒事項不會更動。",
+    imRemKeep: "日期、備註、優先順序和列表會一起帶過來，旗標和標籤無法讀取。",
+    imRemNone: "沒有新的提醒事項可以匯入。",
+    imDenied: "DeskMemory 還沒有讀取提醒事項的權限。請在系統設定裡允許，然後重試。",
+    imOpenSet: "開啟系統設定",
+    imFail: "未能匯入，請重試。",
+    imOff: "請先在「設定 → 隱私」裡開啟記錄。",
+    imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
+  },
+};
+for (const [lang, words] of Object.entries(IMPORT_TEXT)) Object.assign(I18N[lang], words);
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
@@ -6711,6 +6917,7 @@ function renderToday(r, writing) {
     ${macHelp}
     ${giftOn() ? giftCard() :
       fresh && !(macHelp && r.recording === "enabled") ? newcomerCard(f, r.recording, betaWindow) : ""}
+    ${(giftOn() || fresh) && !betaWindow ? importCard() : ""}
     ${startedNow && !giftOn() ? `<div class="card sum"><div class="meta" style="font-size:14px">${esc(earlyLine)}</div></div>` : ""}
     ${f.activities.length && !fresh && !startedNow ? `<div class="card sum">${sumText}
       <div class="sumfoot" ${sumText ? "" : 'style="margin-top:0"'}><div class="chips"><span class="chip">${t("atPC", mins(f.active_s))}</span>
@@ -6744,6 +6951,186 @@ function renderToday(r, writing) {
   if ($("ncSearch")) $("ncSearch").onclick = () => $("mSearch").click();
   if ($("ncSettings")) $("ncSettings").onclick = e => openSettings(e.currentTarget.dataset.section);
   wireGift();
+  wireImportCard();
+}
+// ---- bring in what you already have (12-23): what another AI remembers, reminders on a Mac, browsing history.
+// Read on this computer. No AI is asked, so it costs nothing.
+const IM_AI = { chatgpt: ["ChatGPT", "https://chatgpt.com/"], claude: ["Claude", "https://claude.ai/new"],
+  gemini: ["Gemini", "https://gemini.google.com/app"], other: ["", ""] };
+const IM_ICON = (d) => `<i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg></i>`;
+const IM_CHAT = IM_ICON(`<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>`);
+const IM_TODO = IM_ICON(`<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>`);
+const IM_WEB = IM_ICON(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>`);
+let imTimer = null, imRun = 0;
+function importCard() {
+  if (pref("importOff", false)) return "";
+  return `<div class="card imcard" id="imCard"><div><b>${t("imT")}</b><div class="meta">${t(IS_MAC ? "imCardMac" : "imCard")}</div></div>
+    <button class="btn sm dark" id="imCardGo">${t("imGo")}</button><button class="btn sm" id="imCardNo">${t("imLater")}</button></div>`;
+}
+function wireImportCard() {
+  if (!$("imCard")) return;
+  $("imCardGo").onclick = importHub;
+  $("imCardNo").onclick = () => { setPref("importOff", true); $("imCard").remove(); toast(t("imAgain")); };
+}
+// Each step replaces the one before. imRun tells a late answer that its step is gone.
+function importStep(html) {
+  clearTimeout(imTimer);
+  $("modalBody").innerHTML = `<div class="imbox">${html}</div>`;
+  $("modal").classList.add("on");
+  return ++imRun;
+}
+const importOpen = (run) => run === imRun && $("modal").classList.contains("on") && !!$("modalBody").querySelector(".imbox");
+const importClose = () => { clearTimeout(imTimer); ++imRun; $("modal").classList.remove("on", "top"); };
+function importHub() {
+  const row = (icon, title, note, id, label) => `<div class="imsrc">${icon}<div><b>${t(title)}</b><span>${t(note)}</span></div>
+    <button class="btn sm dark" id="${id}">${t(label)}</button></div>`;
+  importStep(`<h1>${t("imT")}</h1><p class="meta">${t("imPick")}</p>
+    ${IS_MAC ? row(IM_TODO, "imRem", "imRemNote", "imGoRem", "imGo") : ""}
+    ${row(IM_CHAT, "imAI", "imAINote", "imGoAI", "imStart")}
+    ${settings.capture_supported ? row(IM_WEB, "imWeb", "imWebNote", "imGoWeb", "imGo") : ""}
+    <div class="imfoot"><span class="meta imnote">${t("imAgain")}</span><button class="btn" id="imClose">${t("close")}</button></div>`);
+  $("imClose").onclick = importClose;
+  $("imGoAI").onclick = () => importAI();
+  if ($("imGoRem")) $("imGoRem").onclick = importReminders;
+  if ($("imGoWeb")) $("imGoWeb").onclick = async () => {
+    if (!settings.capture_enabled) return toast(t("imOff"));
+    if (!await privacyChoice(t("pastImport"), t("pastDetail"), t("pastImport"), t("cancel"))) return;
+    const b = $("imGoWeb"); if (b) b.disabled = true;
+    const r = await api("/api/history/import-past", { confirmed:true }).catch(() => null);
+    if (b) b.disabled = false;
+    toast(Number.isInteger(r?.visits) && Number.isInteger(r?.downloads) ? t("pastResult", r.visits, r.downloads) : t("pastError"));
+  };
+}
+function importAI() {
+  let source = "";
+  const step = (n, title, note, extra = "") => `<div class="imstep"><em>${n}</em><div><b>${t(title)}</b><span>${t(note)}</span>${extra}</div></div>`;
+  const run = importStep(`<h1>${t("imAIT")}</h1><p class="meta" style="margin:0">${t("imAIBody")}</p>
+    ${step(1, "imS1", "imS1Note", `<div class="imais">${Object.entries(IM_AI).map(([k, [name]]) =>
+      `<button class="btn sm" data-ai="${k}" aria-pressed="false">${name || t("imOther")}</button>`).join("")}</div>`)}
+    ${step(2, "imS2", "imS2Note")}${step(3, "imS3", "imS3Note")}
+    <div class="imwait"><span id="imState" role="status">${t("imChoose")}</span><button class="btn sm" id="imPaste">${t("imPaste")}</button></div>
+    <div class="imfoot"><span class="meta imnote">${t("imFree")}</span><button class="btn" id="imBack">${t("back")}</button></div>`);
+  const look = async () => {
+    if (!importOpen(run)) return;
+    const r = await api("/api/import", { action:"clipboard" }).catch(() => null);
+    if (!importOpen(run)) return;
+    if (r?.items?.length) return importPreview(r, source);
+    clearTimeout(imTimer);
+    imTimer = setTimeout(look, 1200);
+  };
+  $("modalBody").querySelectorAll("[data-ai]").forEach(b => b.onclick = async () => {
+    source = b.dataset.ai;
+    $("modalBody").querySelectorAll("[data-ai]").forEach(x => { x.classList.toggle("dark", x === b); x.setAttribute("aria-pressed", x === b); });
+    // Our question replaces whatever was copied before, so an old answer is never picked up.
+    try { await navigator.clipboard.writeText(t("imPrompt")); } catch { return toast(t("tryLater")); }
+    if (!importOpen(run)) return;
+    toast(t("copied"));
+    $("imState").textContent = t("imWait");
+    if (IM_AI[source][1]) openExternal(IM_AI[source][1]);
+    clearTimeout(imTimer);
+    imTimer = setTimeout(look, 1200);
+  });
+  $("imBack").onclick = importHub;
+  $("imPaste").onclick = () => importPaste(source || "other");
+}
+function importPaste(source) {
+  const run = importStep(`<h1>${t("imAIT")}</h1><textarea id="imText" spellcheck="false" placeholder="${esc(t("imPastePh"))}" aria-label="${esc(t("imPastePh"))}"></textarea>
+    <div class="small err" role="alert" id="imErr"></div>
+    <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button><button class="btn dark" id="imRead">${t("imRead")}</button></div>`);
+  $("imText").focus();
+  $("imBack").onclick = importAI;
+  $("imRead").onclick = async () => {
+    $("imRead").disabled = true;
+    const r = await api("/api/import", { action:"text", text:$("imText").value.slice(0, 90000) }).catch(() => null);
+    if (!importOpen(run)) return;
+    if (r?.items?.length) return importPreview(r, source);
+    $("imRead").disabled = false;
+    $("imErr").textContent = t(r ? "imNone" : "imFail");
+  };
+}
+function importPreview(found, source) {
+  const items = found.items;
+  const row = (x, i) => `<div class="imitem"><input type="checkbox" data-i="${i}" ${x.have || x.cut ? "" : "checked"} aria-labelledby="imx${i}">
+    <span id="imx${i}" contenteditable="plaintext-only" spellcheck="false">${esc(x.text)}</span><small>${x.have ? t("imHave") : esc((x.source_date || "").slice(0, 7))}</small></div>`;
+  const groups = ["me", "preference", "person", "project", "other"].map(k => {
+    const rows = items.map((x, i) => x.kind === k ? row(x, i) : "").join("");
+    return rows && `<h2>${t("imK_" + k)}</h2>${rows}`;
+  }).join("");
+  const run = importStep(`<h1>${t("imFound", items.length)}</h1><p class="meta" style="margin:0">${esc(t("imFrom", IM_AI[source]?.[0] || t("imFromOther")))}</p>
+    <div class="imlist">${groups}</div>
+    ${found.removed ? `<div class="meta imnote" style="margin-top:10px">${t("imRemoved", found.removed)}</div>` : ""}
+    <div class="imfoot"><button class="btn" id="imNone"></button><button class="btn dark" id="imSave"></button></div>`);
+  const boxes = [...$("modalBody").querySelectorAll("[data-i]")], on = () => boxes.filter(b => b.checked);
+  const paint = () => {
+    $("imNone").textContent = t(on().length ? "imNoneSel" : "imAll");
+    $("imSave").textContent = t("imN", on().length);
+    $("imSave").disabled = !on().length;
+  };
+  boxes.forEach(b => b.onchange = paint);
+  $("imNone").onclick = () => { const v = !on().length; boxes.forEach(b => b.checked = v); paint(); };
+  paint();
+  $("imSave").onclick = async () => {
+    const chosen = on().map(b => ({ ...items[+b.dataset.i], text:$("imx" + b.dataset.i).textContent })).filter(x => x.text.trim());
+    $("imSave").disabled = true;
+    let id = "", added = 0;
+    try {
+      for (let i = 0; i < chosen.length; i += 100) {       // a request has a size limit
+        const r = await api("/api/import", { action:"memories", source:source || "other", import_id:id, items:chosen.slice(i, i + 100) });
+        id = r.import_id; added += r.added;
+      }
+    } catch {
+      if (id) await api("/api/import", { action:"undo", import_id:id }).catch(() => null);
+      toast(t("imFail"));
+      if (importOpen(run)) paint();
+      return;
+    }
+    if (importOpen(run)) importClose();
+    importDone(id, added);
+  };
+}
+function importDone(id, added) {
+  toastLink(t("imDone", added), added ? t("imUndo") : "", async () => {
+    const r = await api("/api/import", { action:"undo", import_id:id }).catch(() => null);
+    toast(t(r ? "imUndone" : "imFail"));
+    importRefresh();
+  });
+  importRefresh();
+}
+function importRefresh() {
+  if (page === "todos") showTodos().catch(showErr);
+  else if (page === "today") loadLoops();
+}
+async function importReminders() {
+  const run = importStep(`<h1>${t("imRemT")}</h1><p class="meta">${loading(t("imAsk"))}</p>
+    <div class="imfoot"><span></span><button class="btn" id="imBack">${t("back")}</button></div>`);
+  $("imBack").onclick = importHub;
+  const r = await api("/api/import", { action:"reminders" }).catch(() => null);
+  if (!importOpen(run)) return;
+  const lists = r?.state === "ok" ? r.lists.filter(x => x.new) : [];
+  if (!lists.length) {
+    const denied = r?.state === "denied";
+    importStep(`<h1>${t("imRemT")}</h1><p class="meta">${t(denied ? "imDenied" : r?.state === "ok" ? "imRemNone" : "imFail")}</p>
+      <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button>${denied ? `<button class="btn dark" id="imAllow">${t("imOpenSet")}</button>` : ""}</div>`);
+    $("imBack").onclick = importHub;
+    if (denied) $("imAllow").onclick = () => api("/api/system/open", { what:"mac_reminders" }).catch(showErr);
+    return;
+  }
+  const shown = importStep(`<h1>${t("imRemT")}</h1><p class="meta" style="margin:0">${t("imRemBody")}</p>
+    <div class="imlist">${lists.map((x, i) => `<div class="imitem"><input type="checkbox" id="imr${i}" data-i="${i}" checked><label for="imr${i}">${esc(x.name)}</label><small>${x.new}</small></div>`).join("")}</div>
+    <div class="meta imnote" style="margin-top:10px">${t("imRemKeep")}</div>
+    <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button><button class="btn dark" id="imSave"></button></div>`);
+  const boxes = [...$("modalBody").querySelectorAll("[data-i]")], on = () => boxes.filter(b => b.checked).map(b => lists[+b.dataset.i]);
+  const paint = () => { const n = on().reduce((a, x) => a + x.new, 0); $("imSave").textContent = t("imN", n); $("imSave").disabled = !n; };
+  boxes.forEach(b => b.onchange = paint);
+  paint();
+  $("imBack").onclick = importHub;
+  $("imSave").onclick = async () => {
+    $("imSave").disabled = true;
+    const done = await api("/api/import", { action:"save_reminders", lists:on().map(x => x.id) }).catch(() => null);
+    if (done?.state !== "ok") { toast(t("imFail")); if (importOpen(shown)) paint(); return; }
+    if (importOpen(shown)) importClose();
+    importDone(done.import_id, done.added);
+  };
 }
 // ---- Welcome gift: ten minutes of local use unlocks a manual claim.
 const giftArt = (state = "") => `<svg class="gfart ${state}" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -12172,6 +12559,8 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
+      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${t(IS_MAC ? "imCardMac" : "imCard")}</div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="imOpen">${t("imGo")}…</button></div></div>
       <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="nvOpen">${t("nvArrange")}…</button></div></div>
       <div class="card" id="pcCard"><h2>${t("pcCardT")}</h2>
@@ -12213,6 +12602,7 @@ function showSettings(msg) {
   }
   wireAutomaticSummaries();
   $("nvOpen").onclick = navArrange;
+  $("imOpen").onclick = importHub;
   $("pcOpen").onclick = () => paceBox().then(() => { if ($("pcCount")) $("pcCount").textContent = paceCustomCount() ? t("pcCustom", paceCustomCount()) : t("pcAllRec"); });
 }
 
