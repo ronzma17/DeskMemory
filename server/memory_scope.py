@@ -221,13 +221,16 @@ MEMORY_TOOLS = [
 CHATS_TOOL = "search_past_chats"
 CHAT_TOOLS = [
     {"name": CHATS_TOOL,
-     "description": "Find what the user and you said in their other chats, however long ago. Returns the exchanges "
-                    "that match best, with the day and the title of the chat.",
+     "description": "Find what the user and you said in their other chats, however long ago, and in files attached "
+                    "there. Returns the exchanges that match best, each with its day, the title of the chat and an id. "
+                    "With days but no query it lists the chats of these days. With an id it returns that exchange in full.",
      "parameters": {"type": "object", "properties": {
          "query": {"type": "string", "description": "a few telling words, in the language of the chat"},
          "since": {"type": "string", "description": "optional first day, YYYY-MM-DD"},
-         "until": {"type": "string", "description": "optional last day (inclusive), YYYY-MM-DD"}},
-         "required": ["query"]}},
+         "until": {"type": "string", "description": "optional last day (inclusive), YYYY-MM-DD"},
+         "id": {"type": "string", "description": "optional: read this exchange, e.g. k3x9m2ab#12. #11 is the one before "
+                "it in that chat, #13 the one after"},
+         "part": {"type": "integer", "description": "optional: which part of a long exchange, 1 = start"}}}},
 ]
 MEMORY_NAMES = frozenset(t["name"] for t in MEMORY_TOOLS)
 
@@ -318,7 +321,9 @@ except how the user wants to be answered.
 
 _ASSISTANT_CHATS = """
 Earlier chats: when the user refers to something the two of you talked about before and it is not in
-this chat or the memories, call search_past_chats. Say when it was, in everyday words.
+this chat or the memories, call search_past_chats. A result shows only a piece of each exchange. When the
+answer needs the rest (a plan, a draft, a list, what was decided), read it in full by its id, and the ones
+next to it if they belong together. Say when it was, in everyday words.
 """
 
 _ASSISTANT_LONG = """

@@ -574,6 +574,8 @@ def _history(history, assistant=False):
 
 def _activity(tool, args, result):
     entry = {"tool": tool}
+    if tool == scope.CHATS_TOOL and "id" in args:      # an exchange that was read: the user knows it by the chat's title
+        args = {"query": result.get("chat", "")}
     for k in ("query", "since", "until", "id", "number"):
         if k in args:
             entry[k] = redact_for_ai(str(args[k]))[:64]
@@ -743,6 +745,8 @@ class Asker:
                     k: args.get(k) for k in ("query", "number", "part")})
             if name == scope.CHATS_TOOL and self.past_chats:
                 from . import past_chats
+                if args.get("id"):
+                    return past_chats.read(self.store, args["id"], args.get("part"))
                 found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"),
                                           until=args.get("until"), chat=self.chat, whole=bool(self.window))
                 return {"results": found} if found else {
