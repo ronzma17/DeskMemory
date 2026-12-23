@@ -359,6 +359,8 @@ def _day(text, end: bool = False) -> float | None:
 
 HISTORY_TURNS = 8
 HISTORY_CHARS = 1500
+LAST_TURN_CHARS = 8000   # the assistant sees the last exchange whole: "make the ending shorter"
+ACTIVITY_NOTE = "[DeskMemory activity for this past turn]"
 HistoryTurn = tuple[str, str] | tuple[str, str, dict]
 
 _INVOICE = re.compile(r"发票|發票|invoices?", re.I)
@@ -461,6 +463,38 @@ def _previous_search(q, last, lang):
     return "\n".join(lines)
 
 
+def _what_was_checked(q, last, lang):
+    """The assistant's answer to "did you search?": the same local log, in everyday words."""
+    def say(*texts):
+        return scope.localized(q, *texts, lang)
+
+    info = last[2] if len(last) > 2 else {}
+    if "searches" not in info:
+        return say("I have no record of that, so I can’t say for sure.", "那次没留下记录，我说不准。",
+                   "那次沒留下記錄，我說不準。")
+    if not info["searches"]:
+        return say("No, I answered that one without searching.", "没有，刚才是直接回答的，没去搜。",
+                   "沒有，剛才是直接回答的，沒去搜。")
+    names = {"search_screen": ("Screens", "屏幕记录", "螢幕記錄"), "search_files": ("Files", "文件", "檔案"),
+             "search_web": ("Browsing history", "浏览记录", "瀏覽記錄"), "search_notes": ("Notes", "笔记", "筆記"),
+             "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上")}
+    lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
+    for entry in info["searches"]:
+        count, web = entry.get("returned"), entry["tool"] == scope.WEB_TOOL
+        if count is None:
+            found = say(" (didn’t work)", "（没查成）", "（沒查成）")
+        elif not count:
+            found = say(" (nothing found)", "（没找到）", "（沒找到）")
+        else:
+            found = "" if web or entry["tool"] == "read_screen" else say(f" ({count} found)", f"（找到 {count} 条）",
+                                                                         f"（找到 {count} 筆）")
+        lines.append("- " + say(*names[entry["tool"]]) + say(": ", "：", "：")
+                     + (entry.get("query") or "#" + entry.get("id", "")) + found)
+    if info.get("more_searches"):
+        lines.append(say("…and a few more.", "还有几次没列出来。", "還有幾次沒列出來。"))
+    return "\n".join(lines)
+
+
 def _history(history, assistant=False):
     """Keep recent exchanges in this chat, with less detail for older turns."""
     pairs = []
@@ -478,14 +512,17 @@ def _history(history, assistant=False):
                 continue
             old_a = "[Earlier excerpt omitted. Retrieve again if needed.]"
         recent = len(pairs) < 3
-        oq = redact_for_ai(old_q)[:600 if recent else 180]
-        oa = redact_for_ai(old_a)[:HISTORY_CHARS if recent else 360]
-        if info:
-            # Local bookmarks have no place in the model history. Re-open only
-            # relevant, still existing records on an explicit comparison.
-            activity = json.dumps(redact_data({k: v for k, v in info.items() if k != "invoice_refs"}),
-                                  ensure_ascii=False, separators=(",", ":"))
-            oa += "\n[DeskMemory activity for this past turn] " + activity
+        q_size, a_size = (600, HISTORY_CHARS) if recent else (180, 360)
+        if assistant and not pairs:
+            q_size = a_size = LAST_TURN_CHARS
+        oq = redact_for_ai(old_q)[:q_size]
+        # An answer made without the user's records has nothing to mask, only code to break.
+        oa = (old_a if assistant and info.get("general") else redact_for_ai(old_a))[:a_size]
+        # Local bookmarks have no place in the model history. Re-open only
+        # relevant, still existing records on an explicit comparison.
+        noted = {k: v for k, v in info.items() if k not in ("invoice_refs", "general")}
+        if any(noted.values()) if assistant else info:
+            oa += f"\n{ACTIVITY_NOTE} " + json.dumps(redact_data(noted), ensure_ascii=False, separators=(",", ":"))
         if not pairs or pairs[-1] != (oq, oa):
             pairs.append((oq, oa))
     return list(reversed(pairs))
@@ -704,27 +741,31 @@ class Asker:
                 ans.web.append(dict(entry, declined=True))
                 return {"error": "the user chose not to search the web for this; answer without it"}
         self.on_stage(scope.WEB_TOOL)
+        log = {"tool": scope.WEB_TOOL, "query": query[:64]}
+        if len(ans.memory["searches"]) < 6:
+            ans.memory["searches"].append(log)
+        else:
+            ans.memory["more_searches"] = True
         try:
             found = self.provider.public_search(query)
         except ProviderError as e:
-            ans.web.append(dict(entry, failed=True))
+            log["error"] = True
+            ans.web.append(dict(entry, failed="points" if getattr(e, "quota", None) else "error"))
             return {"error": "not enough Credits for a web search; answer without it"
                     if getattr(e, "quota", None) else "web search is unavailable right now"}
         ans.web.append(entry)
         entry["sites"] = [{"title": str(s.get("title") or "")[:160], "url": s["url"]}
                           for s in found.get("sources") or []
                           if isinstance(s, dict) and str(s.get("url", "")).startswith("https://")][:6]
-        if not found.get("text") or not entry["sites"]:
+        log["returned"] = len(entry["sites"]) if found.get("text") else 0
+        if not log["returned"]:
             return {"results": [], "hint": "nothing reliable found on the web"}
         return {"results": [{"summary": redact_for_ai(str(found["text"])[:3000]),
                              "sources": [s["title"] for s in entry["sites"]]}]}
 
     def _tool_output(self, tool, args, ans, alternatives):
         if tool == scope.WEB_TOOL:
-            result = self._public_search(args, ans)
-            if len(ans.memory["searches"]) < 6:
-                ans.memory["searches"].append(_activity(tool, args, result))
-            return _tool_json(result)
+            return _tool_json(self._public_search(args, ans))
 
         def run(params):
             if tool in scope.TOOL_NAMES:
@@ -831,8 +872,13 @@ class Asker:
         prompt, marker, attachment = question.partition("\n\n[Attached file:")
         prior = history[-1][0] if history else ""
         if not marker and history and _STATUS_QUERY.fullmatch(prompt.strip()):
-            return Answer(text=_previous_search(prompt, history[-1], self.lang),
-                          model="DeskMemory", memory={"searches": []})
+            if not self.assistant:
+                return Answer(text=_previous_search(prompt, history[-1], self.lang),
+                              model="DeskMemory", memory={"searches": []})
+            # A bare "查" answers the assistant's own offer to look something up.
+            if re.search(r"[了过過没沒]|是否|did|what", prompt, re.I):
+                return Answer(text=_what_was_checked(prompt, history[-1], self.lang),
+                              model="DeskMemory", memory={"searches": []})
         if notice := scope.preflight(prompt, supplied=bool(marker), prior=prior, lang=self.lang,
                                         assistant=self.assistant):
             memory = {"searches": []}
@@ -886,7 +932,7 @@ class Asker:
                 context = json.dumps(redact_data(records), ensure_ascii=False)
             contents[-1]["parts"].append({"text": "Clipboard records: " + context})
             ans.sent.append({"what": "Clipboard", "text": context})
-        previous = f"(follow-up to: {pairs[-1][0]})\n" if pairs else ""
+        previous = f"(follow-up to: {pairs[-1][0][:600]})\n" if pairs else ""
         return self.continue_ask(dict(
             contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
@@ -930,31 +976,41 @@ class Asker:
         for step in range(state["step"], MAX_STEPS + 1):
             state["step"] = ans.steps = step
             if time.monotonic() - started - self.waited > MAX_SECONDS:
-                ans.text = (f"Stopped after {MAX_SECONDS} s without a final answer. The"
-                            " searches so far are listed below.")
+                ans.text = scope.localized(
+                    prompt, f"Stopped after {MAX_SECONDS} s without a final answer. The"
+                    " searches so far are listed below.", "这个问题查得太久，我先停下了。可以把问题拆小一点再问。",
+                    "這個問題查得太久，我先停下了。可以把問題拆小一點再問。", self.lang)
                 break
             if contents[-1]["role"] == "model":
                 # The last paid round requested tools. Stop before even reading
                 # the local records until the user explicitly resumes.
-                reply = contents[-1]
+                raw = reply = contents[-1]
             else:
                 if step == MAX_STEPS and contents[-1]["parts"] != [{"text": scope.FINAL_ROUND}]:
                     contents.append({"role": "user", "parts": [{"text": scope.FINAL_ROUND}]})
                 t0 = time.monotonic()
                 self.on_stage("request" if step == 1 else "review")
                 self.say(f"[{step}] asking the AI...")
-                reply = self.provider.step(system, contents, tools if step < MAX_STEPS else None,
-                                           retries=1)
+                raw = self.provider.step(system, contents, tools if step < MAX_STEPS else None,
+                                         retries=1)
                 self.say(f"    answered in {time.monotonic() - t0:.1f} s")
                 ans.model = getattr(self.provider, "model", "")
-                reply = _model_reply(reply)
+                reply = _model_reply(raw)
                 reply.setdefault("role", "model")
                 contents.append(reply)
             calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
             if not calls:
-                text = "".join(p.get("text", "") for p in reply.get("parts", [])
-                               if not p.get("thought")).strip()
                 turn = scope.inspect_turn(contents, assistant=self.assistant)
+                # Without records or attachments the reply has no private text to mask, and
+                # masking would damage ordinary code (`password = input(...)`).
+                general = self.assistant and not turn.supplied and all(
+                    s["tool"] == scope.WEB_TOOL for s in ans.memory["searches"])
+                if general:
+                    ans.memory["general"] = True
+                text = "".join(p.get("text", "") for p in (raw if general else reply).get("parts", [])
+                               if not p.get("thought")).strip()
+                if self.assistant:
+                    text = text.partition(ACTIVITY_NOTE)[0].rstrip()
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
                     ans.text = _known_citations(ans.text, contents)
@@ -1012,11 +1068,14 @@ def _known_citations(text: str, contents: list) -> str:
     def keep(match):
         ids = [i for i in re.findall(r"#(\d+)", match[0]) if i in known]
         return match[1] + "[" + ", ".join("#" + i for i in ids) + "]" if ids else ""
-    return re.sub(r"([ \t]*)\[(?:#\d+(?:\s*[,，、;]\s*)?)+\]", keep, text)
+    pieces = re.split(r"(```.*?(?:```|\Z))", text, flags=re.S)      # never inside code
+    pieces[::2] = [re.sub(r"([ \t]*)\[(?:#\d+(?:\s*[,，、;]\s*)?)+\]", keep, p) for p in pieces[::2]]
+    return "".join(pieces)
 
 
 def cited_ids(text: str) -> list[int]:
     """Screen ids cited in an answer: [#9], and also [#9, #13] (seen 11-25)."""
+    text = re.sub(r"```.*?(?:```|\Z)", "", text, flags=re.S)
     return sorted({int(i) for group in re.findall(r"\[([^\]]*#\d+[^\]]*)\]", text)
                    for i in re.findall(r"#(\d+)", group)})
 

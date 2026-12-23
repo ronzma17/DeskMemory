@@ -3473,6 +3473,7 @@ class Api:
     def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off"):
         from .__main__ import make_asker
         from .ask import ProviderError, RelayProvider, scope
+        from .clipboard import own_clips_question
         from .config import Config
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
@@ -3533,7 +3534,8 @@ class Api:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
         if (not saved and not online and self.clips and self.clips.history.prefs.get("ai") == "1"
-                and not scope.preflight(question, supplied=bool(attach), assistant=asker.assistant)):
+                and (own_clips_question(question) if asker.assistant else
+                     not scope.preflight(question, supplied=bool(attach)))):
             clips = self.clips.history.matches(question)
             if clips:
                 asker.clip_context = json.dumps([
