@@ -18,24 +18,31 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import __version__
+from . import __version__, outside
 from .crypto import _protect, _unprotect
 from .login import LoginError, pkce_pair, wait_for_code
 
 SITE = "https://mydeskmemory.com"
+FILE = "import_{}.dpapi"    # the permission of one app
+NEAR = (30, 90)             # days of a calendar, back and ahead, that every update reads. All of outside.SPAN: once a day
 
 
 class SignIn(Exception):
     """The permission ran out or was taken back: sign in again."""
 
 
+class NotYours(Exception):
+    """You didn't allow this part, or the account hasn't got it, or somebody stopped sharing it."""
+
+
 class Kept:
     """The permission that one sign-in gave, in a file of its own."""
 
     def __init__(self, name: str):
-        self.file = f"{name}_refresh.dpapi"
+        self.file = FILE.format(name)
 
     def save(self, data_dir, conn: str, kept: dict) -> None:
         path = Path(data_dir) / self.file
@@ -112,6 +119,54 @@ def from_browser(page, open_browser=webbrowser.open, path: str = "") -> tuple[st
     if "error" in back:
         raise back["error"]
     return back["code"], redirect, verifier
+
+
+def window(full: bool) -> tuple[datetime, datetime]:
+    """The days of a calendar to read now."""
+    now = datetime.now()
+    today = datetime(now.year, now.month, now.day)
+    return outside.span(now) if full else (today - timedelta(days=NEAR[0]), today + timedelta(days=NEAR[1]))
+
+
+def each(places: list, read) -> list[tuple[dict, list]]:
+    """What is in each list or calendar. One that won't open (somebody else's, often) doesn't stop the others."""
+    out = []
+    for x in places:
+        try:
+            out.append((x, read(urllib.parse.quote(x["id"], safe=""))))
+        except NotYours:
+            continue
+    if places and not out:
+        raise NotYours
+    return out
+
+
+def read_both(access, todos, events, days: tuple[datetime, datetime]) -> dict:
+    """See outside.py: what an app with to-dos and a calendar answers. access() = a permission that is good right now,
+    todos(it) and events(it) = the two parts. When one of them fails, the other one may still work."""
+    try:
+        token = access()
+        out = {"state": "ok", "denied": [], "lists": None, "done": set(), "events": None, "window": days}
+        failed = 0
+        for part, get in (("reminders", todos), ("calendar", events)):
+            try:
+                found = get(token)
+            except NotYours:
+                failed += 1
+                out["denied"].append(part)
+            except urllib.error.HTTPError:
+                failed += 1                                     # a busy server: that part comes with the next update
+            else:
+                out.update({"lists": found[0], "done": found[1]} if part == "reminders" else {"events": found})
+        if failed < 2:
+            return out
+        return {"state": "denied", "denied": out["denied"]} if len(out["denied"]) == 2 else {"state": "error"}
+    except SignIn:
+        return {"state": "signin"}
+    except LoginError as e:
+        return {"state": "offline" if e.offline else "error"}
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        return {"state": "offline"}
 
 
 class Open:

@@ -13,8 +13,8 @@ import urllib.parse
 import webbrowser
 from datetime import datetime, timedelta, timezone
 
-from . import outside
-from .accounts import Kept, SignIn, ask, from_browser
+from . import accounts, outside
+from .accounts import Kept, NotYours, SignIn, from_browser
 from .login import LoginError, _json
 
 # The app's public id at Microsoft (Entra admin center > App registrations). Not a secret. Empty: the
@@ -26,7 +26,6 @@ GRAPH = "https://graph.microsoft.com/v1.0"
 SCOPES = "offline_access Tasks.Read Calendars.Read"
 KEPT = Kept("microsoft")                     # {"token"}
 PAGES = 300                                  # of one list, at most
-NEAR = (30, 90)                              # days back and ahead that every update reads. All of outside.SPAN: once a day
 WINDOW = 120                                 # days of a calendar in one question. Outlook may give up on a long one (503)
 EVENT = "subject,start,end,isAllDay,isCancelled,responseStatus,location,webLink,seriesMasterId"
 CLOSED = (401, 403, 404)                     # not yours to read (with a token from just now), or an account without a mailbox
@@ -64,7 +63,12 @@ def _access(data_dir, conn: str) -> str:
 def _get(url: str, token: str) -> dict:
     if not url.startswith(GRAPH + "/"):
         raise ValueError("not Microsoft Graph")
-    return ask(url, token)
+    try:
+        return accounts.ask(url, token)
+    except urllib.error.HTTPError as e:
+        if e.code in CLOSED:
+            raise NotYours from None
+        raise
 
 
 def _all(path: str, token: str, **query) -> list[dict]:
@@ -127,25 +131,10 @@ def _task(t: dict) -> dict:
             "priority": {"high": 3, "low": 1}.get(t.get("importance"), 0), "repeat": repeat, "custom_repeat": custom, "url": ""}
 
 
-def _open(places: list, read) -> list[tuple[dict, list]]:
-    """What is in each list or calendar. One that won't open (somebody else's, often) doesn't stop the others."""
-    out, closed = [], None
-    for x in places:
-        try:
-            out.append((x, read(urllib.parse.quote(x["id"], safe=""))))
-        except urllib.error.HTTPError as e:
-            if e.code not in CLOSED:
-                raise
-            closed = e
-    if closed and not out:
-        raise closed
-    return out
-
-
 def _todos(token: str, waiting: dict) -> tuple[list, set]:
     lists, done = [], set()
     places = [x for x in _all("/me/todo/lists", token) if x.get("wellknownListName") != "flaggedEmails"]     # mails, not to-dos
-    for x, tasks in _open(places, lambda key: _all(f"/me/todo/lists/{key}/tasks", token, **{"$filter": "status ne 'completed'"})):
+    for x, tasks in accounts.each(places, lambda key: _all(f"/me/todo/lists/{key}/tasks", token, **{"$filter": "status ne 'completed'"})):
         lists.append({"id": x["id"], "name": x.get("displayName") or "", "default": x.get("wellknownListName") == "defaultList",
                       "items": [_task(t) for t in tasks]})
     here, homes = {r["id"] for x in lists for r in x["items"]}, {x["id"]: x for x in lists}
@@ -154,9 +143,7 @@ def _todos(token: str, waiting: dict) -> tuple[list, set]:
             continue
         try:
             t = _get(f"{GRAPH}/me/todo/lists/{urllib.parse.quote(home, safe='')}/tasks/{urllib.parse.quote(item, safe='')}", token)
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                raise
+        except NotYours:
             continue
         if t.get("status") == "completed":
             done.add(item)
@@ -175,7 +162,7 @@ def _events(token: str, window: tuple[datetime, datetime]) -> list[dict] | None:
     out = {}
     # only what we use: asking for the rest has made this fail for personal accounts (500)
     calendars = _all("/me/calendars", token, **{"$select": "id,name,hexColor"})
-    for c, events in _open(calendars, lambda key: [e for first, last in parts for e in _all(
+    for c, events in accounts.each(calendars, lambda key: [e for first, last in parts for e in _all(
             f"/me/calendars/{key}/calendarView", token, startDateTime=_utc(first), endDateTime=_utc(last), **{"$select": EVENT, "$top": 200})]):
         for e in events:
             if e.get("isCancelled") or (e.get("responseStatus") or {}).get("response") == "declined":
@@ -192,31 +179,5 @@ def _events(token: str, window: tuple[datetime, datetime]) -> list[dict] | None:
 
 def read(data_dir, conn: str, waiting: dict, full: bool = True, since: float = 0) -> dict:
     """See outside.py. waiting = {id: list} of the to-dos we still hold as open."""
-    now = datetime.now()
-    today = datetime(now.year, now.month, now.day)
-    window = outside.span(now) if full else (today - timedelta(days=NEAR[0]), today + timedelta(days=NEAR[1]))
-    try:
-        token = _access(data_dir, conn)
-        out = {"state": "ok", "denied": [], "lists": None, "done": set(), "events": None, "window": window}
-        failed = 0
-        for part, get in (("reminders", lambda: _todos(token, waiting)), ("calendar", lambda: _events(token, window))):
-            try:
-                found = get()
-            except urllib.error.HTTPError as e:                 # the other one may still work
-                failed += 1
-                if e.code in CLOSED:
-                    out["denied"].append(part)
-                continue
-            if part == "calendar":
-                out["events"] = found
-            else:
-                out["lists"], out["done"] = found
-        if failed < 2:
-            return out                                          # a busy server: that part comes with the next update
-        return {"state": "denied", "denied": out["denied"]} if len(out["denied"]) == 2 else {"state": "error"}
-    except SignIn:
-        return {"state": "signin"}
-    except LoginError as e:
-        return {"state": "offline" if e.offline else "error"}
-    except (urllib.error.URLError, TimeoutError, ConnectionError):
-        return {"state": "offline"}
+    days = accounts.window(full)
+    return accounts.read_both(lambda: _access(data_dir, conn), lambda token: _todos(token, waiting), lambda token: _events(token, days), days)

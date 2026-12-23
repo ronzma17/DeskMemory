@@ -459,7 +459,7 @@ def graph(monkeypatch, pages):
         if isinstance(found, int):
             raise urllib.error.HTTPError(url, found, "", {}, None)
         return found
-    monkeypatch.setattr(microsoft, "_get", get)
+    monkeypatch.setattr(accounts, "ask", get)
     monkeypatch.setattr(microsoft, "_access", lambda data_dir, conn: "access")
     return calls
 
@@ -572,7 +572,7 @@ def test_microsoft_token_belongs_to_one_connection(monkeypatch, tmp_path):
     microsoft.forget(tmp_path, "cd")                                                  # not that connection's
     assert microsoft.KEPT.load(tmp_path, "ab")
     microsoft.forget(tmp_path, "ab")
-    assert microsoft.read(tmp_path, "ab", {}) == {"state": "signin"} and not list(tmp_path.glob("microsoft*"))
+    assert microsoft.read(tmp_path, "ab", {}) == {"state": "signin"} and not list(tmp_path.glob("*microsoft*"))
 
 
 def test_disconnecting_while_reading_leaves_no_token(store, monkeypatch, tmp_path):
@@ -585,7 +585,7 @@ def test_disconnecting_while_reading_leaves_no_token(store, monkeypatch, tmp_pat
         return {"state": "ok", "lists": [], "events": [event()]}
     monkeypatch.setattr(microsoft, "read", read)
     assert outside.refresh(store, tmp_path, "microsoft") == {"state": "off", "changed": False}
-    assert not list(tmp_path.glob("microsoft*")) and not outside.search(store, "standup")
+    assert not list(tmp_path.glob("*microsoft*")) and not outside.search(store, "standup")
 
 
 def test_microsoft_token_only_goes_to_microsoft():
