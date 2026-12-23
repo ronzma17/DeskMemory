@@ -194,7 +194,7 @@ DEFAULT_PRICES = {
 LONG_PROMPT = {HAIKU: (100_000, 5.0)}   # model: (prompt tokens over which, price x)
 MANUAL_MODELS = "claude-sonnet-5-5,claude-opus-5-5"
 # Who answers in the assistant when the user leaves the choice to us. What a question costs with each:
-# docs/AI_MEMORY.md. RELAY_AUTO_MODELS='{"max": "gemini-4-carbon"}' changes it without a release.
+# docs/AI_ANSWERS.md. RELAY_AUTO_MODELS='{"max": "gemini-4-carbon"}' changes it without a release.
 ASSISTANT_MODELS = {"pro": "claude-sonnet-5-6", "max": "claude-opus-5-6"}
 # How long a model thinks before it answers there. RELAY_THINKING changes or adds models. The others keep
 # to what the app asks for.
