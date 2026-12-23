@@ -82,7 +82,7 @@ def kernel_events():
 def main():
     if "--go" not in sys.argv:            # pywin32 is only found by a program that starts after it was installed
         prepare()
-        sys.exit(run(__file__, "--go").returncode)
+        sys.exit(run("-u", __file__, "--go").returncode)
     trials()
 
 
@@ -120,11 +120,20 @@ def trials():
             print("  no mark on", f.name, e.errno)
 
     # a double-click on the marked file: what does Windows ask?
-    os.startfile(start)
-    time.sleep(10)
-    windows("after the double-click")
-    read_screen()
-    subprocess.run(["taskkill", "/f", "/im", "cmd.exe"], capture_output=True)
+    for n in range(3):                               # it asks for this file, then maybe for python.exe
+        if not n:                                    # waits for the answer, so in a program of its own
+            clicked = subprocess.Popen([sys.executable, "-c", f"import os; os.startfile({str(start)!r})"])
+        time.sleep(8)
+        windows(f"after the double-click, {n} times yes")
+        read_screen()
+        import win32api
+        for key, up in ((0x12, 0), (0x52, 0), (0x52, 2), (0x12, 2)):         # Alt+R: Run
+            win32api.keybd_event(key, 0, up, 0)
+            time.sleep(.05)
+    clicked.kill()
+    close_test()
+    time.sleep(3)
+    print("closed:", left())
 
     # agreed; then the way over "Do you want to allow this app to make changes", which this machine doesn't ask
     subprocess.run(["powershell", "-NoProfile", "-Command", "Get-ChildItem -Recurse -File $env:TO | Unblock-File"], env={**os.environ, "TO": str(away)})
