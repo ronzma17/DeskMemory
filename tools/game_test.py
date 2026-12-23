@@ -410,11 +410,11 @@ def front() -> tuple[int, str]:
     return win32process.GetWindowThreadProcessId(win32gui.GetForegroundWindow())[1], busy._front_program().rsplit("\\", 1)[-1]
 
 
-def in_a_game() -> bool:
+def not_a_game(name: str) -> bool:
+    """The lobby, the desktop or this window: F8 there doesn't start anything."""
     from deskmemory import busy
-    if busy.game_in_front():
-        return True
-    return front()[1] not in busy.NOT_GAMES and (busy.fullscreen_in_front() or busy._borderless())
+    return not name or name in busy.NOT_GAMES or name == Path(sys.executable).name.lower() and name not in busy.GAMES or name.startswith(
+        ("leagueclient", "riotclient", "wegame", "windowsterminal", "cmd.exe", "conhost", "wechat", "weixin", "qq.exe"))
 
 
 def window_line() -> str:
@@ -513,13 +513,16 @@ def test(args) -> int:
         return 1
     say("准备好了，正在等你进游戏、按 F8。")
     pressed, seen = len(keys.at), None
-    while True:                                                     # F8 in a game, or 3 minutes in one without it
+    while True:                                                     # F8, or 3 minutes in a game without it
         time.sleep(.2)
-        seen = (seen or time.monotonic()) if in_a_game() else None
-        if seen and (len(keys.at) > pressed or args.now or time.monotonic() - seen > 180):
+        (game, name), again = front(), len(keys.at)
+        seen = (seen or time.monotonic()) if busy.game_in_front() else None
+        if seen and (args.now or time.monotonic() - seen > 180) or again > pressed and not not_a_game(name):
             break
-        pressed = len(keys.at)
-    game, name = front()
+        if again > pressed:
+            beep(1, 300)
+            say(f"现在最前面的是 {name or '桌面'}，还不是游戏。进到能走动的画面再按 F8。")
+        pressed = again
     head = [f"DeskMemory 游戏测试，{time.strftime('%Y-%m-%d %H:%M')}", *computer(), f"游戏：{name}，{window_line()}"]
     say(f"开始了：{name}")
     beep()

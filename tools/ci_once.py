@@ -80,9 +80,19 @@ def kernel_events():
 
 
 def main():
+    if "--go" not in sys.argv:            # pywin32 is only found by a program that starts after it was installed
+        prepare()
+        sys.exit(run(__file__, "--go").returncode)
+    trials()
+
+
+def prepare():
     run("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt", "winrt-Windows.Graphics.Capture",
         "winrt-Windows.Graphics.Capture.Interop", "winrt-Windows.Graphics.DirectX", "winrt-Windows.Graphics.DirectX.Direct3D11",
         "winrt-Windows.Graphics.DirectX.Direct3D11.Interop", check=True)
+
+
+def trials():
     import win32api
     try:
         taskbar()
