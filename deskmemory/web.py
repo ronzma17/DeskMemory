@@ -3720,7 +3720,7 @@ class Api:
     # ---- while the AI works on a question: stop it, or say something more (live.py)
     def _follow(self, chat):
         """From now on the page can see how far the answer is, stop it and add something."""
-        progress = {"stage": "prepare", "tools": 0, "_live": Live(), "_done": threading.Event()}
+        progress = {"stage": "prepare", "tools": 0, "_live": Live()}
         with self._progress_lock:
             progress["_before"] = self._chat_progress.get(chat)
             if chat:
@@ -3823,7 +3823,7 @@ class Api:
         progress = progress or self._follow(chat)
         before = progress.pop("_before")
         if before and before["_live"].over:
-            before["_done"].wait(10)               # so that its answer goes along with this question
+            before["_live"].done.wait(10)          # so that its answer goes along with this question
         try:
             return self._answer(question, chat, model, attach, online, interactive, saved, web, progress, turn)
         finally:
@@ -3831,7 +3831,7 @@ class Api:
             with self._progress_lock:          # only its own: another question may be under way by now
                 if self._chat_progress.get(chat) is progress:
                     del self._chat_progress[chat]
-            progress["_done"].set()
+            progress["_live"].done.set()
 
     def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun):
         from . import addresses, conversation
@@ -3897,7 +3897,7 @@ class Api:
             def late(points):
                 with provider.counting:
                     provider.spent = getattr(provider, "spent", 0) + points
-                if live.over and progress["_done"].wait(10) and not live.owing:
+                if live.over and live.done.wait(10) and not live.owing:
                     self._paid_later(chat, turn_info["ts"], provider.spent)
 
             live.late = late

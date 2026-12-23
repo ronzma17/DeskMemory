@@ -32,6 +32,7 @@ class Live:
         self.now = False                  # an addition came that shouldn't wait
         self.go_on = False                # it is stopped only to begin with the next question
         self.over = False                 # the answer is there
+        self.done = threading.Event()     # and is kept in the chat
         self.owing = 0                    # cut requests whose reply still has to come: it says what they have cost
         self.late = lambda points: None   # called with that
 
