@@ -870,7 +870,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     def reminders() -> None:
         """12-10: a to-do with a date (and time) pops up in the corner when its time comes,
         once (a new time, e.g. "remind me in 1 hour", pops up again)."""
-        from . import diary
+        from . import diary, outside
         from .store import Store
         st = None
         while not control.stop.wait(REMIND_SEC):
@@ -880,7 +880,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 if busy_now():           # a presentation, a full-screen video, a meeting: later
                     continue
                 with st.lock:
-                    due = diary.due_now(st)
+                    due = [o for o in diary.due_now(st) if not outside.told_there(st, o)]
                     if not control.paused.is_set() and not safe_now():    # "when…": only from what's being recorded
                         due += [{**o, "when_hit": True} for o in diary.when_check(st)]
                     else:

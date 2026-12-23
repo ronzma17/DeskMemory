@@ -410,6 +410,8 @@ class Api:
         except Exception:
             pass
         self.login_state = {"running": False, "error": ""}
+        self._outside: dict = {}                        # 12-23: connecting Apple's or Microsoft's to-dos and calendar
+        self._outside_tried: dict = {}
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
@@ -488,33 +490,83 @@ class Api:
             self._history_import.release()
 
     def import_data(self, body: dict) -> dict:
-        """Bring in reminders (Mac) and what another AI remembers. The page shows it before it's saved."""
-        from . import importing
-        action = body.get("action")
+        """Bring in what another AI remembers (the page shows it before it's saved), and to-dos and
+        calendars from other apps (outside.py), which are kept up to date afterwards."""
+        from . import importing, outside
+        action, source = body.get("action"), str(body.get("source"))
         if action == "clipboard":
             return importing.from_clipboard(self.store)
         if action == "text":
             return importing.preview(self.store, str(body.get("text") or ""))
         if action == "memories":
-            return importing.save_memories(self.store, body.get("items"), str(body.get("source")),
-                                           str(body.get("import_id") or ""))
-        if action == "undo":
-            return importing.undo(self.store, str(body.get("import_id")))
-        if action in ("reminders", "save_reminders"):
-            if sys.platform != "darwin":
-                return {"state": "unavailable", "lists": []}
-            from . import mac_reminders
-            found = mac_reminders.read()
-            if found["state"] != "ok":
-                return found
-            if action == "reminders":
-                return {"state": "ok", "lists": importing.reminder_lists(self.store, found["lists"])}
-            chosen = body.get("lists")
-            if not isinstance(chosen, list):
-                raise ValueError("lists must be a list")
-            return {"state": "ok", **importing.save_reminders(self.store, found["lists"], set(map(str, chosen)),
-                                                             self._settings().ui_lang or "en")}
+            return importing.save_memories(self.store, body.get("items"), source, str(body.get("import_id") or ""))
+        if action == "undo" and body.get("import_id"):
+            return importing.undo(self.store, str(body["import_id"]))
+        if action in ("connect", "stop", "undo"):
+            if source not in outside.SOURCES:
+                raise ValueError("unknown source")
+            if action == "connect":
+                return self._connect_outside(source)
+            self._outside = {}                                   # a sign-in still waiting for the browser ends here
+            result = outside.undo(self.store, source) if action == "undo" else {}
+            outside.stop(self.store, source)
+            if source == "microsoft":
+                from . import microsoft
+                microsoft.forget(self.data_dir)
+            return {**result, **self.outside_status()}
+        if action == "refresh":
+            return {"changed": self.refresh_outside()}
+        if action == "sources":
+            return self.outside_status()
         raise ValueError("unknown action")
+
+    def outside_status(self) -> dict:
+        from . import microsoft, outside
+        offer = [x for x, ok in (("apple", sys.platform == "darwin"), ("microsoft", bool(microsoft.CLIENT_ID))) if ok]
+        return {"offer": offer, "connected": outside.summary(self.store), "job": self._outside}
+
+    def _connect_outside(self, source: str) -> dict:
+        """In the background: the computer or the browser asks the person first. The page polls "sources"."""
+        from . import microsoft, outside
+        if source not in self.outside_status()["offer"]:
+            raise ValueError("not available")
+        job = self._outside = {"source": source, "running": True, "state": ""}
+
+        def work() -> None:
+            conn = outside.new_id()
+            try:
+                if source == "microsoft":
+                    microsoft.sign_in(self.data_dir, conn)
+                if self._outside is job:                         # not started again meanwhile, or undone
+                    found = outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en", connect=conn)
+                else:
+                    found = {"state": "off"}
+                if source == "microsoft" and outside.connections(self.store).get(source, {}).get("id") != conn:
+                    microsoft.forget(self.data_dir, conn)        # nothing uses it
+                job.update(state=found["state"], denied=found.get("denied", []), new=found.get("todos", 0))
+            except Exception as e:                               # noqa: BLE001 (said on the page)
+                print(f"[outside] connecting {source}: {type(e).__name__}")
+                job.update(state="offline" if getattr(e, "offline", False) else "denied" if "access_denied" in str(e)
+                           else "timeout" if "timed out" in str(e) else "error")
+            finally:
+                job["running"] = False
+        threading.Thread(target=work, name="outside-connect", daemon=True).start()
+        return self.outside_status()
+
+    def refresh_outside(self, background: bool = False) -> bool:
+        """Every connected app that wasn't read just now. True if anything changed."""
+        from . import outside
+        now, changed = time.time(), False
+        for source, conn in outside.summary(self.store).items():
+            older = outside.FRESH[source][background]
+            if not 0 <= now - conn["at"] < older and now - self._outside_tried.get(source, 0) >= older:
+                self._outside_tried[source] = now
+                changed |= outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en")["changed"]
+        return changed
+
+    def events(self, first: str, last: str, words: str = "") -> dict:
+        from . import outside
+        return {"events": outside.search(self.store, words) if words else outside.between(self.store, first, last)}
 
     def settings(self) -> dict:
         from .tray import offer_mac_login
@@ -727,7 +779,7 @@ class Api:
         path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
         if what in ("phoneSync", "phoneSyncReceived"):
             path = self.phone().open_folder(what)
-        if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility", "mac_reminders"):
+        if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility", "mac_reminders", "mac_calendar"):
             from . import mac_native                # 12-14: the System Settings pane to allow it
             if what == "mac_screen" and not mac_native.screen_access():
                 mac_native.screen_access(ask=True)   # macOS's own prompt adds us to the list
@@ -2760,6 +2812,8 @@ class Api:
                 if body.get("cloud") and self._drive_backups_gone() is None:
                     return {"error": "cloud_delete"}
                 paths = st.delete_everything()
+                from . import microsoft
+                microsoft.forget(self.data_dir)
                 start = end = None
                 if body.get("cloud"):
                     st.set_meta("acct_synced", "")
@@ -5060,6 +5114,8 @@ def make_handler(api: Api, token: str, port: int):
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/loops":
                     return self._json(api.loops())
+                if url.path == "/api/events":
+                    return self._json(api.events(qs.get("from", [""])[0], qs.get("to", [""])[0], qs.get("q", [""])[0][:100]))
                 if url.path == "/api/loops/when":
                     return self._json(api.todo_when_choices())
                 if url.path == "/api/files":
@@ -5224,6 +5280,7 @@ class WebUI:
             diagnostics.start(self.api.data_dir, self.sessions_stop)
         if self.api.recorder:
             threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
+            threading.Thread(target=self._outside, name="outside-watch", daemon=True).start()
         if getattr(sys, "frozen", False):
             threading.Thread(target=self._updates, name="release-watch", daemon=True).start()
         return self
@@ -5252,6 +5309,18 @@ class WebUI:
                     self.api.account_beat(background=True)
             except Exception as exc:
                 print("[session] check deferred:", type(exc).__name__)
+
+    def _outside(self):
+        """12-23: reminders and calendars you connected (outside.FRESH). Not during a game or a call."""
+        from . import busy
+        wait = 60
+        while not self.sessions_stop.wait(wait):
+            wait = 600
+            try:
+                if not busy.busy():
+                    self.api.refresh_outside(background=True)
+            except Exception as exc:
+                print("[outside] update deferred:", type(exc).__name__)
 
     def open(self) -> None:
         webbrowser.open(self.url)
