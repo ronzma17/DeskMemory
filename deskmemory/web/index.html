@@ -5891,6 +5891,7 @@ document.addEventListener("input", e => {
 function toggleWebSearch() {
   setPref("webSearch", !webSelected());
   paintWebButtons();
+  if (this === $("cWeb") && webSelected()) webHint(false).scrollIntoView({block:"nearest"});
 }
 window.addEventListener("langchange", paintWebButtons);
 $("webBtn").onclick = toggleWebSearch;
@@ -6318,9 +6319,12 @@ function checkWebQuery(q, fromTop) {
   const input = $(fromTop ? "q" : "cIn"), hint = webHint(fromTop);
   hint.dataset.invalid = "true";
   input.focus();
+  // When both composers are open the chat footer can sit below the viewport.
+  const reveal = () => hint.scrollIntoView({block:"nearest"});
   if (tooLong) {
     hint.textContent = localPrice("Shorten your question to 1,200 characters to search online.",
       "联网搜索的问题不能超过 1200 个字，请缩短后发送。", "聯網搜尋的問題不能超過 1200 個字，請縮短後傳送。");
+    reveal();
     return false;
   }
   hint.textContent = localPrice("Add a player ID or a match link.", "请补充玩家 ID 或对局链接。", "請補充玩家 ID 或對戰連結。");
@@ -6329,6 +6333,7 @@ function checkWebQuery(q, fromTop) {
   find.textContent = localPrice("Find recent player IDs locally", "从本机找最近的玩家 ID", "從本機找最近的玩家 ID");
   ids.dataset.ids = "";
   hint.append(find, ids);
+  reveal();
   find.onclick = async () => {
     find.disabled = true;
     const result = await api("/api/recent-players", {}).catch(() => null);
@@ -6344,6 +6349,7 @@ function checkWebQuery(q, fromTop) {
       };
       ids.appendChild(b);
     }
+    reveal();
   };
   return false;
 }

@@ -72,12 +72,14 @@ def test_online_validation_stays_in_the_composer(open_composers, field, tools):
     page.press(field, "Enter")
     hint = page.locator(tools + " .askSharing")
     playwright.expect(hint).to_contain_text(re.compile(r"1,?200"))
+    playwright.expect(hint).to_be_in_viewport(ratio=0.95)
     playwright.expect(page.locator(field)).to_be_editable()
     assert page.input_value(field) == oversized
     vague = "上把这个人的段位"
     page.fill(field, vague)
     page.press(field, "Enter")
     playwright.expect(hint.locator("[data-find]")).to_be_visible()
+    playwright.expect(hint.locator("[data-find]")).to_be_in_viewport(ratio=0.95)
     assert page.input_value(field) == vague
     assert not page.locator("dialog[open], .webQuery").count()
     assert page.evaluate("playerLookups") == 0  # No automatic local lookup.
