@@ -8,6 +8,7 @@ this" changes nothing.
 from __future__ import annotations
 
 import re
+import secrets
 from collections import Counter
 from datetime import datetime
 
@@ -36,6 +37,16 @@ def asked(question: str, answer: str = "") -> bool:
     return bool(_ASKED.search(plain) or _YES.fullmatch(plain) and _ASKED.search(recall._plain(answer)[-600:]))
 
 
+def keep(was: dict, row: dict) -> str:
+    """Hold on to a memory as it was before a change. Returns the key to take that change back with. It stays
+    in the app's own working memory: what is forgotten must not stay on the disk."""
+    key = secrets.token_hex(6)
+    was[key] = row
+    while len(was) > 500:
+        del was[next(iter(was))]
+    return key
+
+
 class Notebook:
     def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None):
         """keep: memories that went along earlier in this chat. was: gets each memory as it was before
@@ -43,7 +54,7 @@ class Notebook:
         self.store, self.chat, self.keep = store, chat, tuple(keep)
         self.was = {} if was is None else was
         self.shown: list[str] = []             # ids by number: mem1 is shown[0]
-        self.changes: list[dict] = []          # {"id", "op": new | changed | forgot}
+        self.changes: list[dict] = []          # {"id", "op": new | changed | forgot, "was": the key to undo it}
         self.may_write = False
 
     # A question can stop halfway and go on later, also after a restart (ask.py).
@@ -138,12 +149,10 @@ class Notebook:
         if same and same["op"] == "new":           # noted and changed within one question: still just new, or nothing
             if op == "forgot":
                 self.changes.remove(same)
-            return
-        self.was.setdefault(before["id"], before)
-        if same:
-            same["op"] = op
+        elif same:
+            same["op"] = op                        # taking it back brings the first words back
         else:
-            self.changes.append({"id": before["id"], "op": op})
+            self.changes.append({"id": before["id"], "op": op, "was": keep(self.was, before)})
 
     def finish(self, answer: str, question: str) -> tuple[str, list[str]]:
         """(the answer without the numbers, which memories shaped it). An AI that forgot to say so is

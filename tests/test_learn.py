@@ -87,8 +87,9 @@ def test_new_information_takes_the_place_of_the_old(store, learner, ai):
     assert learner.round()
     assert ai.asked[0]["known"] == [{"id": "mem1", "day": "2025-01-02", "text": "妈妈不吃辣"}]      # only what is related
     now = memories.get(store, old["id"])
-    assert now["text"] == "妈妈能吃一点辣" and now["source"] == "chat" and marks(store) == [{"id": old["id"], "op": "changed"}]
-    assert learner.was[old["id"]]["text"] == "妈妈不吃辣"                   # for Undo
+    mark, = marks(store)
+    assert now["text"] == "妈妈能吃一点辣" and now["source"] == "chat" and (mark["id"], mark["op"]) == (old["id"], "changed")
+    assert learner.was[mark["was"]]["text"] == "妈妈不吃辣"                # for Undo
 
 
 def test_an_older_chat_does_not_beat_a_newer_memory(store, learner, ai):
@@ -104,8 +105,9 @@ def test_what_no_longer_holds_is_forgotten(store, learner, ai):
     ai.replies = [{"changes": [{"op": "forget", "id": "mem1", "quote": "考研我不考了"}]}]
     say(store, learner, "考研我不考了，帮我想想别的出路")
     learner.round()
-    assert not memories.rows(store) and marks(store) == [{"id": old["id"], "op": "forgot"}]
-    assert memories.put_back(store, learner.was[old["id"]]) and memories.count(store) == 1
+    mark, = marks(store)
+    assert not memories.rows(store) and (mark["id"], mark["op"]) == (old["id"], "forgot")
+    assert memories.put_back(store, learner.was[mark["was"]]) and memories.count(store) == 1
 
 
 @pytest.mark.parametrize("text, quote, flag", [("对花生过敏", "我对花生过敏", False), ("信佛，初一十五吃素", "我信佛", False),

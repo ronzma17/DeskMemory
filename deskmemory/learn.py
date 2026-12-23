@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from server import memory_scope as scope
 
 from . import memories, recall
+from .notebook import keep
 from .redact import redact_for_ai
 
 QUEUE, DAYS = "memory_queue", "memory_days"      # chats still to read; days whose summary was read
@@ -73,7 +74,7 @@ class Learner:
         """connect(asked) -> (the AI to ask or None, what the account includes: "memory", "auto_memory").
         asked: the user just sent a question; otherwise the app is doing this on its own."""
         self.store, self.connect = store, connect
-        self.was: dict[str, dict] = {}         # id -> a memory before the AI changed or forgot it. Undo, until the app closes
+        self.was: dict[str, dict] = {}         # memories before the AI changed or forgot them, for Undo (notebook.keep)
         self.full = ""                         # the month in which the server's limit was reached
         self._wake, self._guard = threading.Event(), threading.Lock()
         self._thread = None
@@ -135,7 +136,7 @@ class Learner:
         from .ask import ProviderError
         prefs = memories.prefs(self.store)
         month = datetime.now(timezone.utc).strftime("%Y-%m")
-        if self.full == month or not self._waiting(prefs):
+        if self.full == month or not (self.queue() or self._uncued() or prefs["diary"] and self._unread()):
             return True
         provider, may = self.connect(asked)
         if provider is None:
@@ -161,10 +162,6 @@ class Learner:
                 return True
             return e.code in (400, 402)        # not understood, or not for this account: asking again won't help
         return True
-
-    def _waiting(self, prefs: dict) -> bool:
-        return bool(self.queue() or prefs["diary"] or any(
-            not r["cues"] for status in ("active", "pending") for r in memories.rows(self.store, status)))
 
     @staticmethod
     def _ask(provider, body: dict) -> dict:
@@ -209,7 +206,7 @@ class Learner:
                  "text": r["text"]} for i, r in enumerate(rows, 1)]
 
     def apply(self, changes, known: list[dict], source: str, ref: str, day: str) -> list[dict]:
-        """Save what /v1/remember found. Returns what changed: {"id", "op": new | changed | forgot}."""
+        """Save what /v1/remember found. Returns what changed: {"id", "op": new | changed | forgot, "was"}."""
         by = {f"mem{i}": r["id"] for i, r in enumerate(known, 1)}
         out: list[dict] = []
         for c in changes if isinstance(changes, list) else []:
@@ -224,8 +221,7 @@ class Learner:
                 op = "add"
             if op == "forget":
                 memories.remove(self.store, [old["id"]])
-                self.was.setdefault(old["id"], old)
-                out.append({"id": old["id"], "op": "forgot"})
+                out.append({"id": old["id"], "op": "forgot", "was": keep(self.was, old)})
                 continue
             more = {"cues": memories.clean_cues(c.get("when")), "source_ref": ref, "source_date": day}
             wait = source != "chat" or c.get("private") is True or private(text)
@@ -234,8 +230,7 @@ class Learner:
                     continue
                 row = memories.change(self.store, old["id"], text=text, kind=c.get("kind"), source=source, **more)
                 if row and old["status"] == "active":
-                    self.was.setdefault(old["id"], old)
-                    out.append({"id": old["id"], "op": "changed" if row["id"] == old["id"] else "forgot"})
+                    out.append({"id": old["id"], "op": "changed" if row["id"] == old["id"] else "forgot", "was": keep(self.was, old)})
                 continue
             if any(_same(text, r["text"]) for r in self._near(text)):
                 continue
@@ -258,31 +253,42 @@ class Learner:
                     return
 
     # ---- from daily summaries (off by default)
-    def _from_days(self, provider) -> None:
-        from . import diary
+    def _read(self) -> list[str]:
         try:
-            read = json.loads(self.store.get_meta(DAYS) or "[]")
+            return json.loads(self.store.get_meta(DAYS) or "[]")
         except ValueError:
-            read = []
-        for back in range(BACK, 0, -1):        # today isn't over yet
+            return []
+
+    def _unread(self) -> list[tuple[str, dict]]:
+        """(day, its summary) for the days before today that were not read yet."""
+        from . import diary
+        read, found = self._read(), []
+        for back in range(BACK, 0, -1):
             day = (date.today() - timedelta(days=back)).isoformat()
-            with self.store.lock:
-                kept = None if day in read else diary.saved(self.store, day)
-            if not kept or not str(kept.get("summary") or "").strip():
-                continue
+            if day not in read:
+                with self.store.lock:
+                    kept = diary.saved(self.store, day)
+                if kept and str(kept.get("summary") or "").strip():
+                    found.append((day, kept))
+        return found
+
+    def _from_days(self, provider) -> None:
+        for day, kept in self._unread():
             lines = [str(kept["summary"])] + [f"{a.get('label', '')}: {a.get('what', '')}" for a in kept.get("activities") or []
                                               if isinstance(a, dict)]
             said = redact_for_ai("\n".join(lines))[:6000]
             near = self._near(said)
             found = self._ask(provider, {"task": "day", "said": said, "today": day, "known": self._listed(near)})
             self.apply(found.get("changes"), near, "diary", day, day)
-            read = (read + [day])[-30:]
-            self.store.set_meta(DAYS, json.dumps(read))
+            self.store.set_meta(DAYS, json.dumps((self._read() + [day])[-30:]))
 
     # ---- when does a memory matter
+    def _uncued(self) -> list[dict]:
+        return [r for status in ("active", "pending") for r in memories.rows(self.store, status) if not r["cues"]]
+
     def _cues(self, provider) -> None:
         for _ in range(40):                    # 1,200 memories in one go are plenty
-            rows = [r for status in ("active", "pending") for r in memories.rows(self.store, status) if not r["cues"]][:scope.MAX_CUED]
+            rows = self._uncued()[:scope.MAX_CUED]
             if not rows or self._closed:
                 return
             found = self._ask(provider, {"task": "cues", "memories": [redact_for_ai(r["text"]) for r in rows]}).get("cues")

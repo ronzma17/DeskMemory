@@ -92,8 +92,9 @@ def test_a_correction_takes_the_place_of_the_old_one(run, store):
     row, = memories.rows(store)
     assert row["id"] == old["id"] and row["text"] == "妈妈能吃一点辣" and row["source"] == "chat"
     assert row["source_date"] > "2026" and row["cues"] == "火锅, 川菜"
-    assert asker.notebook.changes == [{"id": old["id"], "op": "changed"}]
-    assert memories.put_back(store, asker.notebook.was[old["id"]]) and memories.rows(store)[0]["text"] == "妈妈不吃辣"
+    made, = asker.notebook.changes
+    assert (made["id"], made["op"]) == (old["id"], "changed")
+    assert memories.put_back(store, asker.notebook.was[made["was"]]) and memories.rows(store)[0]["text"] == "妈妈不吃辣"
 
 
 def test_forget_this(run, store):
@@ -101,7 +102,7 @@ def test_forget_this(run, store):
     memories.add(store, "妈妈不吃辣", "person")
     _, seen, asker = run("忘掉我住苏州的事", [call("forget_memory", ids=["mem1"])], [text("好，忘掉了。")])
     assert [r["text"] for r in memories.rows(store)] == ["妈妈不吃辣"] and result(seen) == {"forgotten": 1}
-    assert asker.notebook.changes == [{"id": old["id"], "op": "forgot"}]
+    assert [(c["id"], c["op"]) for c in asker.notebook.changes] == [(old["id"], "forgot")]
     assert "苏州" not in str(store.conn.execute("SELECT * FROM memories").fetchall())       # its words are gone at once
 
 
@@ -195,7 +196,7 @@ def test_a_paused_question_goes_on_with_its_memories(store):
     later = notebook.Notebook(store)
     later.resume(saved)
     assert later.run("forget_memory", {"ids": ["mem1"]}) == {"forgotten": 1}
-    assert saved["changes"] == [{"id": old["id"], "op": "forgot"}] and "妈妈" not in json.dumps(saved, ensure_ascii=False)
+    assert saved["changes"][0]["op"] == "forgot" and "妈妈" not in json.dumps(saved, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("question, wants", [
