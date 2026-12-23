@@ -188,9 +188,12 @@ private struct LocalCopy: Codable {
                           readKey: { try self.key() })
     }
 
+    var importFile: ImportStateFile { ImportStateFile(pair: keyID) }
+
     func clearKey() {
         todoFile.remove()
         messageFile.remove()
+        importFile.remove()
         SecItemDelete(item as CFDictionary)
         InboxCache.remove(pair: keyID)
         ChatScope.remove(pair: keyID)
@@ -306,6 +309,7 @@ final class Snapshot {
     var desktopAskModel: String? { index.archive.askModel }
     var isCloud: Bool { local.channel != nil }
     var inboxHistory: InboxHistory { InboxHistory(pair: local.keyID) }
+    var importFile: ImportStateFile { local.importFile }
     var chatContext: (scope: ChatScope?, records: [Record]) {
         let copy = local
         let scope = ChatScope(pair: copy.keyID) {
@@ -393,6 +397,7 @@ final class Snapshot {
             // also recover unacknowledged edits. Never move them to another key.
             if let old, old.channel != nil, let state = try old.todoFile.load() {
                 if old.channel == channel, try old.key() == key {
+                    if let imported = old.importFile.load() { copy.importFile.save(imported) }
                     try copy.todoFile.save(state)
                 } else if !state.pending.isEmpty {
                     throw TodoIssue.changePair

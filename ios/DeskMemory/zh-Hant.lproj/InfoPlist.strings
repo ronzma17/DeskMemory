@@ -1,4 +1,6 @@
 "NSCameraUsageDescription" = "掃描 DeskMemory 配對碼，或拍照加入聊天。";
 "NSMicrophoneUsageDescription" = "將語音輸入為草稿，編輯後再傳送。";
 "NSSpeechRecognitionUsageDescription" = "在 iPhone 上將語音轉換成文字。DeskMemory 不會上傳錄音。";
+"NSRemindersFullAccessUsageDescription" = "把未完成的提醒事項帶到你配對的電腦。DeskMemory 不會更動原來的內容。";
+"NSCalendarsFullAccessUsageDescription" = "把行事曆裡的行程帶到你配對的電腦。DeskMemory 不會更動原來的內容。";
 "NSFaceIDUsageDescription" = "解鎖 DeskMemory，查看電腦上的私人記錄。";

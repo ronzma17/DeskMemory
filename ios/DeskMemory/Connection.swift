@@ -41,6 +41,7 @@ final class Connection: ObservableObject {
     private var cancelDriveTransfer: (() -> Void)?
     private var pending = false
     private(set) var modeID = UUID()
+    let importer = PhoneImport()
 
     @Published private(set) var deviceMessages: [DeviceMessage] = []
     @Published private(set) var messageProblem: String?
@@ -161,6 +162,11 @@ final class Connection: ObservableObject {
         if opened.messageStorageUnavailable { messageProblem = PhoneError("storage").localizedDescription }
         publishMessages(opened.messages)
         computerAlias = ComputerAlias(pair: opened.inboxHistory.pair).read()
+        importer.open(opened.importFile, answer: opened.todos.outside) { [weak self, weak opened] data in
+            guard let self, let opened, opened === self.snapshot else { throw CancellationError() }
+            try await opened.withDrive { try await $0.writeImport(data) }
+            self.requestTodos()         // the computer's answer comes with them
+        }
         modeID = UUID()
         session = opened.session
     }
@@ -195,6 +201,7 @@ final class Connection: ObservableObject {
         let sampleMessages = DeviceMessageState.demo(files: DemoInbox.entries.map { $0.0 })
         demoMessages = sampleMessages
         publishMessages(sampleMessages)
+        importer.openDemo(DemoCalendars())
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["DM_UI_SAMPLE_TODOS"] == "1" {
             let items = chatContext.records
@@ -211,6 +218,7 @@ final class Connection: ObservableObject {
         cancelDriveTransfer?()
         stopTodos()
         stopMessages()
+        importer.close()
         #if DEBUG && targetEnvironment(simulator)
         sampleTodos = nil
         sampleIndex = nil
@@ -400,6 +408,7 @@ extension Connection {
     func setTodoForeground(_ active: Bool) {
         todoForeground = active
         setMessageForeground(active)
+        importer.setForeground(active)
         if active {
             endTodoBackground()
             requestTodos(showProgress: !canEditTodos)
@@ -448,6 +457,7 @@ extension Connection {
             do {
                 try opened.recoverTodos()
                 todoRevision += 1
+                importer.hear(opened.todos.outside)
             } catch { return }
         }
         todoTimer?.cancel()
@@ -483,7 +493,7 @@ extension Connection {
             if self.todoSyncing { self.todoSyncing = false }
             self.endTodoBackground()
             guard self.todoForeground else { return }
-            let fast = self.todoReaders > 0 || self.todoPendingCount > 0
+            let fast = self.todoReaders > 0 || self.todoPendingCount > 0 || self.importer.hurry
             let seconds = self.todoBackoff > 0 ? self.todoBackoff : (fast ? 3 : 60)
             self.todoTimer = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
@@ -533,7 +543,10 @@ extension Connection {
         let previous = opened.todos
         let updated = try previous.receiving(reply.bytes, version: reply.version)
         try opened.commitTodos(updated)
-        if previous.revision != updated.revision { todoRevision += 1 }
+        if previous.revision != updated.revision {
+            todoRevision += 1
+            importer.hear(updated.outside)
+        }
         // Replace delivered contents with an empty journal on the same
         // serialized worker. The flag survives crashes until that succeeds.
         if updated.needsCleanup { todoAgain = true }

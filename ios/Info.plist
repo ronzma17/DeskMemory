@@ -41,6 +41,10 @@
     <string>Dictate a message in DeskMemory. You can edit it before sending.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Turn speech into a draft using on-device recognition. DeskMemory does not upload your audio.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Copy your open reminders to your paired computer. DeskMemory never changes the originals.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Copy your calendar to your paired computer. DeskMemory never changes the originals.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Unlock DeskMemory to view your computer’s private records.</string>
     <key>UIApplicationSceneManifest</key>

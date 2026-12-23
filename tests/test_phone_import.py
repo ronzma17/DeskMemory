@@ -3,6 +3,7 @@ import json
 import threading
 import zlib
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -40,6 +41,11 @@ def test_what_an_iphone_sends(new_york):  # noqa: F811
             "all_day": 0, "start": 1798106400, "until": 1798110000}.items() <= coffee.items()
     assert (trip["day"], trip["last_day"], trip["all_day"]) == ("2026-12-24", "2026-12-26", 1)
     assert found["window"] == (datetime.fromtimestamp(1766534400), datetime.fromtimestamp(1829606400))
+
+
+def test_the_iphone_writes_the_same_line():
+    swift = Path(__file__).parents[1] / "ios" / "DeskMemoryTests" / "PhoneImportTests.swift"
+    assert WIRE in swift.read_text(encoding="utf-8")
 
 
 def test_not_allowed_is_not_the_same_as_empty(new_york):  # noqa: F811
