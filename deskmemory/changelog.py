@@ -28,6 +28,13 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.4", "date": "2026-12-22", "items": {
+        "en": [
+            "Searchable text now takes less than half the space."],
+        "zh-Hans": [
+            "文字记录占用的空间减少一半以上。"],
+        "zh-Hant": [
+            "文字記錄佔用的空間減少一半以上。"]}},
     {"version": "1.0.3", "date": "2026-12-22", "items": {
         "en": [
             "Clipboard history now updates as soon as you copy something, even while the panel is open.",
