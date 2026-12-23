@@ -413,7 +413,7 @@ def chat_lengths(contents, lengths):
     return lengths
 
 
-def _still_there(read):
+def still_there(read):
     return 0 <= read["idle"] < read["keep"] - 15
 
 
@@ -425,7 +425,7 @@ def which_length(model, contents, lengths, named, extra=None):
              for length in lengths]
     for i, length in enumerate(lengths[:-1]):
         read = (length.get("warm") or {}).get(model)
-        if sizes[i] <= most and (read and read.get("as") == named and _still_there(read)
+        if sizes[i] <= most and (read and read.get("as") == named and still_there(read)
                                  or extra and extra(sizes[i] - sizes[-1]) <= 5):
             return i
     return len(lengths) - 1
@@ -438,9 +438,9 @@ def keep_for(model, lengths):
     if not reads:
         return 300
     last = min(reads, key=lambda read: read["idle"])
-    if _still_there(last):
+    if still_there(last):
         return 3600 if last["keep"] > 300 else 300
-    return 3600 if last["idle"] < 3600 else 300
+    return 3600 if last["keep"] and last["idle"] < 3600 else 300
 
 
 CLASSIFY = """Sort a question about the user's own computer history into one word.

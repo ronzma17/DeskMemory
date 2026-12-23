@@ -54,7 +54,7 @@ else:  # Cloud Run copies the server directory to /app.
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 MAX_BODY = 200_000            # bytes: a normal question round is 2-20 KB
-ASSISTANT_BODY = 1_000_000    # with a long chat, its files and what was looked up for the question
+ASSISTANT_BODY = 1_500_000    # with a long chat, its files and what was looked up for the question
 ASSISTANT_OUTPUT = 20_000     # tokens, the thinking included
 TOKEN_DAYS = 90
 
@@ -5310,7 +5310,9 @@ def _fit_chat(model, upstream, lengths):
     i = scope.which_length(model, contents, lengths, named, extra)
     upstream["contents"] = scope.shortened(contents, lengths[i])
     upstream["options"] = {"effort": thinking(model), "keep": keep, "wait": ANSWER_WAIT}
-    return {"contents": contents, "lengths": lengths, "sent": {"length": i, "keep": keep, "as": named}}
+    read = (lengths[i].get("warm") or {}).get(model)
+    return {"contents": contents, "lengths": lengths, "sent": {"length": i, "keep": keep, "as": named},
+            "cached": claude and read is not None and read.get("as") == named and scope.still_there(read)}
 
 
 def _for_gemini(contents, moved=False):
@@ -5781,6 +5783,13 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             issue = scope.reply_issue(data)
     meta = data.get("usageMetadata") or {}   # token COUNTS only, never content
     usd, points = request_cost(model, meta)
+    if chat and chat["cached"] and model.startswith("claude-"):
+        size, cached = (int(meta.get(k) or 0) for k in ("promptTokenCount", "cachedContentTokenCount"))
+        if size > 25_000 and cached < size / 2:
+            # It should have been in the cache. Reading a long chat again costs a lot, so don't count on it
+            # another time: the next question goes with a short one.
+            chat["sent"]["keep"] = 0
+            print(f"prompt cache: {model} read {size - cached} of {size} tokens again")
     if retry_meta:
         usd += request_cost(model, retry_meta)[0]
         meta = {k: int(meta.get(k) or 0) + int(retry_meta.get(k) or 0)

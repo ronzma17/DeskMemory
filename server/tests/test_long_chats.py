@@ -208,6 +208,21 @@ def test_a_long_chat_goes_along_as_far_as_it_is_cheap(paid):  # noqa: F811
     assert lengths(c, model=r.HAIKU)["length"] == 0
 
 
+def test_a_chat_that_had_to_be_read_again_is_not_counted_on_twice(paid, monkeypatch, capsys):  # noqa: F811
+    r, c = paid
+    warm = {SONNET: {"idle": 60, "keep": 300, "as": lengths(c)["as"]}}
+    for size, cached, keep in ((40_000, 39_000, 300), (40_000, 5_000, 0), (12_000, 0, 300)):       # the last: hardly worth it
+        monkeypatch.setattr(r, "forward", lambda *a: (200, {
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "Hi"}]}}],
+            "usageMetadata": {"promptTokenCount": size, "cachedContentTokenCount": cached, "candidatesTokenCount": 9}}))
+        assert lengths(c, warm=warm) == {"length": 0, "keep": keep, "as": warm[SONNET]["as"]}
+        log = capsys.readouterr().out
+        assert ("read 35000 of 40000 tokens again" in log) == (keep == 0) and "第二个" not in log
+    # A short chat is nothing to worry about, and neither is one that nobody expected in the cache.
+    assert lengths(c)["keep"] == 300
+    assert lengths(c, warm={SONNET: dict(warm[SONNET], keep=0)}) == {"length": 1, "keep": 300, "as": warm[SONNET]["as"]}
+
+
 def test_a_question_after_a_summary_is_still_the_question(paid):  # noqa: F811
     r, c = paid
     turn = scope.inspect_turn(scope.shortened(LONG[2:], {"skip": 0, "head": "summary"})[:1], assistant=True)
@@ -236,7 +251,7 @@ def test_a_long_request_is_for_the_assistant_only(paid):  # noqa: F811
     long = msg("user", "x" * 400_000)
     assert step(c, long).status_code == 200
     assert c.post("/v1/step", json={"contents": [long], "model": r.FLASH}).status_code == 413
-    assert step(c, msg("user", "x" * 1_100_000)).status_code == 413
+    assert step(c, msg("user", "x" * 1_600_000)).status_code == 413
 
 
 # ---- when something goes wrong ---------------------------------------------------------------------------
@@ -327,7 +342,7 @@ def test_nobody_pays_for_an_answer_that_nobody_got(paid, monkeypatch):  # noqa: 
         upstream = {"contents": [msg("user", "Hi")]}
         return r._answer(USER, SONNET, upstream, plan, period, False, False, r.period_key("day"), None,
                          scope.inspect_turn(upstream["contents"], assistant=True), False, None, 0,
-                         {"contents": upstream["contents"], "lengths": [{}], "sent": {}}, gone)
+                         {"contents": upstream["contents"], "lengths": [{}], "sent": {}, "cached": False}, gone)
     assert answer()["points"] == 1
     gone.set()
     assert answer()["points"] == 0
