@@ -294,7 +294,9 @@ def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None) -> d
             elif kind == "message_stop":
                 done = True
                 break
-    except (OSError, ValueError, http.client.HTTPException):
+    except _Failed:
+        raise
+    except Exception:                                        # hanging up can surprise the reader anywhere
         if not cut:
             raise
     finally:

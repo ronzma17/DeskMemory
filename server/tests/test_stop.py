@@ -217,6 +217,22 @@ def test_what_was_read_is_known_before_it_ends():
     assert connection.hung_up and d["usage"]["cache_read_input_tokens"] == 9000 and d["cut"] is True
 
 
+def test_hanging_up_may_surprise_the_reader():
+    """The connection is taken away from under the thread that reads from it."""
+    class Torn(Connection):
+        def readline(self, limit=-1):
+            line = super().readline(limit)
+            if self.hung_up:
+                raise AttributeError("'NoneType' object has no attribute 'read'")
+            return line
+    connection, cut = Torn(*HALF[:1]), anthropic.Cut()
+    message = begin(lambda: anthropic._whole(connection, PAYLOAD, "key", 60, cut))
+    soon(lambda: connection.rest.empty())
+    cut.set(by_user=True)
+    d = message()
+    assert d["cut"] is True and d["usage"]["cache_read_input_tokens"] == 9000
+
+
 def test_an_answer_that_takes_too_long_is_a_failure(monkeypatch):
     connections = [Connection(*HALF), Connection(*HALF[:-1], {"type": "error", "error": {"type": "rate_limit_error"}})]
     monkeypatch.setattr(anthropic.urllib.request, "urlopen", lambda req, timeout: connections.pop(0))
