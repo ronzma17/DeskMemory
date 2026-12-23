@@ -54,7 +54,7 @@ def fullscreen_in_front() -> bool:
     return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
 
 
-# Folders the game stores install into. Only believed for a program that is full screen:
+# Folders the game stores install into. Only believed for a program that is full screen or borderless:
 # Steam also sells tools, and somebody works in those.
 GAME_FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\xboxgames\\",
                 "\\gog galaxy\\games\\", "\\gog games\\", "\\ubisoft game launcher\\games\\", "\\ea games\\", "\\wegameapps\\")
@@ -96,10 +96,14 @@ def _front_program() -> str:
     pid = wintypes.DWORD()
     u = ctypes.windll.user32
     u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(pid))
-    try:
-        return psutil.Process(pid.value).exe().lower() if pid.value else ""
-    except (psutil.Error, OSError):
+    if not pid.value:
         return ""
+    for ask in (psutil.Process.exe, psutil.Process.name):      # a protected game may only tell its name
+        try:
+            return ask(psutil.Process(pid.value)).lower()
+        except (psutil.Error, OSError):
+            continue
+    return ""
 
 
 def _exclusive() -> bool:
@@ -107,6 +111,19 @@ def _exclusive() -> bool:
     import ctypes
     state = ctypes.c_int(0)
     return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value == 3
+
+
+def _borderless() -> bool:
+    """The window in front has no title bar and takes up half its monitor or more. A game set to a smaller
+    size than the screen looks like that, and never counts as full screen."""
+    import win32api
+    import win32gui
+    hwnd = win32gui.GetForegroundWindow()
+    if win32gui.GetWindowLong(hwnd, -16) & 0x00C00000 == 0x00C00000:          # GWL_STYLE, WS_CAPTION
+        return False
+    l, t, r, b = win32gui.GetWindowRect(hwnd)
+    ml, mt, mr, mb = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Monitor"]
+    return 2 * (r - l) * (b - t) >= (mr - ml) * (mb - mt)
 
 
 def is_game(program: str, full: bool, exclusive: bool, known) -> bool:
@@ -121,10 +138,13 @@ def game_in_front() -> bool:
     One in a window counts too, if Windows knows it."""
     if not IS_WIN:
         return False
-    try:
-        return is_game(_front_program(), fullscreen_in_front(), _exclusive(), known_games())
-    except Exception:            # never let a check stop the recording
-        return False
+    def ask(check, otherwise):   # one that fails must not hide what the others see, or stop the recording
+        try:
+            return check()
+        except Exception:
+            return otherwise
+    return is_game(ask(_front_program, ""), ask(fullscreen_in_front, False) or ask(_borderless, False),
+                   ask(_exclusive, False), ask(known_games, ()))
 
 
 def mic_in_use() -> bool:

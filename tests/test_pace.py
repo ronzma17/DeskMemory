@@ -227,3 +227,21 @@ def test_full_screen_is_set_to_pause_once_on_windows(tmp_path, monkeypatch):
     monkeypatch.setattr(privacy, "FULLSCREEN", 15)      # a Mac keeps what was chosen
     older(30)
     assert privacy.load_settings(tmp_path).pace_fullscreen == 30
+
+
+def test_a_borderless_game_is_found_even_if_other_checks_fail(monkeypatch):
+    from deskmemory import busy
+
+    def broken():
+        raise OSError("no answer")
+    monkeypatch.setattr(busy, "IS_WIN", True)
+    for name in ("fullscreen_in_front", "_exclusive", "known_games", "_borderless"):
+        monkeypatch.setattr(busy, name, broken)
+    monkeypatch.setattr(busy, "_front_program", lambda: "league of legends.exe")      # not even its folder
+    assert busy.game_in_front()
+    monkeypatch.setattr(busy, "_front_program", lambda: r"d:\steamapps\common\tower\tower.exe")
+    assert not busy.game_in_front()
+    monkeypatch.setattr(busy, "_borderless", lambda: True)          # smaller than the screen, without a title bar
+    assert busy.game_in_front()
+    monkeypatch.setattr(busy, "_front_program", broken)
+    assert not busy.game_in_front()
