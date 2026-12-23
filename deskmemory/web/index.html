@@ -985,6 +985,7 @@
   .imsrc b, .imstep b { display:block; font-size:15px; }
   .imsrc span, .imstep div > span { font-size:13px; color:var(--muted); }
   .imsrc .btn { white-space:nowrap; }
+  .imsrc > .imdo { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; max-width:190px; color:var(--ink); }
   .imstep { display:flex; gap:12px; margin-top:14px; }
   .imstep > em { width:26px; height:26px; flex:none; border:1.5px solid var(--edge); border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:700; font-size:13px; }
   .imstep b { line-height:26px; }
@@ -1429,6 +1430,8 @@
   .rck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--c) 70%, var(--edge)); background: none; cursor: pointer; padding: 0; margin-top: 1px;
     display: grid; place-items: center; color: #fff; }
   .rck:hover { background: color-mix(in srgb, var(--c) 18%, transparent); } .rck.on { background: var(--c); border-color: var(--c); } .rck svg { width: 13px; height: 13px; }
+  .evrow { padding: 9px 6px 9px 12px; border-bottom: 1px solid var(--line); border-left: 4px solid var(--ec); border-radius: 4px; margin-top: 4px; }
+  .evrow .rtitle { cursor: default; } #tdEvents:not(:empty) ~ .fempty { display: none; }
   .rbody { min-width: 0; } .rtitle { line-height: 1.45; cursor: text; overflow-wrap: anywhere; }
   .rrow.done .rtitle { color: var(--muted); }
   .rpri { color: var(--c, #D93025); font-weight: 900; margin-right: 6px; letter-spacing: -.5px; }
@@ -4643,18 +4646,14 @@ const IMPORT_TEXT = {
   "en": {
     imT: "Bring in what you already have",
     imCard: "Memories from other AIs and browsing history",
-    imCardMac: "Reminders, memories from other AIs, and browsing history",
+    imCardMac: "Reminders, calendar, memories from other AIs, and browsing history",
     imGo: "Import",
     imStart: "Start",
     imLater: "Not now",
-    imPick: "Pick one to start. Nothing is imported until you confirm.",
+    imPick: "To-dos and calendars stay up to date on their own. The originals aren’t changed.",
     imAgain: "You can open this again in Settings → General",
     imAI: "Memories from other AIs",
     imAINote: "ChatGPT, Claude, Gemini and others",
-    imRem: "Apple Reminders",
-    imRemNote: "Reads open reminders on this Mac",
-    imWeb: "Browsing history",
-    imWebNote: "Earlier visits and downloads in Chrome, Edge and other browsers",
     imAIT: "Import memories from another AI",
     imAIBody: "Ask it what it remembers about you, then bring it back.",
     imS1: "Choose an AI",
@@ -4687,32 +4686,57 @@ const IMPORT_TEXT = {
     imDone: "Imported {0}.",
     imUndo: "Undo",
     imUndone: "Import undone.",
-    imAsk: "Reading your reminders. If your Mac asks, choose Allow.",
-    imRemT: "Import reminders",
-    imRemBody: "Choose lists. Only open reminders are copied. The originals stay as they are.",
-    imRemKeep: "Dates, notes, priority and lists come along. Flags and tags can’t be read.",
-    imRemNone: "Nothing new to import.",
-    imDenied: "DeskMemory isn’t allowed to read Reminders. Allow it in System Settings, then try again.",
+    imDenied: "DeskMemory isn’t allowed to read Reminders and Calendar. Allow it in System Settings, then try again.",
     imOpenSet: "Open System Settings",
     imFail: "Couldn’t import. Please try again.",
     imOff: "Turn on recording in Settings → Privacy first.",
+    imCardMS: "Microsoft To Do, Outlook calendar, memories from other AIs, and browsing history",
+    imOneT: "Bring in your reminders and calendar",
+    imOneNote: "One click is enough. Google and Outlook events come along if they’re in this Mac’s Calendar.",
+    imOne: "Import now",
+    imMore: "Other sources",
+    imRunApple: "Importing…",
+    imRunAppleNote: "If your Mac asks, allow access to Reminders and Calendar.",
+    imRunMS: "Sign in in your browser",
+    imRunMSNote: "Your to-dos and calendar are imported right after.",
+    imGot: "Imported reminders: {0}, events: {1}",
+    imGotRem: "Imported reminders: {0}",
+    imGotEv: "Imported events: {0}",
+    imGotNone: "Nothing to import yet",
+    imAuto: "New ones are added automatically",
+    imSee: "View",
+    imKept: "Import undone. To-dos you had changed were kept: {0}",
+    imNoRem: "Reminders weren’t imported. Allow access in System Settings.",
+    imNoCal: "The calendar wasn’t imported. Allow access in System Settings.",
+    imNoLogin: "Sign-in didn’t finish. Please try again.",
+    imApple: "Reminders and calendar",
+    imAppleNote: "From this Mac, one click is enough",
+    imMSNote: "To Do and Outlook calendar",
+    imMSCal: "Outlook calendar",
+    imMSNo: "Couldn’t read {0} in this account.",
+    imLogin: "Sign in",
+    imOnNote: "Updating automatically",
+    imStop: "Stop updating",
+    imStopped: "Updates stopped. What was imported stays.",
+    imAgainLogin: "Sign in again to keep it up to date",
+    imAskAgain: "Not allowed on this Mac yet. Import again to keep it up to date.",
+    imWebGo: "Import browsing history",
+    imEvents: "Events",
+    imAllDay: "All day",
+    imItems: "{0} item(s)",
     imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
     imCard: "其他 AI 的记忆、浏览记录",
-    imCardMac: "提醒事项、其他 AI 的记忆、浏览记录",
+    imCardMac: "提醒事项、日历、其他 AI 的记忆、浏览记录",
     imGo: "导入",
     imStart: "开始",
     imLater: "以后再说",
-    imPick: "选一项开始，确认后才会导入。",
+    imPick: "提醒事项和日历以后会自动更新，原来的内容不会改动。",
     imAgain: "以后可在「设置 → 通用」里再打开",
     imAI: "其他 AI 的记忆",
     imAINote: "ChatGPT、Claude、Gemini 等",
-    imRem: "Apple 提醒事项",
-    imRemNote: "读取这台 Mac 上未完成的提醒事项",
-    imWeb: "浏览记录",
-    imWebNote: "Chrome、Edge 等浏览器里以前的访问和下载",
     imAIT: "导入其他 AI 的记忆",
     imAIBody: "让它写出记得你的内容，再带回来。",
     imS1: "选一个 AI",
@@ -4745,32 +4769,57 @@ const IMPORT_TEXT = {
     imDone: "已导入 {0} 条。",
     imUndo: "撤销",
     imUndone: "已撤销导入。",
-    imAsk: "正在读取提醒事项。如果 Mac 询问，请点「允许」。",
-    imRemT: "导入提醒事项",
-    imRemBody: "选择要导入的列表。只导入未完成的，原来的提醒事项不会改动。",
-    imRemKeep: "日期、备注、优先级和列表会一起带过来，旗标和标签读取不到。",
-    imRemNone: "没有新的提醒事项可以导入。",
-    imDenied: "DeskMemory 还没有读取提醒事项的权限。请在系统设置里允许，然后重试。",
+    imDenied: "DeskMemory 还没有读取提醒事项和日历的权限。请在系统设置里允许，然后重试。",
     imOpenSet: "打开系统设置",
     imFail: "未能导入，请重试。",
     imOff: "请先在「设置 → 隐私」里开启记录。",
+    imCardMS: "Microsoft To Do、Outlook 日历、其他 AI 的记忆、浏览记录",
+    imOneT: "把提醒事项和日历带过来",
+    imOneNote: "点一次就好，Google、Outlook 的日程只要已加到这台 Mac 的日历里，也会一起带来",
+    imOne: "一键导入",
+    imMore: "其他来源",
+    imRunApple: "正在导入…",
+    imRunAppleNote: "如果 Mac 询问，请允许访问提醒事项和日历。",
+    imRunMS: "请在浏览器里登录",
+    imRunMSNote: "登录后会自动导入待办和日历。",
+    imGot: "已导入 {0} 条提醒事项、{1} 个日程",
+    imGotRem: "已导入 {0} 条提醒事项",
+    imGotEv: "已导入 {0} 个日程",
+    imGotNone: "目前没有可导入的内容",
+    imAuto: "以后有新的，会自动更新",
+    imSee: "看看",
+    imKept: "已撤销导入，保留了你改过的 {0} 条",
+    imNoRem: "提醒事项没有导入，需要在系统设置里允许。",
+    imNoCal: "日历没有导入，需要在系统设置里允许。",
+    imNoLogin: "没有完成登录，请重试。",
+    imApple: "提醒事项和日历",
+    imAppleNote: "这台 Mac 上的，点一次就好",
+    imMSNote: "To Do 和 Outlook 日历",
+    imMSCal: "Outlook 日历",
+    imMSNo: "未能读取这个账号的 {0}。",
+    imLogin: "登录",
+    imOnNote: "自动更新中",
+    imStop: "停止更新",
+    imStopped: "已停止更新，导入的内容会保留。",
+    imAgainLogin: "需要重新登录才能继续更新",
+    imAskAgain: "这台 Mac 还没有允许读取，再导入一次就能继续更新。",
+    imWebGo: "导入浏览记录",
+    imEvents: "日程",
+    imAllDay: "全天",
+    imItems: "{0} 项",
     imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
     imCard: "其他 AI 的記憶、瀏覽紀錄",
-    imCardMac: "提醒事項、其他 AI 的記憶、瀏覽紀錄",
+    imCardMac: "提醒事項、行事曆、其他 AI 的記憶、瀏覽紀錄",
     imGo: "匯入",
     imStart: "開始",
     imLater: "以後再說",
-    imPick: "選一項開始，確認後才會匯入。",
+    imPick: "提醒事項和行事曆以後會自動更新，原來的內容不會更動。",
     imAgain: "以後可在「設定 → 一般」裡再開啟",
     imAI: "其他 AI 的記憶",
     imAINote: "ChatGPT、Claude、Gemini 等",
-    imRem: "Apple 提醒事項",
-    imRemNote: "讀取這台 Mac 上未完成的提醒事項",
-    imWeb: "瀏覽紀錄",
-    imWebNote: "Chrome、Edge 等瀏覽器裡以前的瀏覽和下載",
     imAIT: "匯入其他 AI 的記憶",
     imAIBody: "讓它寫出記得你的內容，再帶回來。",
     imS1: "選一個 AI",
@@ -4803,15 +4852,44 @@ const IMPORT_TEXT = {
     imDone: "已匯入 {0} 項。",
     imUndo: "復原",
     imUndone: "已復原匯入。",
-    imAsk: "正在讀取提醒事項。如果 Mac 詢問，請點「允許」。",
-    imRemT: "匯入提醒事項",
-    imRemBody: "選擇要匯入的列表。只匯入未完成的，原來的提醒事項不會更動。",
-    imRemKeep: "日期、備註、優先順序和列表會一起帶過來，旗標和標籤無法讀取。",
-    imRemNone: "沒有新的提醒事項可以匯入。",
-    imDenied: "DeskMemory 還沒有讀取提醒事項的權限。請在系統設定裡允許，然後重試。",
+    imDenied: "DeskMemory 還沒有讀取提醒事項和行事曆的權限。請在系統設定裡允許，然後重試。",
     imOpenSet: "開啟系統設定",
     imFail: "未能匯入，請重試。",
     imOff: "請先在「設定 → 隱私」裡開啟記錄。",
+    imCardMS: "Microsoft To Do、Outlook 行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imOneT: "把提醒事項和行事曆帶過來",
+    imOneNote: "點一次就好，Google、Outlook 的行程只要已加到這台 Mac 的行事曆裡，也會一起帶來",
+    imOne: "一鍵匯入",
+    imMore: "其他來源",
+    imRunApple: "正在匯入…",
+    imRunAppleNote: "如果 Mac 詢問，請允許取用提醒事項和行事曆。",
+    imRunMS: "請在瀏覽器裡登入",
+    imRunMSNote: "登入後會自動匯入待辦和行事曆。",
+    imGot: "已匯入 {0} 項提醒事項、{1} 個行程",
+    imGotRem: "已匯入 {0} 項提醒事項",
+    imGotEv: "已匯入 {0} 個行程",
+    imGotNone: "目前沒有可匯入的內容",
+    imAuto: "以後有新的，會自動更新",
+    imSee: "看看",
+    imKept: "已復原匯入，保留了你改過的 {0} 項",
+    imNoRem: "提醒事項沒有匯入，需要在系統設定裡允許。",
+    imNoCal: "行事曆沒有匯入，需要在系統設定裡允許。",
+    imNoLogin: "沒有完成登入，請重試。",
+    imApple: "提醒事項和行事曆",
+    imAppleNote: "這台 Mac 上的，點一次就好",
+    imMSNote: "To Do 和 Outlook 行事曆",
+    imMSCal: "Outlook 行事曆",
+    imMSNo: "未能讀取這個帳號的 {0}。",
+    imLogin: "登入",
+    imOnNote: "自動更新中",
+    imStop: "停止更新",
+    imStopped: "已停止更新，匯入的內容會保留。",
+    imAgainLogin: "需要重新登入才能繼續更新",
+    imAskAgain: "這台 Mac 還沒有允許讀取，再匯入一次就能繼續更新。",
+    imWebGo: "匯入瀏覽紀錄",
+    imEvents: "行程",
+    imAllDay: "整天",
+    imItems: "{0} 項",
     imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
   },
 };
@@ -7123,17 +7201,89 @@ const IM_AI = { chatgpt: ["ChatGPT", "https://chatgpt.com/"], claude: ["Claude",
 const IM_ICON = (d) => `<i aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${d}</svg></i>`;
 const IM_CHAT = IM_ICON(`<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>`);
 const IM_TODO = IM_ICON(`<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>`);
-const IM_WEB = IM_ICON(`<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>`);
+const IM_MS = IM_ICON(`<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>`);
 let imTimer = null, imRun = 0;
+// Reminders and calendars (outside.py): what this computer offers, what is connected, and the connection being made now.
+let imState = { offer: [], connected: {}, job: {} }, imWatched = 0;
+const imSend = (action, source) => api("/api/import", { action, source }).then(r => { if (r?.connected) imState = r; return r; });
+const imLoad = () => imSend("sources").catch(() => null);
+const imNewest = () => Object.entries(imState.connected).filter(([x]) => imState.offer.includes(x)).sort((a, b) => b[1].since - a[1].since)[0];
+const imGot = (c) => c.todos && c.events ? t("imGot", c.todos, c.events) : c.todos ? t("imGotRem", c.todos) : c.events ? t("imGotEv", c.events) : t("imGotNone");
+// [what to say, the button that helps: [label, one of IM_DO, for what]]
+function imTrouble(source) {
+  const c = imState.connected[source], job = imState.job.source === source ? imState.job.state : "";
+  const parts = c?.state === "denied" ? ["reminders", "calendar"] : c ? c.denied : job && imState.job.denied || [];
+  if (!c && !job || c && c.state === "ok" && !parts.length) return null;
+  if (c?.state === "ask") return [t("imAskAgain"), ["imOne", "connect", source]];
+  if (source === "microsoft") {
+    const login = c && ["imLogin", "connect", source];
+    if (c?.state === "signin") return [t("imAgainLogin"), login];
+    if (parts.length === 1) return [t("imMSNo", parts[0] === "calendar" ? t("imMSCal") : "To Do")];
+    return parts.length ? [t("imMSNo", t("imMSNote")), login] : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
+  }
+  if (c ? parts.length === 2 : job === "denied") return [t("imDenied"), ["imOpenSet", "allow", "reminders"]];
+  return parts.length ? [t(parts[0] === "calendar" ? "imNoCal" : "imNoRem"), ["imOpenSet", "allow", parts[0]]] : c ? null : [t("imFail")];
+}
+const imMac = () => IS_MAC || imState.offer.includes("apple");
+const IM_DO = { connect: importConnect, undo: importUndo, ai: () => importAI(),
+  allow: (what) => api("/api/system/open", { what:"mac_" + what }).catch(showErr),
+  stop: (source) => imSend("stop", source).then(() => { toast(t("imStopped")); imPaint(); }).catch(() => toast(t("imFail"))) };
 function importCard() {
-  if (pref("importOff", false)) return "";
-  return `<div class="card imcard" id="imCard"><div><b>${t("imT")}</b><div class="meta">${t(IS_MAC ? "imCardMac" : "imCard")}</div></div>
-    <button class="btn sm dark" id="imCardGo">${t("imGo")}</button><button class="btn sm" id="imCardNo">${t("imLater")}</button></div>`;
+  if (pref("importOff", false) && !imNewest()) return "";
+  return `<div class="card imcard" id="imCard"></div>`;
 }
 function wireImportCard() {
   if (!$("imCard")) return;
-  $("imCardGo").onclick = importHub;
-  $("imCardNo").onclick = () => { setPref("importOff", true); $("imCard").remove(); toast(t("imAgain")); };
+  imPaintCard();
+  imLoad().then(() => imState.job.running ? imWatch() : imPaintCard());
+}
+function imPaintCard() {
+  const card = $("imCard"); if (!card) return;
+  const draw = (title, note, buttons) => {
+    card.innerHTML = `<div><b>${esc(title)}</b><div class="meta" role="status">${esc(note)}</div></div>
+      ${buttons.filter(Boolean).map(([label, , dark], i) => `<button class="btn sm${dark ? " dark" : ""}" data-im="${i}">${t(label)}</button>`).join("")}`;
+    card.querySelectorAll("[data-im]").forEach(b => b.onclick = buttons.filter(Boolean)[+b.dataset.im][1]);
+  };
+  const job = imState.job, [source, c] = imNewest() || [], bad = imTrouble(source || "apple"), help = bad?.[1];
+  const helps = help && [help[0], () => IM_DO[help[1]](help[2])];
+  if (job.running) return draw(t(job.source === "apple" ? "imRunApple" : "imRunMS"), t(job.source === "apple" ? "imRunAppleNote" : "imRunMSNote"), []);
+  if (c) return draw(imGot(c), bad ? bad[0] : t("imAuto"), [helps, c.todos || c.events ? ["imSee", () => importSee(c)] : ["imMore", importHub],
+    ["imUndo", () => importUndo(source)]]);
+  if (imMac()) return draw(t("imOneT"), bad ? bad[0] : t("imOneNote"), [helps, ["imOne", () => importConnect("apple"), true], ["imMore", importHub]]);
+  draw(t("imT"), t(imState.offer.includes("microsoft") ? "imCardMS" : "imCard"), [["imGo", importHub, true],
+    ["imLater", () => { setPref("importOff", true); card.remove(); toast(t("imAgain")); }]]);
+}
+function imPaint() {
+  imPaintCard();
+  if ($("modal").classList.contains("on") && $("imHub")) drawImportHub();
+}
+async function imWatch() {                 // until your computer or the browser has an answer
+  const run = ++imWatched;                 // started again (another page, unlocked): the one before ends
+  imPaint();
+  for (let missed = 0; imState.job.running;) {
+    await new Promise(r => setTimeout(r, 700));
+    if (run !== imWatched) return;
+    missed = await imLoad() ? 0 : missed + 1;
+    if (run !== imWatched) return;
+    if (missed > 20) imState = { ...imState, job: { ...imState.job, running:false, state:"error" } };     // DeskMemory was closed
+  }
+  imPaint();
+  if (imState.job.state === "ok") importRefresh();
+}
+async function importConnect(source) {
+  imState = { ...imState, job: { source, running:true } }; imPaint();
+  if (!await imSend("connect", source).catch(() => null)) imState = { ...imState, job: { source, running:false, state:"error" } };
+  return imWatch();
+}
+async function importUndo(source) {
+  const r = await imSend("undo", source).catch(() => null);
+  toast(r?.kept ? t("imKept", r.kept) : t(r ? "imUndone" : "imFail"));
+  imPaint(); importRefresh();
+}
+function importSee(c) {
+  if (!c.events) return goTodo(null, false, "all");
+  tdPrevious = "all"; tdPreviousQuery = ""; tdDay = ""; tdMonth = todayIso().slice(0, 7) + "-01";
+  return goTodo(null, false, "calendar");
 }
 // Each step replaces the one before. imRun tells a late answer that its step is gone.
 function importStep(html) {
@@ -7144,17 +7294,25 @@ function importStep(html) {
 }
 const importOpen = (run) => run === imRun && $("modal").classList.contains("on") && !!$("modalBody").querySelector(".imbox");
 const importClose = () => { clearTimeout(imTimer); ++imRun; $("modal").classList.remove("on", "top"); };
-function importHub() {
-  const row = (icon, title, note, id, label) => `<div class="imsrc">${icon}<div><b>${t(title)}</b><span>${t(note)}</span></div>
-    <button class="btn sm dark" id="${id}">${t(label)}</button></div>`;
-  importStep(`<h1>${t("imT")}</h1><p class="meta">${t("imPick")}</p>
-    ${IS_MAC ? row(IM_TODO, "imRem", "imRemNote", "imGoRem", "imGo") : ""}
-    ${row(IM_CHAT, "imAI", "imAINote", "imGoAI", "imStart")}
-    ${settings.capture_supported ? row(IM_WEB, "imWeb", "imWebNote", "imGoWeb", "imGo") : ""}
-    <div class="imfoot"><span class="meta imnote">${t("imAgain")}</span><button class="btn" id="imClose">${t("close")}</button></div>`);
+function importHub() { imLoad().then(imPaint); drawImportHub(); }
+function drawImportHub() {
+  const row = (icon, title, note, buttons) => `<div class="imsrc">${icon}<div><b>${esc(title)}</b><span>${esc(note)}</span></div><span class="imdo">${buttons}</span></div>`;
+  const button = ([label, does, what = ""]) => `<button class="btn sm${["connect", "ai"].includes(does) ? " dark" : ""}" data-do="${does}" data-what="${what}">${t(label)}</button>`;
+  const sources = ["apple", "microsoft"].filter(x => imState.offer.includes(x) || imState.connected[x] || x === "apple" && IS_MAC).map(x => {
+    // here = this computer can read it. A Mac's reminders also come with a backup of that Mac.
+    const c = imState.connected[x], here = imState.offer.includes(x), bad = here && imTrouble(x), apple = x === "apple";
+    const got = c && (here ? t("imOnNote") + " · " : "") + imGot(c), note = bad ? bad[0] : got || t(apple ? "imAppleNote" : "imMSNote");
+    const does = [bad?.[1], ...(c ? [here && ["imStop", "stop", x], ["imUndo", "undo", x]] : [[apple ? "imOne" : "imLogin", "connect", x]])];
+    const title = apple ? t("imApple") : "Microsoft", icon = apple ? IM_TODO : IM_MS;
+    return imState.job.running && imState.job.source === x ? row(icon, title, t(apple ? "imRunAppleNote" : "imRunMS"), loading(""))
+      : row(icon, title, note, does.filter(Boolean).map(button).join(""));
+  }).join("");
+  importStep(`<h1>${t("imT")}</h1>${sources ? `<p class="meta">${t("imPick")}</p>` : ""}
+    ${sources}
+    ${row(IM_CHAT, t("imAI"), t("imAINote"), button(["imStart", "ai"]))}
+    <div class="imfoot" id="imHub">${settings.capture_supported ? `<button class="btn sm" id="imGoWeb">${t("imWebGo")}</button>` : `<span></span>`}<button class="btn" id="imClose">${t("close")}</button></div>`);
+  $("modalBody").querySelectorAll("[data-do]").forEach(b => b.onclick = () => IM_DO[b.dataset.do](b.dataset.what));
   $("imClose").onclick = importClose;
-  $("imGoAI").onclick = () => importAI();
-  if ($("imGoRem")) $("imGoRem").onclick = importReminders;
   if ($("imGoWeb")) $("imGoWeb").onclick = async () => {
     if (!settings.capture_enabled) return toast(t("imOff"));
     if (!await privacyChoice(t("pastImport"), t("pastDetail"), t("pastImport"), t("cancel"))) return;
@@ -7263,37 +7421,17 @@ function importRefresh() {
   if (page === "todos") showTodos().catch(showErr);
   else if (page === "today") loadLoops();
 }
-async function importReminders() {
-  const run = importStep(`<h1>${t("imRemT")}</h1><p class="meta">${loading(t("imAsk"))}</p>
-    <div class="imfoot"><span></span><button class="btn" id="imBack">${t("back")}</button></div>`);
-  $("imBack").onclick = importHub;
-  const r = await api("/api/import", { action:"reminders" }).catch(() => null);
-  if (!importOpen(run)) return;
-  const lists = r?.state === "ok" ? r.lists.filter(x => x.new) : [];
-  if (!lists.length) {
-    const denied = r?.state === "denied";
-    importStep(`<h1>${t("imRemT")}</h1><p class="meta">${t(denied ? "imDenied" : r?.state === "ok" ? "imRemNone" : "imFail")}</p>
-      <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button>${denied ? `<button class="btn dark" id="imAllow">${t("imOpenSet")}</button>` : ""}</div>`);
-    $("imBack").onclick = importHub;
-    if (denied) $("imAllow").onclick = () => api("/api/system/open", { what:"mac_reminders" }).catch(showErr);
-    return;
-  }
-  const shown = importStep(`<h1>${t("imRemT")}</h1><p class="meta" style="margin:0">${t("imRemBody")}</p>
-    <div class="imlist">${lists.map((x, i) => `<div class="imitem"><input type="checkbox" id="imr${i}" data-i="${i}" checked><label for="imr${i}">${esc(x.name)}</label><small>${x.new}</small></div>`).join("")}</div>
-    <div class="meta imnote" style="margin-top:10px">${t("imRemKeep")}</div>
-    <div class="imfoot"><button class="btn" id="imBack">${t("back")}</button><button class="btn dark" id="imSave"></button></div>`);
-  const boxes = [...$("modalBody").querySelectorAll("[data-i]")], on = () => boxes.filter(b => b.checked).map(b => lists[+b.dataset.i]);
-  const paint = () => { const n = on().reduce((a, x) => a + x.new, 0); $("imSave").textContent = t("imN", n); $("imSave").disabled = !n; };
-  boxes.forEach(b => b.onchange = paint);
-  paint();
-  $("imBack").onclick = importHub;
-  $("imSave").onclick = async () => {
-    $("imSave").disabled = true;
-    const done = await api("/api/import", { action:"save_reminders", lists:on().map(x => x.id) }).catch(() => null);
-    if (done?.state !== "ok") { toast(t("imFail")); if (importOpen(shown)) paint(); return; }
-    if (importOpen(shown)) importClose();
-    importDone(done.import_id, done.added);
-  };
+// Opening To-dos looks for news over there, at most once a minute.
+let imAsked = 0;
+async function importUpdate() {
+  if (Date.now() - imAsked < 60000) return;
+  imAsked = Date.now();
+  const r = await imSend("refresh").catch(() => null);
+  if (!r?.changed || page !== "todos") return;
+  tdLoadEvents(true);
+  if (!phoneLoopsReady()) return;                       // you're in the middle of something: next time
+  const x = await api("/api/loops").catch(() => null);
+  if (x?.open && phoneLoopsReady()) { loopData = x; afterLoops(); }
 }
 // ---- Welcome gift: ten minutes of local use unlocks a manual claim.
 const giftArt = (state = "") => `<svg class="gfart ${state}" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -9923,6 +10061,8 @@ async function showTodos() {
   paintTodoCount();
   if (page !== "todos") return;
   renderTodos();
+  tdLoadEvents(true);
+  importUpdate();
   if (loopData.check_due && loopData.can_check && !checking) runCheck();
 }
 async function runCheck() {
@@ -10071,6 +10211,45 @@ function tdSchedule(items) {
   for (const rows of dates.values()) rows.sort((a,b) => a.time.localeCompare(b.time));
   return dates;
 }
+// Events from the calendars you connected (read only). Loaded for the month on screen, or for what you search.
+let tdEvents = { key: "", list: [] }, tdEventsRun = 0;
+const tdEventsKey = () => todoView === "calendar" ? tdMonth : todoQ.trim() ? "q:" + todoQ.trim() : "";
+const tdEventsNow = () => tdEvents.key === tdEventsKey() ? tdEvents.list : [];
+function tdLoadEvents(again) {
+  const key = tdEventsKey();
+  if (!key || !again && key === tdEvents.key) return;
+  const run = ++tdEventsRun;
+  const ask = key.startsWith("q:") ? "q=" + encodeURIComponent(key.slice(2)) : `from=${addDays(-7, key)}&to=${addDays(44, key)}`;
+  setTimeout(async () => {
+    if (run !== tdEventsRun) return;
+    const r = await api("/api/events?" + ask).catch(() => null);
+    if (run !== tdEventsRun || !r?.events || key !== tdEventsKey()) return;
+    const drawn = same(tdEventsNow(), r.events);
+    tdEvents = { key, list: r.events };
+    if (!drawn && page === "todos") tdPaintEvents();
+  }, key.startsWith("q:") ? 150 : 0);
+}
+// Only the events are drawn again: what you are typing or editing next to them stays.
+function tdPaintEvents() {
+  const grid = document.querySelector("#todoList .tdGrid"), box = $("tdEvents");
+  if (grid) { grid.outerHTML = tdCalendar(tdView()); wireTdDays(); }
+  if (box) {
+    const V = tdView();
+    box.innerHTML = tdEventsHtml(V.events); wireTdEvents();
+    document.querySelector(".rtop .meta").textContent = tdCount(V.count, V.events.length);
+  }
+}
+function tdEventRow(e) {
+  const color = e.color || "var(--td-today)", clock = !e.time ? t("imAllDay") : e.time + (e.end ? "–" + (e.from === e.to ? "" : dueDay(e.to) + " ") + e.end : "");
+  const long = !e.time && e.from !== e.to, days = long || todoView !== "calendar" ? dueDay(e.from) + (long ? " – " + dueDay(e.to) : "") + " " : "";
+  return `<div class="evrow" style="--ec:${esc(color)}"><div class="rtitle">${esc(e.title)}</div><div class="rmeta"><span class="rdue">${cxIcon("📅")}<span>${esc(days + clock)}</span></span>
+    ${e.place ? `<span class="rdue">${cxIcon("📍")}<span>${esc(e.place)}</span></span>` : ""}${e.calendar ? `<span>${esc(e.calendar)}</span>` : ""}
+    ${e.url ? `<a class="rurl sbtn" data-event-url="${esc(e.url)}" title="${esc(e.url)}">${cxIcon("🔗")}${esc(e.url.replace(/^https?:\/\/(www\.)?/i, "").split("/")[0])}</a>` : ""}</div></div>`;
+}
+const tdEventsHtml = (list) => list?.length ? `<div class="rgroup"><div class="rglabel">${t("imEvents")}<span>${list.length}</span></div>${list.map(tdEventRow).join("")}</div>` : "";
+const wireTdEvents = () => document.querySelectorAll("#tdEvents [data-event-url]").forEach(a => a.onclick = () => openExternal(a.dataset.eventUrl));
+const tdCount = (n, events) => t(events ? "imItems" : "rmCount", n);
+const tdOnDay = (day) => tdEventsNow().filter(e => e.from <= day && e.to >= day);
 function tdCalendarView(items, withDone) {
   const dates = tdSchedule(items), undated = items.filter(o => !o.due);
   const none = tdDay === "none", date = tdDay && !none ? tdDay : tdMonth;
@@ -10079,7 +10258,7 @@ function tdCalendarView(items, withDone) {
   const rows = none ? undated : (dates.get(tdDay)||[]).map(r=>r.o);
   const match = o => none ? !o.due : o.due === tdDay;
   return {title, color:"var(--td-today)", showList:true, noSort:true, noAdd:!tdDay,
-    count:rows.length, dates, unscheduled:undated.length, add:none ? {} : {due:tdDay},
+    events:tdDay && !none ? tdOnDay(tdDay) : null, count:rows.length + (tdDay && !none ? tdOnDay(tdDay).length : 0), dates, unscheduled:undated.length, add:none ? {} : {due:tdDay},
     empty: none ? t("tdNoneOpen") : localPrice("Nothing scheduled","当天没有安排","當天沒有安排"),
     groups:tdDay ? withDone(match,[{items:rows}]) : []};
 }
@@ -10089,14 +10268,16 @@ function tdCalendar(V) {
   const size = Math.ceil((offset+end)/7)*7, today = todayIso();
   const week = Array.from({length:7},(_,i)=>`<b>${t("days")[(i+1)%7]}</b>`).join("");
   const days = Array.from({length:size},(_,i)=>{
-    const date = addDays(i-offset,tdMonth), rows = V.dates.get(date)||[];
-    const events = rows.slice(0,2).map(({time,o,early})=>{
+    const date = addDays(i-offset,tdMonth), rows = [...tdOnDay(date).map(e=>({e, time:e.from===date ? e.time : ""})), ...V.dates.get(date)||[]]
+      .sort((a,b)=>a.time.localeCompare(b.time));
+    const events = rows.slice(0,2).map(({time,o,early,e})=>{
+      if (e) return `<button class="tdEvent" data-cal-day="${date}" style="--ec:${esc(e.color || "var(--td-today)")}" aria-label="${esc((time || t("imAllDay"))+" "+e.title)}">${time ? `<time>${esc(time)}</time> ` : ""}<span>${esc(e.title)}</span></button>`;
       const color = early ? "var(--td-flag)" : o.flag ? "var(--td-sched)" : listOf(o)?.color || "var(--td-today)";
       const txt = (early ? t("rqEarly")+" · " : "") + o.text;
       return `<button class="tdEvent" data-cal-task="${esc(tkey(o))}" style="--ec:${esc(color)}" aria-label="${esc(time+" "+txt)}"><time>${esc(time)}</time> ${early ? esc(t("rqEarly"))+" · " : ""}<span>${esc(o.text)}</span></button>`;
     }).join("");
     return `<div class="tdCell${i<offset || i>=offset+end ? " outside" : ""}${date===today ? " current" : ""}">
-      <button class="tdDate" data-cal-day="${date}" aria-label="${date} · ${t("rmCount",rows.length)}" ${date===today?'aria-current="date"':""}><b>${+date.slice(-2)}</b>${rows.length ? `<small>${rows.length}</small>` : ""}</button>
+      <button class="tdDate" data-cal-day="${date}" aria-label="${date} · ${tdCount(rows.length, rows.some(r=>r.e))}" ${date===today?'aria-current="date"':""}><b>${+date.slice(-2)}</b>${rows.length ? `<small>${rows.length}</small>` : ""}</button>
       ${events}${rows.length>2 ? `<span>+${rows.length-2}</span>` : ""}</div>`;
   }).join("");
   return `<div class="tdGrid">${week}${days}</div>`;
@@ -10110,13 +10291,20 @@ function tdCalTools(V) {
     <label class="btn sm tdJump">${dmIcon("date")}<input type="date" min="1000-01-01" max="9999-12-31" value="${tdMonth}" aria-label="${t("rqPickDate")}"></label>
     <button class="btn sm" data-cal-day="none">${tdUnscheduled()} · ${V.unscheduled}</button></div>`;
 }
+function tdOpen(day="", month=tdMonth) {
+  todoView="calendar"; todoQ=""; todoSel=todoEdit=null; tdDay=day;
+  tdMonth=(day && day!=="none" ? day : month).slice(0,7)+"-01";
+  renderTodos();
+  $("main").scrollTop=0;
+}
+function wireTdDays() {
+  document.querySelectorAll("[data-cal-day]").forEach(b=>b.onclick=()=>tdOpen(b.dataset.calDay));
+  document.querySelectorAll("[data-cal-task]").forEach(b=>b.onclick=()=>{
+    todoSel=b.dataset.calTask; renderTodos(); $("rpClose")?.focus({preventScroll:true});
+  });
+}
 function wireTdCalendar() {
-  function open(day="", month=tdMonth) {
-    todoView="calendar"; todoQ=""; todoSel=todoEdit=null; tdDay=day;
-    tdMonth=(day && day!=="none" ? day : month).slice(0,7)+"-01";
-    renderTodos();
-    $("main").scrollTop=0;
-  }
+  const open=tdOpen;
   $("tdListMode").onclick=()=>{
     setPref("todoLayout","list");
     if (todoView!=="calendar") return;
@@ -10136,10 +10324,7 @@ function wireTdCalendar() {
     const m=new Date(tdMonth+"T12:00:00"); m.setMonth(m.getMonth()+Number(b.dataset.step));
     if (m.getFullYear()>=1000 && m.getFullYear()<=9999) open("",iso(m));
   });
-  document.querySelectorAll("[data-cal-day]").forEach(b=>b.onclick=()=>open(b.dataset.calDay));
-  document.querySelectorAll("[data-cal-task]").forEach(b=>b.onclick=()=>{
-    todoSel=b.dataset.calTask; renderTodos(); $("rpClose")?.focus({preventScroll:true});
-  });
+  wireTdDays();
 }
 
 function tdView() {
@@ -10149,7 +10334,7 @@ function tdView() {
   if (q) {
     const hit = (o) => [o.text, o.who, o.notes, o.quote, ...(o.tags || []).map(x => "#" + x)].some(x => (x || "").toLowerCase().includes(q));
     const all = tdAll().filter(hit);
-    return { title: t("rmSearchRes"), color: "var(--ink)", count: all.length, showList: true, noAdd: true, empty: t("fNoneQ"),
+    return { title: t("rmSearchRes"), color: "var(--ink)", events: tdEventsNow(), count: all.length + tdEventsNow().length, showList: true, noAdd: true, empty: t("fNoneQ"),
       groups: [{ items: tdSorted(all.filter(o => o.status === "open"), "search") }, { label: t("rmDone"), items: all.filter(o => o.status !== "open"), cls: "dim" }] };
   }
   if (v === "today") {
@@ -10426,7 +10611,7 @@ function renderTodos() {
       ${tags.length ? `<div class="rsec">${t("rmTags")}</div><div class="rtags">${tags.map(([x, n]) => `<button class="rtagb${todoView === "tag:" + x && !todoQ ? " on" : ""}" data-view="tag:${esc(x)}" data-drop="tag:${esc(x)}">#${esc(x)} <span>${n}</span></button>`).join("")}</div>` : ""}
     </aside>
     <section class="rmain">
-      <div class="rtop"><div><h1 class="${V.suggestions ? "foundTitle" : ""}" style="--title-color:${V.color}">${esc(V.title)}</h1>${month?"":`<div class="meta">${t("rmCount", V.count)}</div>`}</div>
+      <div class="rtop"><div><h1 class="${V.suggestions ? "foundTitle" : ""}" style="--title-color:${V.color}">${esc(V.title)}</h1>${month?"":`<div class="meta">${tdCount(V.count, V.events?.length)}</div>`}</div>
         ${cal ? tdCalTools(V) : ""}
         <div class="row" style="gap:8px">${L.can_check && V.suggestions ? `<button class="btn" id="tdCheck" ${checking || !L.open.length ? "disabled" : ""}>${checking ? loading(t("checkingDone")) : t("tdCheck")}</button>` : ""}
           ${V.noSort ? "" : `${sortBtn("tdSort", t("rmS_" + sortVal))}`}
@@ -10436,7 +10621,7 @@ function renderTodos() {
       ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><textarea rows="1" id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}"></textarea>${todoUploadButton()}
           <button class="btn dark sm rqgo" id="rqGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div>
         <div class="rqopts" id="rqOpts"></div>`}
-      <div id="todoList">${month ? tdCalendar(V) : groups || (completed.length ? "" : `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`)}${fold}</div>
+      <div id="todoList">${V.events ? `<div id="tdEvents">${tdEventsHtml(V.events)}</div>` : ""}${month ? tdCalendar(V) : groups || (completed.length ? "" : `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`)}${fold}</div>
       ${todoView === "ai" && (L.ignored || []).length ? `<details class="tdign"><summary>${t("tdIgnored", L.ignored.length)}</summary><div class="small" style="color:var(--muted);margin:6px 0">${t("tdIgnoredNote")}</div>
         ${L.ignored.map((x, i) => `<div class="tdignrow"><span>${esc(x)}</span><button class="linkbtn" data-ign="${i}">${localPrice("Add to to-dos","加入待办","加入待辦")}</button></div>`).join("")}</details>` : ""}
     </section>
@@ -10444,6 +10629,8 @@ function renderTodos() {
   if (sel && !pane0) animateTodoPane();
   if (paneKeep && $("rPane")) $("rPane").scrollTop = paneKeep;
   wireTodos(V, sel);
+  wireTdEvents();
+  tdLoadEvents();
   if (V.suggestions) wireFound($("todoList"), V.suggestions);
 }
 
@@ -12723,7 +12910,7 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
-      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${t(IS_MAC ? "imCardMac" : "imCard")}</div>
+      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${t(imMac() ? "imCardMac" : imState.offer.includes("microsoft") ? "imCardMS" : "imCard")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="imOpen">${t("imGo")}…</button></div></div>
       <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="nvOpen">${t("nvArrange")}…</button></div></div>

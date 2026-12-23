@@ -28,7 +28,8 @@ from . import consent
 READY = "RESTORE_READY"
 DONE = "restored.json"
 # this PC's own things, copied into the restored folder: still signed in, same app lock
-KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "applock.json", consent.FILE)
+KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "applock.json", consent.FILE,
+             "microsoft_refresh.dpapi")
 
 
 def pending_dir(data_dir: Path) -> Path:

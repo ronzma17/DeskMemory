@@ -31,7 +31,7 @@ from typing import Callable, Iterable
 
 import sqlcipher3  # SQLite with encryption built in; same API as the sqlite3 module
 
-from . import links, memories
+from . import links, memories, outside
 from .crypto import db_key_pragma, is_plain_sqlite, load_key
 from .redact import redact
 from .textnorm import normalize
@@ -163,7 +163,7 @@ CREATE TRIGGER IF NOT EXISTS changed_meta AFTER INSERT ON meta
       OR NEW.key LIKE 'loops:%' OR NEW.key LIKE 'diary:%'
 BEGIN
     INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
-""" + memories.SCHEMA
+""" + memories.SCHEMA + outside.SCHEMA
 
 # The word index of the screen text. content='lines': it reads the text from `lines` instead of
 # keeping its own copy. columnsize: we never rank by length. detail=none (12-22): it knows on which
@@ -1110,7 +1110,7 @@ class Store:
         return n
 
     def delete_everything(self) -> list[str]:
-        """Every recording (screens, text, files, browser history, day notes, chats, what the AI remembers).
+        """Every recording (screens, text, files, browser history, day notes, chats, what the AI remembers) and import.
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
         from . import slim
         with self.conn:
@@ -1127,7 +1127,7 @@ class Store:
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
             for t in ("shot_refs", "shot_hashes", "captures", "lines", "file_events", "web_visits",
-                      "web_downloads", "runs", "pauses", "chats", "memories"):
+                      "web_downloads", "runs", "pauses", "chats", "memories", "outside_events", "outside_todos"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
                 self.conn.execute("DELETE FROM captures_fts")
@@ -1136,7 +1136,7 @@ class Store:
             self.conn.execute("DELETE FROM meta WHERE key LIKE 'diary:%' OR key LIKE 'loops:%'"
                               " OR key IN ('memory_queue', 'dismissed-loops', 'found-log', 'loops_checked_at', 'todo_lists', 'todo_when',"
                               " 'todo_when_cursor', 'todo_alerted', 'notes', 'favs', 'favs_items', 'favs_order',"
-                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1')")
+                              " 'kept_shots', 'day_pins', 'lib_pins', 'pinned_chats', 'notices', 'storage_metrics_v1', 'outside')")
         return paths
 
     def captures_of_app(self, app: str) -> list[int]:

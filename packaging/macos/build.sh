@@ -68,7 +68,8 @@ info.update(LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
             CFBundleShortVersionString=version, CFBundleVersion=version,
             NSScreenCaptureUsageDescription="Save and search screen history on this Mac.",
             NSDownloadsFolderUsageDescription="Save screenshots you choose to download.",
-            NSRemindersFullAccessUsageDescription="Copy the open reminders you choose into DeskMemory. Your reminders are not changed.")
+            NSRemindersFullAccessUsageDescription="Copy your open reminders into DeskMemory and keep the copy up to date. Your reminders are not changed.",
+            NSCalendarsFullAccessUsageDescription="Show your calendar in DeskMemory and keep it up to date. Your calendar is not changed.")
 p.write_bytes(plistlib.dumps(info))
 PY
 # PyInstaller signs nested binaries first. Reseal the outer bundle after plist edits.
