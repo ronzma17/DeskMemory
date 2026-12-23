@@ -911,11 +911,14 @@ class Asker:
         web = self.assistant and self.web in ("auto", "ask")
         if not self.assistant:
             self.notebook, self.past_chats = None, False
+        q = redact_for_ai(prompt)
+        known = redact_for_ai(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
+        if self.notebook and not known and not self.notebook.may_write:
+            self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
         system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats)
                   if self.assistant else SYSTEM.format(today=today))
         if not self.dates:
             system = DATE_RULE.sub("", system)
-        q = redact_for_ai(prompt)
         self._multiple = bool(_MULTIPLE.search(q))
         self._invoices = self._multiple and bool(_INVOICE.search(q))
         alternatives = []
@@ -955,11 +958,9 @@ class Asker:
                 context = json.dumps(redact_data(records), ensure_ascii=False)
             contents[-1]["parts"].append({"text": "Clipboard records: " + context})
             ans.sent.append({"what": "Clipboard", "text": context})
-        if self.notebook:
-            known = redact_for_ai(self.notebook.start(q, history[-1][1] if history else ""))
-            if known:
-                contents[-1]["parts"].append({"text": known})
-                ans.sent.append({"what": "memories", "text": known[len(scope.MEMORIES):].strip()})
+        if known:
+            contents[-1]["parts"].append({"text": known})
+            ans.sent.append({"what": "memories", "text": known[len(scope.MEMORIES):].strip()})
         previous = f"(follow-up to: {pairs[-1][0][:600]})\n" if pairs else ""
         return self.continue_ask(dict(
             contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,

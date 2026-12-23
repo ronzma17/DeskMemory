@@ -307,7 +307,7 @@ this chat or the memories, call search_past_chats. Say when it was, in everyday 
 
 _ASSISTANT_FORGETS = """
 You cannot keep anything for later chats in this reply. If the user asks you to remember something, say
-that it holds for this chat, and that AI memory can be turned on in Settings.
+that it holds for this chat, and that they can add it in Settings > AI memory to keep it.
 """
 
 _ASSISTANT_HELP = """

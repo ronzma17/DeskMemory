@@ -3749,7 +3749,10 @@ class Api:
         if asker.assistant and remember["use"] and ("memory" in features or cfg.ai_provider != "relay"):
             asker.notebook = Notebook(self.store, chat=chat, keep=self._in_play([x for x in turns if x.get("answer")]),
                                       was=self.memory.was)
-        asker.past_chats, asker.chat = asker.assistant and "past_chats" in features, chat
+        if asker.assistant and "past_chats" in features:
+            with self.store.lock:              # only when there are any
+                asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
+        asker.chat = chat
         att_name = (attach or {}).get("name", "") if attach else ""
         turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time()}
         number = len(turns) + 1

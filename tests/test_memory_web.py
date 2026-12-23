@@ -160,6 +160,8 @@ def test_a_deleted_chat_takes_its_open_questions_with_it(app):
     (MAX, True, True), (["assistant", "auto_web", "memory"], True, False), (["assistant", "auto_web"], False, False), ([], False, False)])
 def test_what_each_plan_includes(app, features, sent, noting):
     app.account["features"] = features
+    say(app, "法国的首都是哪", "c0")
+    assert scope.CHATS_TOOL not in app.ai.seen[-1]["tools"], "no other chat to look into yet"
     memories.add(app.store, "妈妈不吃辣", "person")
     out = say(app, "带妈妈吃什么好？")
     assert ("妈妈不吃辣" in app.ai.seen[-1]["sent"]) is sent and ("noting" in out) is noting

@@ -67,12 +67,17 @@ def test_the_rest_is_named_by_subject_only(run, store):
     assert "More about: " in told(seen) and "sports 1" in told(seen) and "瑜伽" not in told(seen)
 
 
-def test_nothing_goes_along_without_memories_or_when_turned_off(run, store):
-    a, seen, _ = run("晚上吃什么", [text("面。")])
-    assert not told(seen) and "save_memory" in str(seen[0].tools) and a.used == []
+def test_memory_costs_nothing_until_there_is_one(run, store):
+    def goes_along(q, **more):
+        a, seen, _ = run(q, [text("好。")], **more)
+        assert a.used == [] and ("save_memory" in str(seen[0].tools)) == (scope._ASSISTANT_MEMORY in seen[0].system)
+        assert (scope._ASSISTANT_FORGETS in seen[0].system) == (scope._ASSISTANT_MEMORY not in seen[0].system)
+        return scope._ASSISTANT_MEMORY in seen[0].system, bool(told(seen))
+    assert goes_along("晚上吃什么") == (False, False)
+    assert goes_along("记住我妈不吃辣") == (True, False)
     memories.add(store, "妈妈不吃辣", "person")
-    a, seen, _ = run("妈妈来了吃什么", [text("粤菜。")], book=False)
-    assert not told(seen) and "save_memory" not in str(seen[0].tools) and scope._ASSISTANT_FORGETS in seen[0].system
+    assert goes_along("晚上吃什么") == goes_along("法国的首都是哪") == (True, True)
+    assert goes_along("妈妈来了吃什么", book=False) == (False, False), "turned off"
 
 
 def test_remember_this(run, store):

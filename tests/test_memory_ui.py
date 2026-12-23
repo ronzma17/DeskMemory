@@ -55,6 +55,20 @@ def _ask(page, text):
     page.click("#cSend")
 
 
+def test_a_busy_server_breaks_nothing(browser, tmp_path, monkeypatch):
+    with _page(browser, tmp_path, monkeypatch) as (page, api, ai):
+        memories.add(api.store, "Mom doesn't eat spicy food", "person", "chat", cues="dinner")
+        ai.steps = ["A place without spicy dishes. [mem1]"]
+        _ask(page, "Where should we take Mom for dinner?")
+        page.click(".drew [data-drew]")
+        page.evaluate("window.fetch = async () => Response.json({ error:'busy' })")
+        page.get_by_role("button", name="Manage").click()
+        expect(page.locator(".say")).to_contain_text("try again later")
+        page.evaluate("openSettings('general')")
+        expect(page.locator("#mmSet")).to_be_visible()
+        expect(page.locator("#mmWait")).to_have_text("")
+
+
 def test_what_an_answer_used_and_noted(browser, tmp_path, monkeypatch):
     with _page(browser, tmp_path, monkeypatch) as (page, api, ai):
         memories.add(api.store, "Mom <img src=x onerror=alert(1)> doesn't eat spicy food", "person", "import:chatgpt", cues="dinner")

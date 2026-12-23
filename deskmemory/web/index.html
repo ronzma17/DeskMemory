@@ -7040,7 +7040,7 @@ async function memAct(b) {
   if (!c) return;
   b.disabled = true;
   const r = await api("/api/memories", act === "undo" ? { op:"undo", what:c.op, id:c.id, was:c.was, c:chatId } : { op:act, id:c.id }).catch(() => null);
-  if (!r) { b.disabled = false; return toast(t("tryLater")); }
+  if (!r || r.error) { b.disabled = false; return toast(t(r?.error === "gone" ? "mmGone" : "tryLater")); }
   if (act === "accept") c.status = "active";
   else x.mem.changes.splice(x.mem.changes.indexOf(c), 1);
   paintMem(x);
@@ -7052,7 +7052,7 @@ async function watchNoted(cid, ts) {
     await new Promise(r => setTimeout(r, pause));
     const r = await api(`/api/memories/noted?c=${encodeURIComponent(cid)}&ts=${ts}`).catch(() => null);
     if (r?.busy) continue;
-    const x = r && cid === chatId && thread.find(y => y.ts === ts);
+    const x = r && !r.error && cid === chatId && thread.find(y => y.ts === ts);
     if (x) { x.mem = r.mem; paintMem(x); }
     return;
   }
@@ -7070,7 +7070,7 @@ async function memRefresh() {
 const MEM_KINDS = ["me", "preference", "person", "project", "other"], MEM_STEP = 200;
 async function memoryBox(at) {
   let data = await api("/api/memories").catch(() => null);
-  if (!data) return toast(t("tryLater"));
+  if (!data?.memories) return toast(t("tryLater"));
   let editing = "", shown = MEM_STEP;
   const may = (me?.features || []).includes("auto_memory");
   const choice = (key, label, note) => `<label class="opt"><input type="checkbox" data-pref="${key}">${t(label)}${note ? ` ${MAX}<small>${t(note)}</small>` : ""}</label>`;
@@ -7200,7 +7200,7 @@ async function memoryBox(at) {
 // Settings > General: how many wait for a yes
 async function paintMemCard() {
   if (!$("mmWait")) return;
-  const data = await api("/api/memories").catch(() => null), n = data?.pending.length;
+  const data = await api("/api/memories").catch(() => null), n = data?.pending?.length;
   if ($("mmWait")) $("mmWait").textContent = n ? t("mmCount", n) : "";
 }
 async function ask(q, fromQuick = false, online = false, fromTop = false) {
