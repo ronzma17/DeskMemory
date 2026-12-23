@@ -101,10 +101,6 @@ class Card:
         return at
 
 
-off_windows = pytest.mark.skipif(sys.platform == "win32", reason="there the real one is tested")
-
-
-@off_windows
 def test_the_picture_its_place_and_nothing_left_open(monkeypatch):
     card, naps = Card(monkeypatch), []
     img, left, top = dxgi.grab((-3, 2), sleep=naps.append)
@@ -115,7 +111,6 @@ def test_the_picture_its_place_and_nothing_left_open(monkeypatch):
     assert card.released == card.made
 
 
-@off_windows
 def test_where_it_cannot_work_everything_is_let_go(monkeypatch):
     for options, point in (({"rotation": 2}, (-3, 2)), ({"fail": ctypes.c_int32(0x887A0004).value}, (-3, 2)), ({}, (50, 50))):
         card = Card(monkeypatch, **options)
