@@ -182,7 +182,8 @@ WEB_TOOLS = [
     {"name": WEB_TOOL,
      "description": "Search the public internet for current or checkable facts: news, prices, opening "
                     "hours, weather, releases, places. Returns a short summary and the addresses of its "
-                    "source pages. Each search costs the user Credits.",
+                    "source pages. Each search costs the user Credits. Not for what may be in the user's own "
+                    "records, such as people, accounts, mail addresses or order numbers: search those first.",
      "parameters": {"type": "object", "properties": {
          "query": {"type": "string", "description": "a short search query, at most 200 characters, with no "
                    "names, contact details or private facts unless the question cannot be answered without them"}},
@@ -294,15 +295,19 @@ blocks. Use a table only to compare things, and put code in a code block. No LaT
 _ASSISTANT_RECORDS = """
 
 When the question is about the user's own past, files, messages, work or plans, search their
-records first. If it could be either, a quick search is fine, then answer anyway.
+records first. The same goes for people, nicknames, accounts, email addresses, phone numbers and order,
+file or reference numbers that are not known to everyone, also when nothing says "my": "the three
+mailboxes mia, north07 and leo" is something they saw on this computer. If it could be either, a quick
+search is fine, then answer anyway.
 
 """ + SYSTEM[SYSTEM.index("How to search well:"):SYSTEM.index("Questions about DeskMemory itself")]
 
 _ASSISTANT_WEB = """
 Public web: call search_public_web when the user asks you to look something up online, when the
 answer depends on current or changing information, or on a specific public fact you are not sure
-of. Do not use it for general knowledge, writing or the user's own records. One search is enough for a
-simple fact. When the user wants something researched, compared or recommended, or the results are thin
+of. That you can use it does not mean the answer is out there: what may be in the user's records is
+looked up there first, and the web comes in only for what is public and still missing. Do not use it for
+general knowledge or writing. One search is enough for a simple fact. When the user wants something researched, compared or recommended, or the results are thin
 or disagree, search from different angles and check what matters in a second source. At most {lookups}
 searches for one question. Each costs the user Credits, so stop as soon as you can answer well. Ask for
 searches that don't depend on each other in the same round, they run at the same time. Put the place and

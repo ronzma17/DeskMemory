@@ -6519,9 +6519,9 @@ function webModeDialog() {
   const choice = (mode, name, note) => `<label class="webChoice"><input type="radio" name="webMode" value="${mode}"${mode === now ? " checked" : ""}>
     <span><b>${name}</b><small>${note}</small></span></label>`;
   d.innerHTML = `<h2>${t("webSearch")}</h2><p>${localPrice(
-    "The AI searches the web when it needs current information, and reads pages it finds or links you send. Only the search terms, the address and what to look for are sent, not your screenshots, attachments or chats. They may include details from your question, such as your city.",
-    "需要最新信息时，AI 会自己上网查，也会打开搜到的网页和你发的链接。只发送搜索词、网址和要找的内容，不发送截图、附件和聊天记录。里面可能带有你问题中的信息，比如所在城市。",
-    "需要最新資訊時，AI 會自己上網查，也會打開搜到的網頁和你傳的連結。只傳送搜尋詞、網址和要找的內容，不傳送截圖、附件和聊天記錄。裡面可能帶有你問題中的資訊，例如所在城市。")}</p>
+    "The AI searches the web when it needs current information, and reads pages it finds or links you send. Only the search terms, the address and what to look for are sent, not your screenshots, attachments or chats. They may include details from your question, such as your city. Whatever you pick, it still looks in your own records.",
+    "需要最新信息时，AI 会自己上网查，也会打开搜到的网页和你发的链接。只发送搜索词、网址和要找的内容，不发送截图、附件和聊天记录。里面可能带有你问题中的信息，比如所在城市。不管选哪个，都照常查你电脑里的记录。",
+    "需要最新資訊時，AI 會自己上網查，也會打開搜到的網頁和你傳的連結。只傳送搜尋詞、網址和要找的內容，不傳送截圖、附件和聊天記錄。裡面可能帶有你問題中的資訊，例如所在城市。不管選哪個，都照常查你電腦裡的記錄。")}</p>
     ${choice("auto", localPrice("Auto (recommended)", "自动（推荐）", "自動（推薦）"), localPrice(
       "Only when needed. Search terms, sources and pages are listed under the answer.",
       "AI 判断需要时才查，回答下面会列出搜索词、来源和看过的网页。", "AI 判斷需要時才查，回答下面會列出搜尋詞、來源和看過的網頁。"))}

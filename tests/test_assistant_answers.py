@@ -148,6 +148,21 @@ def test_an_answer_from_records_is_still_masked(run, tmp_path):
     assert "hunter2" not in a.text
 
 
+@pytest.mark.parametrize("web", ["auto", "ask", "off"])
+def test_people_and_accounts_are_looked_up_in_the_records_whatever_the_web_setting(run, tmp_path, web):
+    """12-23: with Online on, "these three mailboxes" only went to the public web and found nothing."""
+    store = Store(tmp_path / "t.db", bytes(range(32)))
+    store.add(ts=1.0, image_path="", dhash="0", app="mail.exe", window_title="Inbox", size=(1, 1),
+              text="Mia Tan mia@harbor.example, north07@harbor.example, Leo leo@harbor.example")
+    store.close()
+    looks = [call(name, "search_screen") for name in ("mia", "north07", "leo")]
+    a, seen, queries = run(looks, [{"text": "都是 @harbor.example [#1]。"}], web=web, question="mia,north07,leo这三个邮箱",
+                           approve=lambda wanted: pytest.fail("nothing to ask about"))
+    assert "search_screen" in str(seen[0].tools) and "email addresses" in seen[0].system
+    assert "north07@harbor.example" in str(seen[1].contents[-1]) and not queries and not a.web and a.sources == [1]
+    assert (scope.WEB_TOOL in str(seen[0].tools)) is (web != "off")
+
+
 def test_the_last_exchange_is_sent_whole(run):
     letter = "开头" + "很长的正文。" * 600 + "结尾"
     history = [("更早的问题", letter), ("帮我写一封信", letter)]

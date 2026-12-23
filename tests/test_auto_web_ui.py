@@ -31,7 +31,10 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
         real.ai_provider = "relay"
         monkeypatch.setattr(api, "_settings", lambda: real)
         monkeypatch.setattr(api, "_me_real", lambda **kw: account)
-        page.evaluate("me.features = ['assistant','auto_web']; fillModels()")
+        # The Online switch of an earlier version was on. It never sends a question to the web only again.
+        page.evaluate("setPref('webSearch', true); me.features = ['assistant','auto_web']; fillModels()")
+        sent, ask = [], api.ask
+        monkeypatch.setattr(api, "ask", lambda *a, **kw: sent.append((kw["online"], kw["web"])) or ask(*a, **kw))
 
         def send(text):
             page.fill("#cIn", text)
@@ -40,6 +43,7 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
         # Explained once, before the first question leaves the page.
         send("When does Example close?")
         page.locator(".webMode").wait_for()
+        assert "still looks in your own records" in page.locator(".webMode").inner_text()
         assert not page.locator("#chatScroll .me").count()
         page.locator(".webMode input[value=ask]").check()
         page.click(".webMode [data-yes]")
@@ -66,6 +70,7 @@ def test_choice_confirmation_and_sources(browser, tmp_path, monkeypatch):
         send("不要联网，周一呢？")
         playwright.expect(page.locator("#ans3")).to_contain_text("21:30")
         assert len(queries) == 2
+        assert sent == [(False, "ask"), (False, "ask"), (False, "auto"), (False, "off")]
 
 
 def test_code_tables_and_copying(browser, tmp_path):
