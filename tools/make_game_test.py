@@ -75,11 +75,16 @@ def main() -> int:
         folder = Path(t) / NAME
         folder.mkdir()
         build(folder)
-        files = sorted(p for p in folder.rglob("*") if p.is_file())
+        files = sorted((p for p in folder.rglob("*") if p.is_file()), key=lambda p: p.relative_to(folder).as_posix())
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for file in files:
                 z.write(file, file.relative_to(folder.parent).as_posix())
-    print(f"{out}: {len(files)} files, {out.stat().st_size / 1e6:.0f} MB, sha256 {hashlib.sha256(out.read_bytes()).hexdigest()}")
+        inside = hashlib.sha256()                       # the same wherever it was packed: to know that a tested one is this one
+        for file in files:
+            if file.name != "RECORD":                   # pip's list of files, a little different on each system
+                inside.update(f"{file.relative_to(folder).as_posix()} ".encode()
+                              + hashlib.sha256(file.read_bytes().replace(b"\r\n", b"\n")).digest())
+    print(f"{out}: {len(files)} files, {out.stat().st_size / 1e6:.0f} MB, content {inside.hexdigest()[:16]}")
     return 0
 
 
