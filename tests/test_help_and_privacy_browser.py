@@ -3,6 +3,7 @@ import pytest
 
 from test_phone_ui import browser, playwright  # noqa: F401
 
+from deskmemory import cloud
 from deskmemory.web import page_html
 
 
@@ -226,6 +227,29 @@ def test_automatic_upload_is_one_switch(desktop, language, label):
     playwright.expect(page.locator(".say", has_text=page.evaluate("t('saveChoiceError')"))).to_be_visible()
     playwright.expect(switch).not_to_be_checked()
     assert page.evaluate("settings.cloud_auto") is False
+
+
+@pytest.mark.parametrize("language,every", [
+    ("zh-Hans", "每 {} 分钟自动备份"), ("zh-Hant", "每 {} 分鐘自動備份"), ("en", "Every {} minutes, automatically"),
+])
+def test_the_backup_popup_says_how_often_it_uploads(desktop, language, every):
+    page = desktop
+    minutes = cloud.EVERY // 60
+    page.evaluate("""language => {
+        LANG = language;
+        applyLang();
+        me = {signed_in:true};
+        window.draw = () => { cloudDraw("why", {estimate:492e6}); $("modal").classList.add("on"); };
+        draw();
+    }""", language)
+    points = page.locator(".cloudbox .cbpts li")
+    playwright.expect(points).to_have_count(3)
+    playwright.expect(points.last).to_contain_text(every.format(minutes))
+    for said in page.evaluate("[t('cbDoneBody', '492 MB'), t('cbOnBody')]"):
+        assert f" {minutes} " in said
+    # Someone who turned automatic uploads off isn't promised them.
+    page.evaluate("settings.cloud_auto = false; draw()")
+    playwright.expect(points).to_have_count(2)
 
 
 @pytest.mark.parametrize("language,detected,suggest", [
