@@ -3699,7 +3699,7 @@ class Api:
     def _approve_web(self, progress, wanted):
         """wanted: [{"query"} for a search, {"page", "query"} for a page]"""
         wait = {"id": secrets.token_hex(8), "event": threading.Event(), "yes": False}
-        stage = "confirm_web" if any("page" not in x for x in wanted) else "confirm_page"
+        stage = "confirm_web" if any("page" not in x for x in wanted) else "confirm_pages" if len(wanted) > 1 else "confirm_page"
         with self._progress_lock:
             progress.update(stage=stage, confirm={"id": wait["id"], "wanted": wanted}, _wait=wait)
         wait["event"].wait(WEB_CONFIRM_S)          # no reply: answer without the web

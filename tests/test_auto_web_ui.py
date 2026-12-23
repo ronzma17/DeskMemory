@@ -135,7 +135,7 @@ def test_pages_on_the_card_and_under_the_answer(browser, tmp_path, monkeypatch):
         card = page.locator(".webConfirm")
         playwright.expect(card.locator("b")).to_have_text(["http://www.example.org/a", "https://members.example.com/b"])
         assert card.locator("small").all_inner_texts() == ["<i>start</i> time"] * 2 and not opened
-        assert page.locator(".waitLabel").inner_text() == "Open this page?"
+        assert page.locator(".waitLabel").inner_text() == "Open these pages?"
         assert card.locator("button").all_inner_texts() == ["Open", "Don’t open"]
         card.locator("[data-yes]").click()
         rows = page.locator(".webTurns")
