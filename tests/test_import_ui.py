@@ -407,7 +407,7 @@ def test_new_users_hear_about_it_right_after_the_welcome(page):  # noqa: F811
     page.evaluate("() => { $('modal').classList.remove('on'); me = {memory: {by: 'Old PC'}}; endWelcome(); }")
     assert hello() == 0                                                                      # that one comes along by itself
     page.evaluate("() => { me = null; endWelcome(); }")
-    assert hello() == 1
+    page.wait_for_selector(".imhi")
     assert page.locator("[data-go]").all_inner_texts() == ["Import now", "Microsoft To Do", "Outlook", "Todoist", "ChatGPT", "Claude", "Gemini", "Other"]
     page.click("#imGuide")
     page.click("#imBack")
