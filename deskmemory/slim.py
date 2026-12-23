@@ -108,10 +108,11 @@ def _note(conn, key: str, value: int) -> None:
 def _pack(store) -> bool:
     """The next 256 screenshots. False: there are fewer left, and those stay rows for now."""
     conn, size = store.conn, links.SIZE
-    first, top = conn.execute("SELECT (SELECT min(id) FROM captures WHERE id >= ?), (SELECT max(id) FROM captures)",
-                              (int(store.get_meta(PACKED)),)).fetchone()
-    number = (first or 0) // size                       # past a deleted stretch at once
-    if first is None or (number + 1) * size > top + 1:
+    # Past a deleted stretch at once, but not past links whose screenshot is gone: _compare() counts those too.
+    (first,) = conn.execute("SELECT min(capture_id) FROM capture_lines INDEXED BY idx_capture_lines_capture"
+                            " WHERE capture_id >= ?", (int(store.get_meta(PACKED)),)).fetchone()
+    (top,) = conn.execute("SELECT max(id) FROM captures").fetchone()
+    if first is None or top is None or (number := first // size) * size + size > top + 1:
         return False
     store.links.write(number, conn.execute(
         "SELECT line_id, capture_id FROM capture_lines INDEXED BY idx_capture_lines_capture"

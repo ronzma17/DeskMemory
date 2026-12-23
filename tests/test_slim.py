@@ -214,6 +214,16 @@ def test_the_last_part_is_quiet_and_compacting_waits_for_room(history, tmp_path,
     assert order[2:] == ["quiet", "compact", "over"] and history.get_meta(retention.COMPACT_OWED) == ""
 
 
+def test_links_of_screenshots_that_are_gone_dont_stand_in_the_way(history, tmp_path):
+    """Something an old version could have left behind: no screenshot, but its links are still there."""
+    with history.conn:
+        history.conn.execute("DELETE FROM captures WHERE id BETWEEN 14 AND 35 OR id IN (3, 41)")
+    before = everything(history)
+    assert len(before[0]) == 60 - 24 and slim.run(history, tmp_path) is True
+    assert finished(history) and everything(history) == before
+    assert shot(history, 60) == 61 and history.search("menu", 99)[0].frames == 37
+
+
 def test_what_doesnt_need_it(tmp_path):
     with closing(Store(tmp_path / "new.db", key=KEY)) as new:
         assert not slim.due(new) and new.links.state() == (0, "new")

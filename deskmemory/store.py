@@ -1085,8 +1085,8 @@ class Store:
             self.prune_references()
             # Lines that now belong to no screenshot at all are removed too
             # (otherwise their text would still be searchable).
-            for line_id in alone:
-                (text,) = self.conn.execute("SELECT text FROM lines WHERE id = ?", (line_id,)).fetchone()
+            for line_id, text in self.conn.execute("SELECT l.id, l.text FROM json_each(?) CROSS JOIN lines l"
+                                                   " ON l.id = value", (json.dumps(alone),)).fetchall():
                 self.conn.execute("INSERT INTO lines_fts (lines_fts, rowid, text) VALUES ('delete', ?, ?)",
                                   (line_id, text))
                 self.conn.execute("DELETE FROM lines WHERE id = ?", (line_id,))
@@ -1385,6 +1385,7 @@ class _Wanted:
             every = self.every()
             if len(every) < _SOME_LINKS:
                 self.groups = self.links.groups(every)
+        self.flags.extend(bytes(max(0, ids[-1] + 1 - len(self.flags))))     # a link to a line that is gone
         return list(compress(range(len(ids)), map(self.flags.__getitem__, ids)))
 
 

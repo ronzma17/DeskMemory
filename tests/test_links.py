@@ -210,6 +210,20 @@ def test_reading_every_line_again_packs_it_again(history):
     assert [h.frames for h in history.search("menu")] == [30]
 
 
+def test_a_link_to_a_line_that_is_gone_breaks_nothing(history, monkeypatch):
+    monkeypatch.setattr(store_module, "_MANY_LINES", 2)
+    monkeypatch.setattr(store_module, "_RECENT_PACKS", 0)
+    for i in range(40):
+        if i == 3:
+            with history.conn:
+                history.conn.execute("INSERT INTO links (line_id, capture_id) VALUES (900, 2)")
+        shot(history, i, "menu", f"page {i}")
+    assert history.capture_text(2) == "menu\npage 1"
+    assert [h.frames for h in history.search("menu", 99)] == [40] and history.search("page", 99)[0].frames == 40
+    history.delete_captures([2])
+    assert not history.search("page 1", since=NOON + 1, until=NOON + 2) and history.search("menu", 99)[0].frames == 39
+
+
 def test_a_screenshot_is_saved_even_if_packing_fails(history, monkeypatch):
     with monkeypatch.context() as patch:
         def full(self):
