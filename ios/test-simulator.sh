@@ -29,3 +29,13 @@ xcodebuild clean test -project DeskMemory.xcodeproj -scheme DeskMemory \
     -configuration Debug -destination "platform=iOS Simulator,id=$device" \
     -derivedDataPath "$derived" -resultBundlePath "$result" \
     -parallel-testing-enabled NO | tee "$reports/xcodebuild.log"
+# One test saves made-up entries in this simulator's own Reminders and Calendar and reads them back.
+# That has to be allowed first, and it's skipped above.
+xcrun simctl bootstatus "$device" -b > /dev/null
+for service in reminders calendar; do
+    xcrun simctl privacy "$device" grant "$service" com.mydeskmemory.companion
+done
+xcodebuild test-without-building -project DeskMemory.xcodeproj -scheme DeskMemory -configuration Debug \
+    -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$derived" \
+    -parallel-testing-enabled NO -only-testing:DeskMemoryTests/PhoneCalendarsTests | tee -a "$reports/xcodebuild.log"
+grep -q "testReadsTheRealRemindersAndCalendar.* passed" "$reports/xcodebuild.log"

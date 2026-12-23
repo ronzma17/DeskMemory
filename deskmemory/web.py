@@ -416,7 +416,7 @@ class Api:
         self.login_state = {"running": False, "error": ""}
         from .learn import Learner
         self.memory = Learner(store, self._memory_ai)   # 12-23: what the AI notes down by itself, and Undo
-        self._outside: dict = {}                        # 12-23: connecting Apple's or Microsoft's to-dos and calendar
+        self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
         self._phone_guard = threading.Lock()
         self._phone = None
@@ -622,9 +622,8 @@ class Api:
             self._outside = {}                                   # a sign-in still waiting for the browser ends here
             result = outside.undo(self.store, source) if action == "undo" else {}
             outside.stop(self.store, source)
-            if source == "microsoft":
-                from . import microsoft
-                microsoft.forget(self.data_dir)
+            if source in outside.ACCOUNTS:
+                outside.account(source).forget(self.data_dir)
             return {**result, **self.outside_status()}
         if action == "refresh":
             return {"changed": self.refresh_outside()}
@@ -633,15 +632,17 @@ class Api:
         raise ValueError("unknown action")
 
     def outside_status(self) -> dict:
-        from . import microsoft, outside
-        offer = [x for x, ok in (("apple", sys.platform == "darwin"), ("microsoft", bool(microsoft.CLIENT_ID)),
-                                 ("iphone", self._phone_paired())) if ok]
+        from . import google, microsoft, outside
+        from .phone_sync import APP_STORE_ID
+        here = {"apple": sys.platform == "darwin", "microsoft": bool(microsoft.CLIENT_ID), "google": google.READY,
+                "iphone": self._phone_paired()}
+        offer = [x for x in outside.SOURCES if here.get(x, True)]
         connected, job = outside.summary(self.store), self._outside
         if job.get("source") == "iphone" and job["running"]:     # until it's all here, or nobody opened the phone
             got = connected.get("iphone", {}).get("at", 0) >= job["since"]
             if got or not 0 <= time.time() - job["since"] < PHONE_WAIT:
                 job.update(running=False, state="ok" if got else "")
-        return {"offer": offer, "connected": connected, "job": job}
+        return {"offer": offer, "connected": connected, "job": job, "scan": bool(APP_STORE_ID)}
 
     def _phone_paired(self) -> bool:
         try:
@@ -651,7 +652,7 @@ class Api:
 
     def _connect_outside(self, source: str) -> dict:
         """In the background: the computer or the browser asks the person first. The page polls "sources"."""
-        from . import microsoft, outside
+        from . import outside
         if source not in self.outside_status()["offer"]:
             raise ValueError("not available")
         if source == "iphone":                                   # the click that starts it is on the phone
@@ -659,18 +660,19 @@ class Api:
             outside.ask_phone(self.store)
             return self.outside_status()
         job = self._outside = {"source": source, "running": True, "state": ""}
+        account = outside.account(source) if source in outside.ACCOUNTS else None
 
         def work() -> None:
             conn = outside.new_id()
             try:
-                if source == "microsoft":
-                    microsoft.sign_in(self.data_dir, conn)
+                if account:
+                    account.sign_in(self.data_dir, conn)
                 if self._outside is job:                         # not started again meanwhile, or undone
                     found = outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en", connect=conn)
                 else:
                     found = {"state": "off"}
-                if source == "microsoft" and outside.connections(self.store).get(source, {}).get("id") != conn:
-                    microsoft.forget(self.data_dir, conn)        # nothing uses it
+                if account and outside.connections(self.store).get(source, {}).get("id") != conn:
+                    account.forget(self.data_dir, conn)          # nothing uses it
                 job.update(state=found["state"], denied=found.get("denied", []), new=found.get("todos", 0))
             except Exception as e:                               # noqa: BLE001 (said on the page)
                 print(f"[outside] connecting {source}: {type(e).__name__}")
@@ -2944,8 +2946,9 @@ class Api:
                     return {"error": "cloud_delete"}
                 paths = st.delete_everything()
                 self.memory.was.clear()
-                from . import microsoft
-                microsoft.forget(self.data_dir)
+                from . import outside
+                for source in outside.ACCOUNTS:
+                    outside.account(source).forget(self.data_dir)
                 start = end = None
                 if body.get("cloud"):
                     st.set_meta("acct_synced", "")

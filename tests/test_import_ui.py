@@ -127,7 +127,7 @@ def test_the_card_says_what_is_missing(page):  # noqa: F811
 def test_the_window_offers_only_what_works(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     rows = lambda: page.locator(".imsrc b").all_inner_texts()  # noqa: E731
-    assert rows() == ["iPhone", "Memories from other AIs"]                                # Windows, no Microsoft yet
+    assert rows() == ["Memories from other AIs"]                                          # Windows, no Microsoft or iPhone yet
     state(page, offer=["microsoft"])
     page.evaluate("importHub()")
     page.wait_for_selector("[data-what=microsoft]")
@@ -155,11 +155,69 @@ def test_the_window_offers_only_what_works(page):  # noqa: F811
     assert page.evaluate("sent.at(-1)[1]") == {"action": "stop", "source": "microsoft"}
 
 
+SIGN_IN = ["dida", "ticktick", "todoist"]
+
+
+@pytest.mark.parametrize("lang, note, login, got", [("en", "To-dos", "Sign in", "Updating automatically · Imported to-dos: 12"),
+                                                    ("zh-Hans", "待办", "登录", "自动更新中 · 已导入 12 条待办"), ("zh-Hant", "待辦", "登入", "自動更新中 · 已匯入 12 項待辦")])
+def test_apps_you_sign_in_to(page, lang, note, login, got):  # noqa: F811
+    page.evaluate(SETUP, lang)
+    rows = lambda: [x.split("\n") for x in page.locator(".imsrc").all_inner_texts()]  # noqa: E731
+    state(page, offer=SIGN_IN)
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=todoist]")
+    names = [*(["滴答清单"] if lang == "zh-Hans" else []), "TickTick", "Todoist"]           # 滴答清单 is for mainland China
+    assert rows()[:-1] == [[x, note, login] for x in names]
+    page.evaluate("() => { answers.connect = b => (server.job = {source: b.source, running: true, state: ''}, server); }")
+    page.click("[data-what=todoist]")
+    page.wait_for_function("() => document.querySelectorAll('.imsrc .loading, .imsrc .ld').length || !document.querySelector('[data-what=todoist]')")
+    assert rows()[-2][1] == page.evaluate("t('imRunMS')") and page.locator("[data-what=todoist]").count() == 0
+    page.evaluate("done => { server.connected = {todoist: done}; server.job = {source: 'todoist', running: false, state: 'ok'}; }", {**DONE, "todos": 12, "events": 0})
+    page.wait_for_selector("[data-do=undo]")
+    assert rows()[-2][1] == got
+    state(page, offer=SIGN_IN, connected={"dida": {**DONE, "todos": 1, "events": 0, "state": "signin"}})     # connected: shown in any language
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=dida][data-do=undo]")
+    assert rows()[0][:3] == ["滴答清单", page.evaluate("t('imAgainLogin')"), login]
+    state(page, offer=["google", *SIGN_IN], connected={"google": {**DONE, "denied": ["calendar"], "events": 0}})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=google][data-do=undo]")
+    assert rows()[0][:3] == ["Google", page.evaluate("t('imMSNo', t('imGoogleCal'))"), login]                # you can still tick that box
+    state(page, offer=SIGN_IN, connected={"todoist": {**DONE, "state": "denied"}})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=todoist][data-do=undo]")
+    assert rows()[-2][1] == page.evaluate("t('imMSNo', t('imTodos'))")
+
+
+def test_the_whole_window_can_be_reached_when_the_app_is_small(page):  # noqa: F811
+    page.set_viewport_size({"width": 420, "height": 520})
+    page.evaluate(SETUP, "en")
+    state(page, offer=["microsoft", "iphone", *SIGN_IN], connected={x: DONE for x in ("microsoft", "iphone", *SIGN_IN)})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=todoist][data-do=undo]")
+    box = page.evaluate("(() => { const r = $('modalBody').getBoundingClientRect(); return [r.top >= 0, r.bottom <= innerHeight, $('modalBody').scrollWidth <= $('modalBody').clientWidth]; })()")
+    assert box == [True, True, True]
+    page.click("#imClose")
+    assert not page.evaluate("$('modal').classList.contains('on')")
+
+
+def test_the_iphone_shows_once_there_is_an_app_for_it(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    for shows, kw in ((False, {}), (False, {"offer": ["microsoft"]}), (True, {"scan": True}), (True, {"offer": ["microsoft"], "scan": True}),
+                      (True, {"offer": ["iphone"]}), (True, {"connected": {"iphone": DONE}})):
+        state(page, **{"offer": [], **kw})
+        page.evaluate("importHub()")
+        page.wait_for_function("() => JSON.stringify(imState) === JSON.stringify(server)")
+        assert ("iPhone" in page.locator(".imsrc b").all_inner_texts()) == shows, kw
+        assert ("calendar" in page.evaluate("imWhat()")) == (shows or "microsoft" in kw.get("offer", [])), kw
+
+
 def test_an_iphone_is_scanned_first_then_waited_for(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     row = page.locator(".imsrc").first
-    state(page, offer=[])
+    state(page, offer=[], scan=True)
     page.evaluate("() => { phonePage.open = () => opened.push('phone'); importHub(); }")
+    page.wait_for_selector("[data-do=phone]")
     assert row.locator("button").all_inner_texts() == ["Scan code"]
     row.locator("button").click()
     assert page.evaluate("[opened, $('modal').classList.contains('on')]") == [["phone"], False]

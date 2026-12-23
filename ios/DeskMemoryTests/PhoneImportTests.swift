@@ -123,16 +123,11 @@ final class PhoneImportTests: XCTestCase {
         XCTAssertEqual(found.priority, 5)
         XCTAssertEqual(found.repeat, .init(kind: 1, every: 2, days: [], fancy: false))
 
-        var due = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 12, day: 24, hour: 9, minute: 5)
-        item.dueDateComponents = due
+        item.dueDateComponents = DateComponents(calendar: Calendar(identifier: .gregorian),
+                                                year: 2026, month: 12, day: 24, hour: 9, minute: 5)
         found = PhoneCalendars.reminder("a", item)
         XCTAssertEqual(found.due, "2026-12-24")
         XCTAssertEqual(found.time, "09:05")
-        due.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        item.dueDateComponents = due
-        found = PhoneCalendars.reminder("a", item)
-        XCTAssertNil(found.due)
-        XCTAssertEqual(found.at, 1_798_074_300)
     }
 
     func testEventsKeepTheirDaysAndHours() throws {
@@ -497,5 +492,146 @@ extension OfflineTests {
                                                     bytes: first, version: "c") { try $0() }
         XCTAssertNil(other.importFile.load())
         XCTAssertNil(same.importFile.load())
+    }
+}
+
+/// Through the real Reminders and Calendar, with made-up entries that are deleted again.
+/// ios/test-simulator.sh allows both in its own simulator. Everywhere else this is skipped.
+final class PhoneCalendarsTests: XCTestCase {
+    private let gregorian = Calendar(identifier: .gregorian)
+
+    /// Either the moment itself, or the day and time on this iPhone's clock.
+    private func moment(_ item: ImportContents.Reminder?) throws -> Int {
+        if let at = item?.at { return at }
+        let day = try XCTUnwrap(item?.due).split(separator: "-").compactMap { Int($0) }
+        let time = try XCTUnwrap(item?.time).split(separator: ":").compactMap { Int($0) }
+        let parts = DateComponents(year: day[0], month: day[1], day: day[2], hour: time[0], minute: time[1])
+        return Int(try XCTUnwrap(gregorian.date(from: parts)).timeIntervalSince1970)
+    }
+
+    func testReadsTheRealRemindersAndCalendar() async throws {
+        let source = PhoneCalendars(), store = EKEventStore()
+        try XCTSkipUnless(source.allowed.reminders && source.allowed.events, "Allow Reminders and Calendar first")
+        func folder(_ type: EKEntityType, _ usual: EKCalendar?) throws -> EKCalendar {
+            let made = EKCalendar(for: type, eventStore: store)
+            made.title = "DeskMemory Test"
+            made.cgColor = CGColor(red: 1, green: 0, blue: 0, alpha: 1)
+            made.source = try XCTUnwrap(usual?.source ?? store.sources.first { $0.sourceType == .local }, "\(store.sources)")
+            try store.saveCalendar(made, commit: true)
+            addTeardownBlock { try? store.removeCalendar(made, commit: true) }
+            return made
+        }
+        let list = try folder(.reminder, store.defaultCalendarForNewReminders())
+        let calendar = try folder(.event, store.defaultCalendarForNewEvents)
+
+        var real: [String: EKReminder] = [:]
+        func remind(_ title: String, _ due: DateComponents? = nil, _ edit: (EKReminder) -> Void = { _ in }) throws {
+            let item = EKReminder(eventStore: store)
+            item.title = title
+            item.calendar = list
+            item.dueDateComponents = due
+            edit(item)
+            try store.save(item, commit: true)
+            real[title] = item
+        }
+        let morning = DateComponents(calendar: gregorian, year: 2026, month: 12, day: 24, hour: 9, minute: 5)
+        var theirs = morning
+        theirs.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        try remind("Someday")
+        try remind("That day", DateComponents(calendar: gregorian, year: 2026, month: 12, day: 24))
+        try remind("That morning", morning)
+        try remind("Their morning", theirs)
+        try remind("Every Thursday", morning) {
+            $0.notes = "Two\nlines"
+            $0.priority = 1
+            $0.addRecurrenceRule(EKRecurrenceRule(
+                recurrenceWith: .weekly, interval: 1, daysOfTheWeek: [EKRecurrenceDayOfWeek(.thursday)], daysOfTheMonth: nil,
+                monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil))
+        }
+        try remind("Finished") { $0.isCompleted = true }
+
+        let today = gregorian.startOfDay(for: .now)
+        func at(_ day: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(gregorian.date(byAdding: DateComponents(day: day, hour: hour), to: today))
+        }
+        func plan(_ title: String, _ from: Date, _ to: Date, _ edit: (EKEvent) -> Void) throws {
+            let item = EKEvent(eventStore: store)
+            item.title = title
+            item.calendar = calendar
+            item.startDate = from
+            item.endDate = to
+            edit(item)
+            try store.save(item, span: .futureEvents, commit: true)
+        }
+        try plan("Coffee", at(1, 15), at(1, 16)) {
+            $0.location = "Café"
+            $0.url = URL(string: "https://example.com/coffee")
+        }
+        try plan("Hike", at(2, 0), at(3, 12)) { $0.isAllDay = true }
+        try plan("Standup", at(1, 9), at(1, 10)) {
+            $0.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: EKRecurrenceEnd(occurrenceCount: 3)))
+        }
+
+        await source.ask()                          // allowed already, so nothing is asked
+        let lately = Date.now.addingTimeInterval(-86400), found = try await source.read(since: lately)
+        func open(_ contents: ImportContents) throws -> [ImportContents.Reminder] {
+            try XCTUnwrap(contents.lists?.first { $0.id == list.calendarIdentifier }).items
+        }
+        let items = Dictionary(try open(found).map { ($0.title, $0) }, uniquingKeysWith: { first, _ in first })
+        func raw(_ title: String) -> String {
+            let item = (real[title]?.calendarItemIdentifier).flatMap { EKEventStore().calendarItem(withIdentifier: $0) } as? EKReminder
+            return "\(title): \(item?.dueDateComponents as Any), item in \(item?.timeZone as Any), read as \(items[title] as Any)"
+        }
+        XCTAssertEqual(try open(found).map(\.title).sorted(),
+                       ["Every Thursday", "Someday", "That day", "That morning", "Their morning"])
+        XCTAssertEqual(items["Someday"]?.id, real["Someday"]?.calendarItemExternalIdentifier)
+        XCTAssertNil(items["Someday"]?.due, raw("Someday"))
+        XCTAssertEqual(items["That day"]?.due, "2026-12-24", raw("That day"))
+        XCTAssertNil(items["That day"]?.time, raw("That day"))
+        XCTAssertNil(items["That day"]?.at, raw("That day"))
+        let nine = Int(try XCTUnwrap(gregorian.date(from: morning)).timeIntervalSince1970)
+        XCTAssertEqual(try moment(items["That morning"]), nine, raw("That morning"))
+        XCTAssertEqual(try moment(items["Their morning"]), 1_798_074_300, raw("Their morning"))
+        XCTAssertEqual(try moment(items["Every Thursday"]), nine, raw("Every Thursday"))
+        XCTAssertEqual(items["Every Thursday"]?.repeat, .init(kind: 1, every: 1, days: [5], fancy: false))
+        XCTAssertEqual(items["Every Thursday"]?.notes, "Two\nlines")
+        XCTAssertEqual(items["Every Thursday"]?.priority, 1)
+        XCTAssertEqual(found.done?.contains(real["Finished"]?.calendarItemExternalIdentifier ?? ""), true, "\(found.done ?? [])")
+
+        let number = try XCTUnwrap(found.calendars?.firstIndex { $0.id == calendar.calendarIdentifier })
+        XCTAssertEqual(found.calendars?[number].color.prefix(3), "#ff")     // iOS 26 takes the closest one of its own
+        let events = (found.events ?? []).filter { $0.cal == number }
+        XCTAssertEqual(events.map(\.title).sorted(), ["Coffee", "Hike", "Standup", "Standup", "Standup"], "\(events)")
+        XCTAssertEqual(Set(events.filter { $0.title == "Standup" }.map(\.id)).count, 1)
+        let coffee = events.first { $0.title == "Coffee" }, hike = events.first { $0.title == "Hike" }
+        XCTAssertEqual(coffee?.start, Int(try at(1, 15).timeIntervalSince1970))
+        XCTAssertEqual(coffee?.end, Int(try at(1, 16).timeIntervalSince1970))
+        XCTAssertEqual(coffee?.place, "Café")
+        XCTAssertEqual(coffee?.url, "https://example.com/coffee")
+        let days = try [at(2, 0), at(3, 0)].map { date -> String in
+            let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        }
+        XCTAssertEqual([hike?.day, hike?.last], days, "\(hike as Any)")
+
+        // Nothing changed: nothing to send. A new simulator may still be adding calendars of its own.
+        var same = found, calm = false
+        for _ in 0..<5 where !calm {
+            let next = try await source.read(since: lately)
+            calm = try next.digest() == same.digest()
+            same = next
+        }
+        XCTAssertTrue(calm, "Every read is different")
+        // Two are finished, and one of them comes back next week.
+        for title in ["Someday", "Every Thursday"] {
+            let item = try XCTUnwrap(real[title])
+            item.isCompleted = true
+            try store.save(item, commit: true)
+        }
+        let next = try await source.read(since: lately), left = try open(next)
+        XCTAssertEqual(left.map(\.title).sorted(), ["Every Thursday", "That day", "That morning", "Their morning"], "\(next.done ?? [])")
+        XCTAssertEqual(next.done?.contains(items["Someday"]?.id ?? ""), true, "\(next.done ?? [])")
+        let week = left.first { $0.title == "Every Thursday" }
+        XCTAssertEqual(try moment(week), nine + 7 * 86400, "\(week as Any), before \(items["Every Thursday"]?.id ?? "")")
     }
 }

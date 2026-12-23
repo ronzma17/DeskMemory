@@ -1,5 +1,6 @@
 """To-dos and calendar events copied from other apps, and kept up to date (Apple's Reminders and
-Calendar on a Mac or an iPhone, Microsoft To Do and Outlook). One way only: nothing is ever written back there.
+Calendar on a Mac or an iPhone, Microsoft To Do and Outlook, Google Tasks and Calendar, TickTick, Todoist). One way
+only: nothing is ever written back there.
 
 outside_events  a read-only copy of the calendars, a year back and a year ahead
 outside_todos   which of our to-dos is which reminder over there. The to-do itself lives with all the
@@ -11,7 +12,7 @@ outside_todos   which of our to-dos is which reminder over there. The to-do itse
     state   "" | done (ticked, because it was done there) | away (not there any more, seen once) | gone
 The same reminder can come from two of them, like this Mac and an iPhone: one to-do, linked twice.
 
-A reader (mac_eventkit.read, microsoft.read) answers
+A reader (mac_eventkit.read, and the read of every account()) answers
     {"state": "ok" | "denied" | "ask" (this Mac never asked you) | "signin" | "offline" | "error" | "unavailable",
      "denied": ["reminders" | "calendar"],                  the part that wasn't allowed
      "lists": [{id, name, default, items}] or None,         every list, with its open reminders
@@ -62,14 +63,16 @@ CREATE TABLE IF NOT EXISTS outside_todos (
 );
 """
 EVENT = ("id", "source", "item", "calendar", "color", "title", "place", "url", "all_day", "start", "until", "day", "last_day")
-SOURCES = ("apple", "microsoft", "iphone")
+SOURCES = ("apple", "microsoft", "google", "iphone", "dida", "ticktick", "todoist")
+ACCOUNTS = ("microsoft", "google", "dida", "ticktick", "todoist")          # you sign in to these in the browser
 CONNECTED = "outside"        # meta: {source: {"id", "since", "at", "full", "state", "denied", "lists": [the lists made for it]}}
 PHONE = "outside_iphone"     # meta: {"id": the connection the iPhone made last, "ask": new when the phone should show its Import page}
 SPAN = 365                   # days of calendar kept up to date, back and ahead
 MAX_EVENTS = 20_000
 PER_DAY = 300                # a day keeps 500 at most (diary.set_loops): leave room for what you add yourself
 DONE_BACK = 30 * 86400       # look this far back for reminders finished on another device
-FRESH = {"apple": (60, 600), "microsoft": (300, 1800)}       # read again after ... seconds: To-dos opened, in the background
+# read again after ... seconds: To-dos opened, in the background. Google Tasks answers 50,000 questions a day, from all of us
+FRESH = {"apple": (60, 600), **dict.fromkeys(ACCOUNTS, (300, 1800)), "google": (900, 3600)}
 _ONE = threading.Lock()      # one update at a time
 
 
@@ -103,6 +106,13 @@ def summary(store) -> dict:
                 for k, c in connections(store).items()}
 
 
+def account(source: str):
+    """What signs in there, reads it and forgets the permission."""
+    from . import google, microsoft, ticktick, todoist
+    return {"microsoft": microsoft, "google": google, "dida": ticktick.CHINA, "ticktick": ticktick.INTERNATIONAL,
+            "todoist": todoist.ACCOUNT}[source]
+
+
 def refresh(store, data_dir, source: str, lang: str = "en", *, connect: str = "") -> dict:
     """Read the source and bring our copy up to date. connect = the new connection's id, the first time:
     only then may the computer ask the person for permission.
@@ -118,23 +128,23 @@ def refresh(store, data_dir, source: str, lang: str = "en", *, connect: str = ""
             return {"state": "off", "changed": False}
         now = datetime.now()
         full = bool(connect) or not 0 <= now.timestamp() - conn.get("full", 0) < 86400
+        since = (conn or {}).get("at", now.timestamp()) - DONE_BACK
         try:
             if source == "apple":
                 if sys.platform != "darwin":
                     return {"state": "unavailable", "changed": False}
                 from . import mac_eventkit
-                found = mac_eventkit.read(ask=bool(connect), since=(conn or {}).get("at", now.timestamp()) - DONE_BACK)
+                found = mac_eventkit.read(ask=bool(connect), since=since)
             else:
-                from . import microsoft
-                found = microsoft.read(data_dir, connect or conn["id"], waiting, full)
+                found = account(source).read(data_dir, connect or conn["id"], waiting, full, since)
         except Exception as e:                                        # noqa: BLE001 (tried again next time)
             print(f"[outside] {source}: {type(e).__name__}")
             found = {"state": "error"}
         with store.lock:
             now_conn = connections(store).get(source)
             if not connect and (now_conn or {}).get("id") != conn["id"]:
-                if source == "microsoft":                              # stopped or deleted while we were reading,
-                    microsoft.forget(data_dir, conn["id"])             # and reading leaves a new token behind
+                if source in ACCOUNTS:                                 # stopped or deleted while we were reading,
+                    account(source).forget(data_dir, conn["id"])       # and reading can leave a new token behind
                 return {"state": "off", "changed": False}
             if found["state"] != "ok":
                 if now_conn and found["state"] in ("denied", "ask", "signin"):
@@ -239,7 +249,7 @@ _REPEATS = {"en": "Repeats on a custom schedule in the original app. Only the ne
             "zh-Hant": "在原本的 App 裡依自訂規則重複，這裡只匯入了下一次的日期。"}
 # what is compared over there -> what is written here
 _FIELDS = {"text": ("text",), "notes": ("notes",), "when": ("due", "time", "repeat"), "priority": ("priority",),
-           "url": ("url",), "list": ("list",)}
+           "url": ("url",), "list": ("list",), "tags": ("tags",), "steps": ("subtasks",)}
 
 
 def _hash(value) -> str:
@@ -256,7 +266,7 @@ def _marks(r: dict, home: str) -> dict:
     title = r["title"].strip()
     return {"text": _hash(title), "notes": _hash([title if len(title) > 300 else "", r.get("notes", ""), bool(r.get("custom_repeat"))]),
             "when": _hash([r.get("due", ""), r.get("time", ""), r.get("repeat", "")]), "priority": r.get("priority", 0),
-            "url": _hash(r.get("url", "")), "list": _hash(home)}
+            "url": _hash(r.get("url", "")), "list": _hash(home), "tags": _hash(r.get("tags") or []), "steps": _hash(r.get("subtasks") or [])}
 
 
 def _todo(r: dict, target: str, lang: str, now: datetime) -> dict:
@@ -267,7 +277,7 @@ def _todo(r: dict, target: str, lang: str, now: datetime) -> dict:
         notes = (notes[:1800] + "\n\n" + _REPEATS.get(lang, _REPEATS["en"])).strip()
     return diary._clean({"text": title, "notes": notes, "due": r.get("due", ""), "time": r.get("time", ""),
                          "priority": r.get("priority", 0), "repeat": r.get("repeat", ""), "url": r.get("url", ""),
-                         "list": target, "by": "you", "tidy": True, "added": now.timestamp()})
+                         "tags": r.get("tags"), "subtasks": r.get("subtasks"), "list": target, "by": "you", "tidy": True, "added": now.timestamp()})
 
 
 def _list_for(store, source: dict, made: list) -> str:
@@ -403,7 +413,7 @@ def sync_todos(store, source: str, lists: list[dict], done=(), lang: str = "en",
             taken.add((link["day"], link["todo"]))
             if old is not None:
                 renamed.append(old)
-        changed, at = [k for k in marks if marks[k] != link["marks"].get(k)], link["marks"].get("at", 0)
+        changed, at = [k for k in marks if marks[k] != link["marks"].get(k, marks[k])], link["marks"].get("at", 0)
         o = days.find(link)
         if o:
             changed = others.new(link, o["id"], marks, changed)
