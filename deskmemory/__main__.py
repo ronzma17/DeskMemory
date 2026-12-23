@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     p_login = sub.add_parser("login", help="sign in with Google to the DeskMemory server")
     p_login.add_argument("url", nargs="?", default=DEFAULT_RELAY)
 
-    p_cloud = sub.add_parser("cloud", help="convenient mode: on / off / now (daily Drive backup)")
+    p_cloud = sub.add_parser("cloud", help="convenient mode: on / off / now (Drive backup every 30 minutes)")
     p_cloud.add_argument("action", nargs="?", choices=["on", "off", "now"])
 
     p_restore = sub.add_parser("restore", help="NEW PC: sign in and get all your data back")
@@ -1089,7 +1089,8 @@ def cloud_cmd(cfg: Config, store, action: str | None) -> int:
         print(e)
         return 1
     last = store.get_meta(cloud.LAST_CLOUD)
-    print(f"Mode: {'CONVENIENT (key on server, daily Drive backup)' if s.cloud_mode == 'convenient' else 'private'}"
+    backups = "Drive backup every 30 minutes" if s.cloud_auto else "automatic Drive backup off"
+    print("Mode: " + (f"CONVENIENT (key on server, {backups})" if s.cloud_mode == "convenient" else "private")
           + (f" | last backup {datetime.fromtimestamp(float(last)):%Y-%m-%d %H:%M}" if last else ""))
     if s.cloud_mode != "convenient":
         print("Turn on: python -m deskmemory cloud on   (after: python -m deskmemory login URL)")

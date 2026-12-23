@@ -212,7 +212,7 @@ def guide_page(lang, slug, t):
 <meta property="og:type" content="{'article' if slug else 'website'}">
 <meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(intro)}">
 <meta property="og:image" content="{ORIGIN}/{cover}"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="/img/favicon-32.png"><link rel="stylesheet" href="/style.css">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon.png"><link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@700&amp;display=swap">
 <script type="application/ld+json">{ld}</script></head>
 <body class="reading">

@@ -71,8 +71,8 @@ en.WebView=Installing Microsoft Edge WebView2, which DeskMemory needs to show it
 zh.WebView=正在安装 DeskMemory 显示窗口所需的 Microsoft Edge WebView2（需要下载，可能要几分钟）…
 zht.WebView=正在安裝 DeskMemory 顯示視窗所需的 Microsoft Edge WebView2（需要下載，可能要幾分鐘）…
 en.Running=DeskMemory is still running. Right-click its brain icon in the system tray (bottom right of the screen), choose "Quit DeskMemory", then click Retry.
-zh.Running=DeskMemory 还在运行。请在屏幕右下角的托盘里右键点击 DeskMemory 图标，选择「Quit DeskMemory」，然后点「重试」。
-zht.Running=DeskMemory 仍在執行。請在螢幕右下角的系統匣中以右鍵點選 DeskMemory 圖示，選擇「Quit DeskMemory」，然後點「重試」。
+zh.Running=DeskMemory 还在运行。请在屏幕右下角的托盘里右键点击 DeskMemory 图标，选择「退出 DeskMemory」，然后点「重试」。
+zht.Running=DeskMemory 仍在執行。請在螢幕右下角的系統匣中以右鍵點選 DeskMemory 圖示，選擇「結束 DeskMemory」，然後點「重試」。
 [Tasks]
 Name: "desktop"; Description: "{cm:Desktop}"
 Name: "start"; Description: "{cm:Start}"
