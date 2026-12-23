@@ -134,6 +134,18 @@ def test_the_window_offers_only_what_works(page):  # noqa: F811
     page.evaluate("() => { answers.connect = b => (server.job = {source: b.source, running: false, state: 'denied'}, server); }")
     page.click("[data-what=microsoft]")
     page.wait_for_function("() => $('modalBody').innerText.includes('Sign-in didn’t finish')")
+    # signed in, but Microsoft doesn't let us read: say what is missing
+    both = ["reminders", "calendar"]
+    for connected, job, says, login in (
+            (None, {"state": "denied", "denied": both}, "Couldn’t read To Do and Outlook calendar in this account.", 1),
+            ({**DONE, "denied": ["calendar"], "events": 0}, {"state": "ok"}, "Couldn’t read Outlook calendar in this account.", 0),
+            ({**DONE, "denied": ["reminders"], "todos": 0}, {"state": "ok"}, "Couldn’t read To Do in this account.", 0),
+            ({**DONE, "state": "denied"}, {}, "Couldn’t read To Do and Outlook calendar in this account.", 1),
+            ({**DONE, "state": "signin", "denied": ["calendar"]}, {}, "Sign in again to keep it up to date", 1)):
+        state(page, offer=["microsoft"], connected={"microsoft": connected} if connected else {}, job={"source": "microsoft", "running": False, **job})
+        page.evaluate("importHub()")
+        page.wait_for_function("says => document.querySelector('.imsrc span').innerText === says", arg=says)
+        assert page.locator("[data-do=connect]").count() == login
     state(page, offer=["microsoft"], connected={"microsoft": DONE})
     page.evaluate("importHub()")
     page.wait_for_selector("[data-do=stop]")

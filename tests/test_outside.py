@@ -401,12 +401,30 @@ def test_answers_come_compressed_and_a_busy_server_is_asked_again(monkeypatch):
     assert [microsoft._get(microsoft.GRAPH + "/me", "t")["value"] for _ in range(2)] == [[1], [2]] and seen == ["gzip"] * 3
 
 
-@pytest.mark.parametrize("todo, calendar, state, denied", [(403, 403, "denied", ["reminders", "calendar"]), (403, None, "ok", ["reminders"]),
-                                                           (401, None, "signin", None), (500, None, "error", None)])
+@pytest.mark.parametrize("todo, calendar, state, denied", [
+    (403, 403, "denied", ["reminders", "calendar"]), (401, 401, "denied", ["reminders", "calendar"]), (403, None, "ok", ["reminders"]),
+    (None, 401, "ok", ["calendar"]), (None, 404, "ok", ["calendar"]),        # an account without Outlook: its to-dos still come
+    (500, None, "ok", []), (None, 503, "ok", []), (500, 403, "error", None)])
 def test_microsoft_says_no(monkeypatch, tmp_path, todo, calendar, state, denied):
-    graph(monkeypatch, {"/me/todo/lists": todo, "/me/calendars": calendar or {"value": []}})
+    graph(monkeypatch, {"/me/todo/lists": todo or {"value": []}, "/me/calendars": calendar or {"value": []}})
     r = microsoft.read(tmp_path, "ab", {})
     assert (r["state"], r.get("denied")) == (state, denied)
+    if state == "ok":
+        assert (r["lists"] is None, r["events"] is None) == (bool(todo), bool(calendar))
+
+
+def test_a_list_or_calendar_that_does_not_open_is_left_out(monkeypatch, tmp_path):
+    utc = lambda x: {"dateTime": x, "timeZone": "UTC"}  # noqa: E731
+    pages = {"/me/todo/lists/mine/tasks?": {"value": [{"id": "t", "title": "Quote"}]}, "/me/todo/lists/shared/tasks?": 404,
+             "/me/todo/lists": {"value": [{"id": "shared", "displayName": "Theirs"}, {"id": "mine", "displayName": "Tasks"}]},
+             "/me/calendars/mine/calendarView": {"value": [{"id": "e", "subject": "Lunch", "start": utc("2026-12-24T14:00:00"), "end": utc("2026-12-24T15:00:00")}]},
+             "/me/calendars/shared/calendarView": 403, "/me/calendars": {"value": [{"id": "shared"}, {"id": "mine", "name": "Calendar"}]}}
+    calls = graph(monkeypatch, pages)
+    r = microsoft.read(tmp_path, "ab", {"far": "shared"})
+    assert (r["state"], r["denied"], [x["id"] for x in r["lists"]], [e["title"] for e in r["events"]]) == ("ok", [], ["mine"], ["Lunch"])
+    assert "/me/calendars?$select=id,name,hexColor" in calls and not any("far" in x for x in calls)
+    pages["/me/calendars/mine/calendarView"] = pages["/me/todo/lists/mine/tasks?"] = 403                 # none of them opens
+    assert microsoft.read(tmp_path, "ab", {}) == {"state": "denied", "denied": ["reminders", "calendar"]}
 
 
 def test_microsoft_token_belongs_to_one_connection(monkeypatch, tmp_path):
@@ -462,4 +480,4 @@ def test_signing_in_to_microsoft(monkeypatch, tmp_path):
     assert seen["sent"]["code"] == "xyz" and seen["sent"]["redirect_uri"] == seen["redirect_uri"] and "client_secret" not in seen["sent"]
     assert microsoft._load(tmp_path, "ab") == "long"
     api_scopes = set(seen["scope"].split())
-    assert api_scopes == {"offline_access", "Tasks.Read", "Calendars.ReadBasic"}             # nothing that can write
+    assert api_scopes == {"offline_access", "Tasks.Read", "Calendars.Read"}                  # nothing that can write

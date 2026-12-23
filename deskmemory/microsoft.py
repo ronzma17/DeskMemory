@@ -1,9 +1,9 @@
 """Microsoft To Do and the Outlook calendar, after signing in once in the browser. Read only.
 
 The same sign-in as for Google (login.py: a code for a token, PKCE, state), without a secret: this is a
-"public client" for Microsoft. What we may read: to-dos, and calendars without the text of the events
-(Calendars.ReadBasic). The long-lived token stays on this computer, protected like every other secret
-(DPAPI on Windows, the Keychain on a Mac). It never goes to our server.
+"public client" for Microsoft. What we may read: to-dos and calendars. We never ask for the text of the
+events (EVENT). The long-lived token stays on this computer, protected like every other secret (DPAPI on
+Windows, the Keychain on a Mac). It never goes to our server.
 """
 from __future__ import annotations
 
@@ -31,12 +31,14 @@ from .login import LoginError, _json, pkce_pair, wait_for_code
 CLIENT_ID = os.environ.get("DESKMEMORY_MICROSOFT_CLIENT", "")
 AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/"
 GRAPH = "https://graph.microsoft.com/v1.0"
-SCOPES = "offline_access Tasks.Read Calendars.ReadBasic"
+# Not Calendars.ReadBasic: the documentation says it's enough, but personal accounts get a 401 with it
+SCOPES = "offline_access Tasks.Read Calendars.Read"
 TOKEN_FILE = "microsoft_refresh.dpapi"       # {"id": the connection it belongs to, "token"}
 PAGES = 300                                  # of one list, at most
 NEAR = (30, 90)                              # days back and ahead that every update reads. All of outside.SPAN: once a day
 WINDOW = 120                                 # days of a calendar in one question. Outlook may give up on a long one (503)
 EVENT = "subject,start,end,isAllDay,isCancelled,responseStatus,location,webLink,seriesMasterId"
+CLOSED = (401, 403, 404)                     # not yours to read (with a token from just now), or an account without a mailbox
 
 
 class SignIn(Exception):
@@ -196,12 +198,25 @@ def _task(t: dict) -> dict:
             "priority": {"high": 3, "low": 1}.get(t.get("importance"), 0), "repeat": repeat, "custom_repeat": custom, "url": ""}
 
 
+def _open(places: list, read) -> list[tuple[dict, list]]:
+    """What is in each list or calendar. One that won't open (somebody else's, often) doesn't stop the others."""
+    out, closed = [], None
+    for x in places:
+        try:
+            out.append((x, read(urllib.parse.quote(x["id"], safe=""))))
+        except urllib.error.HTTPError as e:
+            if e.code not in CLOSED:
+                raise
+            closed = e
+    if closed and not out:
+        raise closed
+    return out
+
+
 def _todos(token: str, waiting: dict) -> tuple[list, set]:
     lists, done = [], set()
-    for x in _all("/me/todo/lists", token):
-        if x.get("wellknownListName") == "flaggedEmails":      # mails, not to-dos
-            continue
-        tasks = _all(f"/me/todo/lists/{urllib.parse.quote(x['id'], safe='')}/tasks", token, **{"$filter": "status ne 'completed'"})
+    places = [x for x in _all("/me/todo/lists", token) if x.get("wellknownListName") != "flaggedEmails"]     # mails, not to-dos
+    for x, tasks in _open(places, lambda key: _all(f"/me/todo/lists/{key}/tasks", token, **{"$filter": "status ne 'completed'"})):
         lists.append({"id": x["id"], "name": x.get("displayName") or "", "default": x.get("wellknownListName") == "defaultList",
                       "items": [_task(t) for t in tasks]})
     here, homes = {r["id"] for x in lists for r in x["items"]}, {x["id"] for x in lists}
@@ -227,19 +242,20 @@ def _events(token: str, window: tuple[datetime, datetime]) -> list[dict]:
     a, b = window
     parts = [(a + timedelta(days=n), min(b, a + timedelta(days=n + WINDOW))) for n in range(0, (b - a).days, WINDOW)]
     out = {}
-    for c in _all("/me/calendars", token):
-        path = f"/me/calendars/{urllib.parse.quote(c['id'], safe='')}/calendarView"
-        for first, last in parts:
-            for e in _all(path, token, startDateTime=_utc(first), endDateTime=_utc(last), **{"$select": EVENT, "$top": 200}):
-                if e.get("isCancelled") or (e.get("responseStatus") or {}).get("response") == "declined":
-                    continue
-                all_day = bool(e.get("isAllDay"))
-                # an all-day event has dates: midnight "UTC" stands for midnight wherever you are
-                start, until = ((datetime.strptime(e[k]["dateTime"][:19], "%Y-%m-%dT%H:%M:%S") if all_day else _local(e[k])) for k in ("start", "end"))
-                found = outside.event("microsoft", e.get("seriesMasterId") or e["id"], e.get("subject") or "", start, until, all_day,
-                                      calendar=c.get("name") or "", color=c.get("hexColor") or "",
-                                      place=(e.get("location") or {}).get("displayName") or "", url=e.get("webLink") or "")
-                out[found["id"]] = found
+    # only what we use: asking for the rest has made this fail for personal accounts (500)
+    calendars = _all("/me/calendars", token, **{"$select": "id,name,hexColor"})
+    for c, events in _open(calendars, lambda key: [e for first, last in parts for e in _all(
+            f"/me/calendars/{key}/calendarView", token, startDateTime=_utc(first), endDateTime=_utc(last), **{"$select": EVENT, "$top": 200})]):
+        for e in events:
+            if e.get("isCancelled") or (e.get("responseStatus") or {}).get("response") == "declined":
+                continue
+            all_day = bool(e.get("isAllDay"))
+            # an all-day event has dates: midnight "UTC" stands for midnight wherever you are
+            start, until = ((datetime.strptime(e[k]["dateTime"][:19], "%Y-%m-%dT%H:%M:%S") if all_day else _local(e[k])) for k in ("start", "end"))
+            found = outside.event("microsoft", e.get("seriesMasterId") or e["id"], e.get("subject") or "", start, until, all_day,
+                                  calendar=c.get("name") or "", color=c.get("hexColor") or "",
+                                  place=(e.get("location") or {}).get("displayName") or "", url=e.get("webLink") or "")
+            out[found["id"]] = found
     return list(out.values())
 
 
@@ -251,24 +267,25 @@ def read(data_dir, conn: str, waiting: dict, full: bool = True) -> dict:
     try:
         token = _access(data_dir, conn)
         out = {"state": "ok", "denied": [], "lists": None, "done": set(), "events": None, "window": window}
+        failed = 0
         for part, get in (("reminders", lambda: _todos(token, waiting)), ("calendar", lambda: _events(token, window))):
             try:
                 found = get()
-            except urllib.error.HTTPError as e:
-                if e.code == 401:
-                    raise SignIn from None
-                if e.code != 403:
-                    raise
-                out["denied"].append(part)                      # a work account may allow only one of the two
+            except urllib.error.HTTPError as e:                 # the other one may still work
+                failed += 1
+                if e.code in CLOSED:
+                    out["denied"].append(part)
                 continue
             if part == "calendar":
                 out["events"] = found
             else:
                 out["lists"], out["done"] = found
-        return out if len(out["denied"]) < 2 else {"state": "denied", "denied": out["denied"]}
+        if failed < 2:
+            return out                                          # a busy server: that part comes with the next update
+        return {"state": "denied", "denied": out["denied"]} if len(out["denied"]) == 2 else {"state": "error"}
     except SignIn:
         return {"state": "signin"}
     except LoginError as e:
         return {"state": "offline" if e.offline else "error"}
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        return {"state": "error" if isinstance(e, urllib.error.HTTPError) else "offline"}
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        return {"state": "offline"}

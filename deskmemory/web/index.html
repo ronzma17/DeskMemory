@@ -4691,6 +4691,8 @@ const IMPORT_TEXT = {
     imApple: "Reminders and calendar",
     imAppleNote: "From this Mac, one click is enough",
     imMSNote: "To Do and Outlook calendar",
+    imMSCal: "Outlook calendar",
+    imMSNo: "Couldn’t read {0} in this account.",
     imLogin: "Sign in",
     imOnNote: "Updating automatically",
     imStop: "Stop updating",
@@ -4772,6 +4774,8 @@ const IMPORT_TEXT = {
     imApple: "提醒事项和日历",
     imAppleNote: "这台 Mac 上的，点一次就好",
     imMSNote: "To Do 和 Outlook 日历",
+    imMSCal: "Outlook 日历",
+    imMSNo: "未能读取这个账号的 {0}。",
     imLogin: "登录",
     imOnNote: "自动更新中",
     imStop: "停止更新",
@@ -4853,6 +4857,8 @@ const IMPORT_TEXT = {
     imApple: "提醒事項和行事曆",
     imAppleNote: "這台 Mac 上的，點一次就好",
     imMSNote: "To Do 和 Outlook 行事曆",
+    imMSCal: "Outlook 行事曆",
+    imMSNo: "未能讀取這個帳號的 {0}。",
     imLogin: "登入",
     imOnNote: "自動更新中",
     imStop: "停止更新",
@@ -7043,11 +7049,15 @@ const imGot = (c) => c.todos && c.events ? t("imGot", c.todos, c.events) : c.tod
 // [what to say, the button that helps: [label, one of IM_DO, for what]]
 function imTrouble(source) {
   const c = imState.connected[source], job = imState.job.source === source ? imState.job.state : "";
-  const parts = c?.state === "denied" ? ["reminders", "calendar"] : c ? c.denied : [];
+  const parts = c?.state === "denied" ? ["reminders", "calendar"] : c ? c.denied : job && imState.job.denied || [];
   if (!c && !job || c && c.state === "ok" && !parts.length) return null;
   if (c?.state === "ask") return [t("imAskAgain"), ["imOne", "connect", source]];
-  if (source === "microsoft") return parts.length === 1 ? null : c ? [t("imAgainLogin"), ["imLogin", "connect", source]]
-    : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
+  if (source === "microsoft") {
+    const login = c && ["imLogin", "connect", source];
+    if (c?.state === "signin") return [t("imAgainLogin"), login];
+    if (parts.length === 1) return [t("imMSNo", parts[0] === "calendar" ? t("imMSCal") : "To Do")];
+    return parts.length ? [t("imMSNo", t("imMSNote")), login] : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
+  }
   if (c ? parts.length === 2 : job === "denied") return [t("imDenied"), ["imOpenSet", "allow", "reminders"]];
   return parts.length ? [t(parts[0] === "calendar" ? "imNoCal" : "imNoRem"), ["imOpenSet", "allow", parts[0]]] : c ? null : [t("imFail")];
 }
