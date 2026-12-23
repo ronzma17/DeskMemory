@@ -155,6 +155,7 @@
   .chat { display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
   .me { align-self: flex-end; max-width: 75%; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
   .me .att { display: block; font-size: 12px; opacity: .75; margin-top: 4px; }
+  .me.more { margin-top: -10px; }                  /* what you added to the question above it */
   .bot { align-self: flex-start; width: 100%; }
   .answer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 16px 18px; white-space: pre-wrap; }
   .answer a { cursor: pointer; text-decoration: none; font-weight: 600; }
@@ -2335,8 +2336,18 @@
   .composer textarea { flex: 1; border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 15px;
                        line-height: 1.5; padding: 6px 6px; max-height: 180px; color: var(--ink); }
   .composer .go { background: var(--ai); color: #fff; }
+  .composer .go[data-does=stop] svg { width:22px; height:22px; margin:-2px; }      /* as wide as the arrow */
   .composer .crow { display: flex; gap: 8px; align-items: flex-end; }
   .composer .composerFoot { display:flex; align-items:flex-end; gap:4px }
+  .askNow { flex:none; display:inline-flex; align-items:center; gap:7px; min-height:34px; padding:0 9px 0 7px; border:0; border-radius:9px;
+    background:color-mix(in srgb,#786af6 13%,var(--panel)); color:var(--accent); font:inherit; font-size:12.5px; font-weight:650; cursor:pointer;
+    animation:askNow .45s cubic-bezier(.2,.8,.2,1); }
+  .askNow[hidden] { display:none; }
+  .askNow:hover { background:color-mix(in srgb,#786af6 21%,var(--panel)); }
+  .askNow kbd { font-size:11px; border-color:currentColor; white-space:nowrap; }
+  .askNow b { font-weight:inherit; white-space:nowrap; }
+  @keyframes askNow { from { opacity:0; transform:translateY(5px); background:color-mix(in srgb,#786af6 45%,var(--panel)); } }
+  @media (prefers-reduced-motion: reduce) { .askNow { animation:none; } }
   .composer .ctools { flex:1; min-width:0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 4px 2px 2px; }
   .tools2 { display: flex; align-items: center; gap: 2px; margin-top: 6px; }
   .tools2 .meta { margin-left: 6px; font-size: 12px; }
@@ -3334,8 +3345,12 @@
     .cht { padding-block:2px; }
     #cNew { min-height:30px; padding:4px; }
   }
+  @container conversation (max-width: 560px) {
+    .askNow span { display:none; }
+  }
   @container conversation (max-width: 420px) or (max-height: 330px) {
     .composer { padding:6px; gap:2px; }
+    .askNow { min-height:30px; padding-inline:4px 6px; gap:5px; }
     .composer .ctools { gap:4px; padding:2px 0; }
     .composer .asktool { padding-inline:6px; height:30px; }
     .composer .asktool b { max-width:94px; }
@@ -6590,33 +6605,42 @@ async function search(q, noteKey, results) {
 let chatId = "", thread = [], attachment = null, chatList = [], typing = null;
 const newChat = () => { chatId = Math.random().toString(36).slice(2, 12); thread = []; };
 // 12-09: questions keep being answered while you're on another page (like Claude). asking =
-// chats waiting for an answer; unseen = answers that came while you were elsewhere.
-const asking = {}, unseen = {};
+// chats waiting for an answer; unseen = answers that came while you were elsewhere;
+// stopping = chats whose answer you have just stopped.
+const asking = {}, unseen = {}, stopping = {};
+const chatBusy = () => !!asking[chatId] || thread.some(x => x.pending);
 function markChatsNav() {
   const b = $("nChats"); if (!b) return;
   b.classList.toggle("busy", Object.keys(asking).length > 0);
   b.classList.toggle("hasans", Object.keys(unseen).length > 0 && !Object.keys(asking).length);
 }
-let chatPoll = null;
-function pollPending() {          // a chat answering elsewhere (or before a reload): look again
-  clearTimeout(chatPoll);
-  if (page !== "chats" || !thread.some(x => x.pending) || asking[chatId]) return;
-  chatPoll = setTimeout(async () => {
-    const c = await api(`/api/chat?id=${encodeURIComponent(chatId)}`).catch(() => null);
-    if (page !== "chats") return;
-    if (c && c.id === chatId) { const was = thread.length; thread = c.turns; renderChat(null, !thread.some(x => x.pending) && thread.length === was); }
-    else pollPending();
-  }, 1500);
-}
-// A browser waits only so long for one reply, and an answer may take minutes. The app goes on with it
-// and keeps it in the chat.
-async function answeredAnyway(cid, wait) {
+const later = ms => new Promise(r => setTimeout(r, ms));
+// The app goes on with an answer whatever the page does, and keeps it in the chat. This finds it there, with
+// the next question if the app has gone on with one. null: it isn't there (patient: try again when the app is silent).
+async function keptAnswer(cid, ts, patient) {
   for (;;) {
-    const c = await api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => null), last = c?.turns?.at(-1);
-    if (!last || last.q !== wait.q || last.ts < wait.ts - 1) return null;
-    if (!last.pending) return last;
-    await new Promise(r => setTimeout(r, 1500));
+    const c = await Promise.race([api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => undefined), later(10000)]);
+    const turns = c?.turns || [], i = turns.findIndex(x => x.ts > ts - .1);
+    if (i < 0 && (c !== undefined || !patient && !document.body.classList.contains("locked"))) return null;
+    if (i >= 0 && !turns[i].pending) return { ...turns[i], next: turns[i + 1]?.pending && turns[i + 1] };
+    await later(1500);
   }
+}
+const askedBy = () => ({ owner: me?.user, preview: me?.preview, u: usageState() });
+// An answer this page didn't ask for, or no longer: after a reload, or when the app went on by itself.
+async function awaitAnswer(cid, mine, wait) {
+  if (asking[cid]) return;
+  const who = askedBy();
+  asking[cid] = true; markChatsNav();
+  const turn = await keptAnswer(cid, wait.ts, true);
+  if (turn) return answered(cid, mine, wait, turn, who);
+  delete asking[cid]; markChatsNav(); paintSend();          // that chat was deleted
+}
+// What you added too late for an answer is the next question. The app is on it already.
+function goOn(cid, mine, next) {
+  const wait = { ...next, pending: true };
+  for (const list of new Set([mine, cid === chatId ? thread : mine])) if (!list.some(x => x.ts === next.ts)) list.push(wait);
+  awaitAnswer(cid, mine, wait).catch(showErr);
 }
 newChat();
 $("file").onchange = async (e) => {
@@ -6874,7 +6898,8 @@ function chatWaitText(stage) {
     search_this_chat: ["Looking back in this chat", "正在往前翻这个对话", "正在往前翻這個對話"],
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
-    review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"]
+    review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
+    stopping: ["Stopping", "正在停止", "正在停止"]
   };
   return localPrice(...(labels[stage] || labels.prepare));
 }
@@ -6915,7 +6940,7 @@ function watchChatWait(cid) {
       if (!current()) return;
       if (next?.stage) stage = next.stage;
       confirmWeb(box, cid, next?.confirm);
-      const text = chatWaitText(stage || (Date.now()/1000 - start >= 3 ? "request" : "prepare"));
+      const text = chatWaitText(stopping[cid] ? "stopping" : stage || (Date.now()/1000 - start >= 3 ? "request" : "prepare"));
       if (label.textContent !== text) label.textContent = text;
     }).catch(()=>{}).finally(()=>{ fetching = false; });
   }
@@ -7009,25 +7034,26 @@ async function resumeTurn(x) {
   asking[cid] = true;
   checkChatCredits();
   const active = () => owner === billingOwner() && me?.signed_in;
-  let pending;
+  let pending, next;
   try {
     const fresh = await api("/api/me?fresh=1").catch(() => null);
     if (!active() || page !== "chats" || chatId !== cid || mine !== thread || mine[k] !== x ||
         document.hidden || document.body.classList.contains("locked") || !canContinue(x, fresh)) return;
     ++chatLoadSeq;
     stopSpeaking();
-    pending = {q:x.q, att:x.att, ts:Date.now()/1000, pending:true};
+    pending = {q:x.q, added:x.added, att:x.att, ts:Date.now()/1000, pending:true};
     mine[k] = pending;
     markChatsNav();
     renderChat();
-    const reply = await api("/api/ask", {c:cid, resume_id:x.resume_id, interactive:true});
+    const {next: more, ...reply} = await api("/api/ask", {c:cid, resume_id:x.resume_id, interactive:true}) || {};
     if (!active()) return;
+    next = more;
     if (reply?.balance_unverified) toast(t("tryLater"));
-    if (!reply?.paused && !reply?.answer && !["resume_expired","resume_cancelled"].includes(reply?.error)) {
+    if (!reply?.paused && !reply?.answer && !reply?.stopped && !["resume_expired","resume_cancelled"].includes(reply?.error)) {
       toast(reply?.error === "resume_busy" ? t("answering") : t("tryLater"));
       return;
     }
-    const turn = {q:x.q, att:x.att, ts:x.ts, ...reply};
+    const turn = {q:x.q, added:x.added, att:x.att, ts:x.ts, ...reply};
     if (turn.paused) pauseOwners.set(turn, owner);
     mine[k] = turn;
     if (cid === chatId && mine !== thread && (thread[k]?.pending || thread[k]?.resume_id === x.resume_id)) thread[k] = turn;
@@ -7036,7 +7062,8 @@ async function resumeTurn(x) {
     loadMe(true);
   } finally {
     if (pending && mine[k] === pending) mine[k] = x;
-    delete asking[cid];
+    delete asking[cid]; delete stopping[cid];
+    if (next) goOn(cid, mine, next);
     markChatsNav();
     if (active() && page === "chats" && cid === chatId) {
       if (pending) renderChat();
@@ -7044,8 +7071,11 @@ async function resumeTurn(x) {
     }
   }
 }
+// "q" is all you said in a turn. "added" are the parts that came while the AI was working on it: a bubble each.
+const firstAsked = x => x.q.slice(0, x.q.length - (x.added || []).reduce((n, y) => n + y.q.length + 2, 0));
+const myWords = (x, more = "") => `<div class="me${more}">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
 function turnHtml(x, k) {
-  const mine = `<div class="me">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
+  const mine = myWords({ q: firstAsked(x), att: x.att }) + (x.added || []).map(y => myWords(y, " more")).join("");
   if (x.pending) return mine + `<div class="bot">${chatWait(x.ts)}</div>`;
   if (x.paused && (x.resume_id || x.previewPause)) return mine + pauseCard(x, k);
   if (x.error && x.quota === "points") {
@@ -7061,16 +7091,21 @@ function turnHtml(x, k) {
       ${picOr(s, 240, "thumb", false, 6) || `<div class="noimg">${t("textOnly")}</div>`}
       <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
 
+  const stopped = x.stopped ? chatStopped() + " · " : "", points = `<span data-cost>${turnCost(x)}</span>`;
+  if (x.stopped && !x.answer) return mine + `<div class="bot" data-k="${k}"><div class="drewOn">${drewOn(x)}</div>
+      <div class="meta">${chatStopped()}${points}</div><div class="memNoted" role="status">${memNoted(x)}</div></div>`;
   return mine + `<div class="bot" data-k="${k}">
       <div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>
       <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
-          <span class="meta">${esc(x.model || "")} · ${t("secs", x.s)}${x.points != null ? " · " + t("points", x.points) : ""}</span></div>
+          <span class="meta">${stopped}${esc(x.model || "")} · ${t("secs", x.s)}${points}</span></div>
         ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
         <div class="memNoted" role="status">${memNoted(x)}</div></div></div>`;
 }
 const SPEAK = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>`;
+const chatStopped = () => localPrice("Stopped", "已停止", "已停止");
+const turnCost = x => x.points != null ? " · " + t("points", x.points) : "";
 const STOP = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
 const COPY = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 // 12-10: pinned chats are a section of their own, in the order you drag them into
@@ -7094,7 +7129,10 @@ function wireChatDrag() {
     };
   });
 }
-function renderChat(pending, typeLast) {
+let chatDrawn = {};
+const chatHtml = () => thread.map(turnHtml).join("");
+function renderChat(pending, typed) {
+  const main = mainFor("chats");
   hideAskTip();
   if (ctxOpen?.dataset.for === "chatUsage") closeCtx();
   const needSignIn = me && !me.signed_in && !me.own_key;
@@ -7102,27 +7140,38 @@ function renderChat(pending, typeLast) {
   const list = chatList.slice(0, chatsShown).map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">${cxIcon("📌")}</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${c.pinned ? grip() : ""}</div>`).join("");
+  const chats = `${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}
+        ${chatList.length > chatsShown ? `<button type="button" class="sbtn" id="chOlder">${t("chOlder")}</button>` : ""}`;
+  const said = chatHtml(), hint = thread.length ? t("followUp") : phText("ask", phI);
+  const turns = `${said || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
+        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${chatWait()}</div>` : ""}`;
+  // You may be typing while the AI works, also with a Chinese input method: in the same chat the message box
+  // stays as it is, and so does everything else that hasn't changed.
+  const key = LANG + " " + chatId, stays = $("cForm")?.dataset.for === key, drawn = stays ? chatDrawn : {};
   const listTop = document.querySelector(".chatlist .chis")?.scrollTop || 0;
-  const turns = thread.map(turnHtml).join("");
-  mainFor("chats").innerHTML = `<div class="chatpage">
+  if (!stays) main.innerHTML = `<div class="chatpage">
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
-      <div class="chis">${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}
-        ${chatList.length > chatsShown ? `<button type="button" class="sbtn" id="chOlder">${t("chOlder")}</button>` : ""}</div></aside>
+      <div class="chis"></div></aside>
     <section class="chatmain">
-      <div class="chat" id="chatScroll">${turns || (pending ? "" : `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`)}
-        ${pending ? `<div class="me">${esc(pending)}</div><div class="bot">${chatWait()}</div>` : ""}</div>
-      <form class="composer" id="cForm">
-        <div class="crow"><textarea id="cIn" rows="1" placeholder="${thread.length ? t("followUp") : esc(phText("ask", phI))}"></textarea>
+      <div class="chat" id="chatScroll"></div>
+      <form class="composer" id="cForm" data-for="${esc(key)}">
+        <div class="crow"><textarea id="cIn" rows="1" placeholder="${esc(hint)}"></textarea>
         <button type="button" id="cWeb" class="webToggle" aria-pressed="false">${$("webBtn").innerHTML}</button>
-        <button class="go" id="cSend" aria-label="${t("send")}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+        <button class="go" id="cSend"></button></div>
         <div class="composerFoot"><div class="ctools"><button type="button" class="asktool" id="cAttach">${CLIP}<span>${t("attach")}</span></button>
           <button type="button" class="asktool" id="cModelBtn" aria-haspopup="menu" aria-expanded="false">${MODELSVG}<span class="sk">${t("model")}</span><b data-modelname></b>${ASKCHEV}</button>
           <span id="cAtt"></span></div>
+          <button type="button" class="askNow" id="cNow" title="${localPrice("Interrupt and send now", "打断并立刻发送", "打斷並立刻傳送")}" hidden><kbd>${IS_MAC ? "⌘ + Enter" : "Ctrl + Enter"}</kbd><b>${localPrice("Interrupt<span> and send now</span>", "打断<span>并立刻发送</span>", "打斷<span>並立刻傳送</span>")}</b></button>
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
+  else revealMain();
+  const fresh = drawn.turns !== turns;
+  if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
+  if (fresh) $("chatScroll").innerHTML = turns;
+  chatDrawn = { chats, turns };
   document.querySelector(".chatlist .chis").scrollTop = listTop;
-  watchChatWait(chatId);
+  if (fresh) watchChatWait(chatId);
   checkChatCredits();
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
@@ -7141,12 +7190,10 @@ function renderChat(pending, typeLast) {
     chatsShown += 300; renderChat(); document.querySelector(".chis").scrollTop = at;
   };
   document.querySelectorAll("[data-menu]").forEach(b => b.onclick = (e) => { e.stopPropagation(); chatMenu(b); });
-  const box = $("cIn");
-  keepDraft(box, "chat:" + chatId);
-  const grow = () => { box.style.height = "auto"; box.style.height = Math.min(180, box.scrollHeight) + "px"; };
-  box.oninput = grow;
-  box.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("cForm").requestSubmit(); } };
-  $("cForm").onsubmit = (e) => { e.preventDefault(); const q = box.value.trim(); if (q && !pending && !asking[chatId]) { ask(q, false, webSelected()).catch(showErr); } };
+  const box = $("cIn"), focused = document.activeElement;
+  box.placeholder = hint;
+  if (!stays) wireComposer(box);
+  paintSend();
   document.querySelectorAll(".answer a").forEach(el => el.onclick = () => openViewer(+el.dataset.id));
   document.querySelectorAll("[data-speak]").forEach(b => b.onclick = () => speak(+b.dataset.speak, b));
   document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => navigator.clipboard.writeText(plainAnswer(thread[+b.dataset.copy].answer)).then(() => { b.innerHTML = "✓"; setTimeout(() => b.innerHTML = COPY, 1200); }));
@@ -7162,14 +7209,94 @@ function renderChat(pending, typeLast) {
     bx.parentNode.querySelectorAll(".src").forEach(el => el.onclick = () => big(bx, x.sources.find(s => s.id === +el.dataset.id)));
   });
   wireJumps();
-  if (typeLast) typeOut(thread.length - 1);
+  if (typed) typeOut(thread.indexOf(typed));
+  if (fresh) follow();
+  if (!pending && (!stays || focused === document.body || focused === $("cSend"))) box.focus({preventScroll:true});
+  const wait = thread.find(x => x.pending);
+  if (wait) awaitAnswer(chatId, thread, wait).catch(showErr);
+}
+// The message box: Enter sends. While the AI works on an answer the button stops it, and what you type goes
+// along with the question. With Ctrl / ⌘ the AI drops what it is doing for it.
+const SEND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>`;
+function wireComposer(box) {
+  const button = $("cSend"), send = now => {
+    const q = box.value.trim();
+    if (q) (chatBusy() ? addMore(q, now) : ask(q, false, webSelected())).catch(showErr);
+  };
+  box.oninput = () => { box.style.height = "auto"; box.style.height = Math.min(180, box.scrollHeight) + "px"; paintSend(); };
+  keepDraft(box, "chat:" + chatId);
+  box.onkeydown = (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;       // 229: Enter picks a word in an input method
+    e.preventDefault();
+    send(e.ctrlKey || e.metaKey);
+  };
+  $("cForm").onsubmit = (e) => { e.preventDefault(); send(false); };
+  $("cNow").onclick = () => send(true);
+  button.onclick = (e) => {
+    if (button.dataset.does !== "stop") return;
+    e.preventDefault();
+    if (performance.now() - (button.sent || 0) > 500) stopAnswer().catch(showErr);            // not the second click of a double click
+  };
+}
+function paintSend() {
+  const box = $("cIn"), button = $("cSend"); if (!box || !button) return;
+  const busy = chatBusy(), does = !busy ? "send" : box.value.trim() ? "add" : "stop";
+  button.disabled = does === "stop" && !!stopping[chatId];
+  $("cNow").hidden = does !== "add";
+  if (button.dataset.does === does) return;
+  button.dataset.does = does;
+  button.innerHTML = does === "stop" ? STOP : SEND;
+  const label = does === "send" ? t("send") : does === "stop" ? localPrice("Stop", "停止", "停止") :
+    localPrice("Add this without interrupting", "补充给 AI，不打断", "補充給 AI，不打斷");
+  button.setAttribute("aria-label", label);
+  button.title = does === "send" ? "" : label;
+}
+function emptyComposer(cid, q) {              // it has been sent
+  const box = $("cIn"); if (cid !== chatId || box?.value.trim() !== q) return;
+  delete drafts["chat:" + cid];
+  $("cSend").sent = performance.now();
+  box.value = ""; box.oninput(); box.focus({preventScroll:true});
+}
+async function addMore(q, now) {
+  if (blockAI() || noNet()) return;
+  const cid = chatId, mine = thread, att = attachment, wait = thread.find(x => x.pending); if (!wait) return;
+  const first = firstAsked(wait), more = { q, att: att?.name }, added = wait.added || [];
+  const put = list => { wait.added = list; wait.q = [first, ...list.map(x => x.q)].join("\n\n"); };
+  attachment = null; showAttached(); emptyComposer(cid, q);
+  put([...added, more]);
+  // In place: the rest of the chat, and what the AI is doing, stays as it is.
+  document.querySelector("#chatScroll .chatWait")?.closest(".bot").insertAdjacentHTML("beforebegin", myWords(more, " more"));
+  chatDrawn.turns = null;
   follow();
-  if (!pending) box.focus({preventScroll:true});
-  pollPending();
+  const r = await api("/api/ask/add", { c: cid, text: q, attach: att || undefined, now, model: $("model").value || "auto",
+    web: autoWeb() && webOn() && !declinesWeb(q) ? "auto" : "off" }).catch(e => ({ error: e.message || "Request error" }));
+  if (!r?.next && !r?.error) return;
+  while (r.next && asking[cid]) await later(50);           // the answer it came too late for is on its way to this page
+  put(wait.added.filter(x => x !== more));
+  if (r.next) goOn(cid, mine, r.next);
+  else {
+    toast(t("tryLater"));
+    if (cid === chatId && $("cIn") && !$("cIn").value) { $("cIn").value = q; $("cIn").dispatchEvent(new Event("input")); }
+    else drafts["chat:" + cid] ||= q;
+    if (att && !attachment) { attachment = att; showAttached(); }
+  }
+  if (page === "chats" && cid === chatId) renderChat();
+}
+async function stopAnswer() {
+  const cid = chatId; if (stopping[cid] || !chatBusy()) return;
+  stopping[cid] = true;
+  paintSend();
+  const label = document.querySelector("#chatScroll .waitLabel"); if (label) label.textContent = chatWaitText("stopping");
+  for (let left = 25; left && stopping[cid]; left--) {     // the question itself may still be on its way to the app
+    if ((await api("/api/ask/stop", { c: cid }).catch(() => null))?.ok) return;
+    await later(400);
+  }
+  delete stopping[cid];
+  paintSend();
 }
 // keep the newest question in view: at the top once its answer is longer than the screen
 function follow() {
-  const sc = $("chatScroll"), me = sc && [...sc.querySelectorAll(".me")].pop(); if (!sc) return;
+  const sc = $("chatScroll"), me = sc && [...sc.querySelectorAll(".me:not(.more)")].pop(); if (!sc) return;
   sc.scrollTop = me ? me.offsetTop - 8 : sc.scrollHeight;           // .chat is position: relative
 }
 // the answer appears word by word, like other AI chat apps (it is complete already: this is
@@ -7282,12 +7409,14 @@ function webTurns(x) {
   const row = (title, text) => `<div><b>${title}</b><span>${text}</span></div>`;
   const searches = runs.filter(w => !w.page), pages = runs.filter(w => w.page);
   const rows = searches.map(w => row(esc(w.query), links(w.sites || []) ||
-    (w.failed === "points" ? localPrice("Not enough Credits to search (20 needed)", "点数不够，没有搜（需要 20 点）", "點數不夠，沒有搜（需要 20 點）") :
+    (w.failed === "stopped" ? chatStopped() :
+      w.failed === "points" ? localPrice("Not enough Credits to search (20 needed)", "点数不够，没有搜（需要 20 点）", "點數不夠，沒有搜（需要 20 點）") :
       w.failed ? localPrice("The search didn’t work", "没搜成功", "沒搜成功") :
       localPrice("Nothing reliable found", "没找到可靠来源", "沒找到可靠來源"))));
   const read = pages.filter(w => !w.failed), unread = pages.filter(w => w.failed);
   if (read.length) rows.push(row(localPrice("Pages it read", "看过的网页", "看過的網頁"), links(read.flatMap(w => w.sites))));
   for (const w of unread) rows.push(row(esc(site(w.page)), w.failed === "points" ? localPrice("Not enough Credits to open it (5 needed)", "点数不够，没有打开（需要 5 点）", "點數不夠，沒有打開（需要 5 點）") :
+    w.failed === "stopped" ? chatStopped() :
     w.failed === "unread" ? localPrice("The page couldn’t be read. It may need a sign-in.", "没能读到内容，可能要登录才能看", "沒能讀到內容，可能要登入才能看") :
     localPrice("The page didn’t open", "没打开", "沒打開")));
   const n = searches.filter(w => !w.failed).length, m = new Set(read.map(w => w.page)).size;
@@ -7359,6 +7488,21 @@ async function watchNoted(cid, ts) {
     const x = r && !r.error && cid === chatId && thread.find(y => y.ts === ts);
     if (x) { x.mem = r.mem; paintMem(x); }
     return;
+  }
+}
+// Stopped before the AI had begun with it: what that has cost is known a little later.
+async function watchCost(cid, ts) {
+  for (const pause of [3000, 5000, 10000, 20000, 40000]) {
+    await later(pause);
+    const c = await api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => null), now = c?.turns?.find(x => x.ts === ts);
+    if (now?.points == null) continue;
+    const k = cid === chatId ? thread.findIndex(x => x.ts === ts) : -1;
+    if (k >= 0) {
+      thread[k].points = now.points;
+      const at = document.querySelector(`#chatScroll [data-k="${k}"] [data-cost]`);
+      if (at) at.textContent = turnCost(now);
+    }
+    return loadMe(true);
   }
 }
 // A memory was changed or deleted in its window: the answers that show it follow.
@@ -7509,9 +7653,8 @@ async function paintMemCard() {
 }
 async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (blockAI() || noNet()) return;
-  const owner = me?.user, preview = me?.preview;
+  const who = askedBy(), { owner, preview, u } = who;
   const changed = () => owner !== me?.user || preview !== me?.preview || giftBlocksAI();
-  const u = usageState();
   if (changed()) return;
   if (!q || document.body.classList.contains("locked")) return;
   online = !autoWeb() && !fromQuick && online && !declinesWeb(q);
@@ -7520,7 +7663,6 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread;                        // this chat, even if you open another one
   if (asking[cid]) return;
-  if (!fromQuick && $("cIn")?.value.trim() === q) delete drafts["chat:" + cid];
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
   if (page !== "chats") setPage("chats");
@@ -7535,6 +7677,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   const att = fromQuick || online ? null : attachment;
   if (!fromQuick && !online) { attachment = null; showAttached(); }
   stopSpeaking();
+  if (!fromQuick) emptyComposer(cid, q);
   if (preview && u && u.left < (online ? 20 : 1)) {
     mine.push({q, att:att?.name, error:"preview", paused:true, previewPause:true, required_points:online ? 20 : 1});
     delete asking[cid];
@@ -7553,17 +7696,23 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
       const index = mine.indexOf(wait);
       if (index >= 0) mine.splice(index, 1);
       chatList = chatList.filter(c => c.id !== cid || !c.busy);
-      delete asking[cid]; markChatsNav();
+      delete asking[cid]; delete stopping[cid]; markChatsNav();
       await loadMe(true);
       if (owner !== me?.user || preview !== me?.preview) return;
       if (page === "chats") $("nToday").click();
       if (!blockAI()) toast(t("gfP4"));
       return;
     }
-    turn = { q, att: att && att.name, ...r };
-    if (turn.paused) pauseOwners.set(turn, JSON.stringify([owner,preview]));
-    if (!r.error && (typeof r.answer !== "string" || !r.answer.trim())) turn.error = "Invalid response error";
-  } catch (e) { turn = await answeredAnyway(cid, wait) || { q, error: e.message || "Request error" }; }
+    turn = { q: wait.q, added: wait.added, att: wait.att, ...r };
+  } catch (e) {                                              // a browser waits only so long for one reply
+    turn = await keptAnswer(cid, wait.ts) || { q: wait.q, added: wait.added, error: e.message || "Request error" };
+  }
+  await answered(cid, mine, wait, turn, who);
+}
+// An answer has come, or it won't. wait: its place in `mine`, the chat as it was when the question was asked.
+async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u }) {
+  if (turn.paused) pauseOwners.set(turn, JSON.stringify([owner,preview]));
+  if (!turn.error && !turn.stopped && (typeof turn.answer !== "string" || !turn.answer.trim())) turn.error = "Invalid response error";
   if (turn.error && owner === me?.user && preview === me?.preview && !turn.quota) {
     const kind = netKind(turn.error);
     const scene = askFailure(turn.error)[0];
@@ -7573,17 +7722,19 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   }
   const i = mine.indexOf(wait); if (i >= 0) mine[i] = turn; else mine.push(turn);
   if (chatId === cid && thread !== mine) {                  // you reopened it meanwhile: same answer there
-    const j = thread.findIndex(x => x.pending && x.q === q); if (j >= 0) thread[j] = turn;
+    const j = thread.findIndex(x => x.pending && (!turn.ts || x.ts === turn.ts)); if (j >= 0) thread[j] = turn;
   }
-  delete asking[cid];
+  delete asking[cid]; delete stopping[cid];
+  if (next) goOn(cid, mine, next);
   if (!turn.error && netState === "server") setNet("");
   const here = page === "chats" && chatId === cid;
   if (!here) unseen[cid] = true;                            // came while you were elsewhere: a dot on Chats
   markChatsNav();
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
-  if (page === "chats") renderChat(null, here && !turn.error);
+  if (page === "chats") renderChat(null, here && !turn.error && !turn.stopped && turn);
   if (chatList.some(c => c.id === cid && c.title === mine[0]?.q?.trim().slice(0, 80))) watchTitles(cid);   // a link says little, its answer more
   if (turn.noting) watchNoted(cid, turn.ts);
+  if (turn.owing) watchCost(cid, turn.ts).catch(() => {});
   // Keep completed answers visible. An interrupted search also retains its
   // question in the conversation, even if the user switched tabs meanwhile.
   if (owner !== me?.user) return;
@@ -18077,7 +18228,7 @@ async function chatText(id) {
   const c = id === chatId ? { title: (chatList.find(x => x.id === id) || {}).title, turns: thread } : await api(`/api/chat?id=${encodeURIComponent(id)}`);
   const title = c.title || (chatList.find(x => x.id === id) || {}).title || "DeskMemory";
   return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending).map(x =>
-    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${plainAnswer(x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
+    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${plainAnswer(x.stopped ? [x.answer, chatStopped()].filter(Boolean).join("\n\n") : x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
 }
 function chatMenu(btn) {
   closeChatMenu();
@@ -18122,6 +18273,7 @@ function renameChat(row, id) {
     if (done) return; done = true;
     const v = inp.value.trim();
     if (keep && v && v !== old) { const r = await api("/api/chats/rename", { id, title: v }).catch(failed); if (r) chatList = r.chats; }
+    chatDrawn.chats = null;                    // that row holds the box
     renderChat();
   };
   inp.onclick = (e) => e.stopPropagation();
