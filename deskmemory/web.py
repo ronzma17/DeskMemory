@@ -460,7 +460,8 @@ class Api:
         return {"capture_enabled": enabled, "clipboard": self.clips is not None}
 
     def import_past(self, body: dict) -> dict:
-        """Separate affirmative action, limited to history before the *first* agreement."""
+        """Separate affirmative action, limited to history before the *first* agreement.
+        12-23: no button calls this for now, it may come back."""
         from . import browser
         cutoff = consent.first(self.data_dir)
         session = consent.since(self.data_dir)
@@ -599,7 +600,7 @@ class Api:
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
                 "font": s.font_size if s.font_size in FONTS else "m", "shortcuts": _keys_of(s.shortcuts),
                 "quick_limit": s.quick_limit, "quick_full": s.quick_full, "quick_clear": s.quick_clear,
-                "capture_every": s.capture_every, "cloud_every_min": s.cloud_every_min,
+                "capture_every": s.capture_every, "cloud_auto": s.cloud_auto,
                 **{k: getattr(s, k) for k in PACE_PREFS}, "suits": self._suits()}
 
     def _suits(self) -> dict:
@@ -608,8 +609,7 @@ class Api:
         at, val = getattr(self, "_suits_at", (0.0, {}))
         if time.time() - at > 60:
             try:
-                with self.store.lock:
-                    f = advice.facts(Path(self.data_dir), self.store)
+                f = advice.facts(Path(self.data_dir))
                 val = {**advice.suggest(f), "_pc": f}
             except Exception as e:
                 print(f"[advice] {e}")
@@ -655,11 +655,11 @@ class Api:
             s.auto_todos = body["auto_todos"]
         if body.get("font") in FONTS:
             s.font_size = body["font"]
-        from .privacy import CAPTURE_EVERY, CLOUD_EVERY_MIN
+        from .privacy import CAPTURE_EVERY
         if body.get("capture_every") in CAPTURE_EVERY:
             s.capture_every = body["capture_every"]
-        if body.get("cloud_every_min") in CLOUD_EVERY_MIN:
-            s.cloud_every_min = body["cloud_every_min"]
+        if isinstance(body.get("cloud_auto"), bool):
+            s.cloud_auto = body["cloud_auto"]
         for k, allowed in PACE_PREFS.items():              # 12-10: Settings > Smooth
             v = body.get(k)
             if v in allowed and type(v) is type(allowed[0]):
@@ -3782,7 +3782,9 @@ class Api:
             items = json.loads(self.store.get_meta("notices") or "[]")
         except ValueError:
             items = []
-        return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS]
+        return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS
+                # Older versions suggested uploading less often. That choice is gone (12-23).
+                and not (x["kind"] == "pcfit" and "cloud_every_min" in (x.get("args") or []))]
 
     def notices(self) -> dict:
         note = getattr(self, "_restored_note", None)

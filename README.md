@@ -50,13 +50,12 @@ the app. Only remember the gist? Ask AI in plain words.
 
 - **Recording is your choice.** On first launch, choose recording with automatic
   AI summaries and to-dos, local recording only, or keep recording off. Updates
-  preserve your choice. Change it in Settings → Privacy. Closing the window leaves the tray
-  running. Use Pause or Quit to stop recording. Running
-  `python -m deskmemory record` starts a session directly.
+  preserve your choice. If you kept it off, you can turn it on in Settings → General.
+  Closing the window leaves the tray running. Use Pause or Quit to stop recording.
+  Running `python -m deskmemory record` starts a session directly.
 - **What's recorded.** Screenshots, recognized text, app names and window titles
   may include open documents. File activity includes paths, times and sizes.
   The desktop app reads temporary copies of supported browser history databases.
-  Importing earlier visits and downloads is a separate action.
 - **Exclusions.** Site rules filter browser history and downloads. Folder and
   filename rules filter file activity and download destinations. These rules
   still allow screenshots of open content. Pause recording or exclude the app

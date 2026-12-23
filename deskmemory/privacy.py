@@ -100,7 +100,7 @@ class Settings:
     quick_limit: int = 5
     shortcuts: str = ""                # your own keyboard shortcuts, JSON {action: "Ctrl+K"} (12-09)
     capture_every: int = 5             # seconds between screenshots: 3 / 5 / 10 (12-10; a window switch: at once)
-    cloud_every_min: int = 30          # cloud backup when something changed: every 180 / 60 / 30 minutes (12-10: 30 by default)
+    cloud_auto: bool = True            # cloud backup by itself, every 30 min when something changed (12-23: on or off)
     google_client_id: str = ""
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
     # 12-10: staying out of the way (pace.py, busy.py, ocr.py). Settings > Smooth: see PACE_PREFS.
@@ -134,7 +134,6 @@ PACE_PREFS = {
     "pace_notes": (True, False),
     "ocr_auto": (True, False),
 }
-CLOUD_EVERY_MIN = (180, 60, 30)
 
 
 # What `exclude <kind>` maps to.
@@ -232,15 +231,13 @@ def load_settings(data_dir: Path) -> Settings:
         known["quick_limit"] = int(data["quick_limit"])
     # Older sign-ins wrote ai_enabled without a choice. Only honor an explicit opt-in.
     known["ai_enabled"] = data.get("ai_opt_in") is True and data.get("ai_enabled") is True
-    for k in ("skip_login", "auto_todos", "quick_full", "quick_clear", "record_private"):
+    for k in ("skip_login", "auto_todos", "quick_full", "quick_clear", "record_private", "cloud_auto"):
         if isinstance(data.get(k), bool):
             known[k] = data[k]
     if data.get("capture_every") in CAPTURE_EVERY:
         known["capture_every"] = data["capture_every"]
     if data.get("kept_pictures") in KEPT_PICTURES:
         known["kept_pictures"] = data["kept_pictures"]
-    if data.get("cloud_every_min") in CLOUD_EVERY_MIN:
-        known["cloud_every_min"] = data["cloud_every_min"]
     for k, allowed in PACE_PREFS.items():
         v = data.get(k)
         if v in allowed and type(v) is type(allowed[0]):     # True is not 1 here
