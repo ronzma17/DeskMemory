@@ -26,20 +26,47 @@ def test_clipboard_refresh_and_shortcuts_in_both_windows(browser, desktop, monke
         main.goto(desktop.url)
         main.evaluate("""s=>{
             settings=s; LANG='zh-Hans'; applyLang();document.body.classList.remove('boot');
-            openSettings('keys');
+            renderAccount(); openSettings('keys');
         }""", desktop.api.settings())
+        symbol = "⌥" if mac else "Alt"
+        defaults = {"quick": "M", "snip": "`", "pause": "P", "clipboard": "V",
+                    **{f"paste{i}": str(i) for i in range(1, 10)}}
+        for action, key in defaults.items():
+            assert main.inner_text(f".kyrow[data-a={action}] .kykey") == f"{symbol}+{key}"
+        assert main.locator(".kyrow.clash").count() == 0
+        assert ("⌥M" if mac else "Alt+M") in main.get_attribute("#miniBtn", "title")
+        assert ("⌥`" if mac else "Alt+`") in main.get_attribute("#snipBtn", "title")
+
+        # A Mac input source may emit a dead key for Option + grave.
+        grave = {"key": "Dead" if mac else "`", "code": "Backquote", "altKey": True}
+        snip = main.locator(".kyrow[data-a=snip]")
+        snip.locator(".kycl").click()
+        playwright.expect(snip.locator(".kycl")).to_be_disabled()
+        snip.locator(".kych").click()
+        main.dispatch_event(".kywait", "keydown", grave)
+        playwright.expect(snip.locator(".kykey")).to_have_text(symbol + "+`")
+        assert "snip" not in desktop.api.settings()["shortcuts"]
         clips.goto(panel.url)
         clips.wait_for_selector("#settings")
         panel.history.add("editor", "text", "live update")
         clips.wait_for_selector(".row .summary")
         assert clips.inner_text(".summary") == "live update"
         clips.click("#settings")
+        menu = clips.locator(".backgroundKeys")
+        playwright.expect(menu).to_contain_text("⌥V" if mac else "Alt+V")
+        playwright.expect(menu).to_contain_text("⌥1–9" if mac else "Alt+1–9")
         clips.click(".customKeys")
         assert clips.evaluate("$('#clipKeys').scrollWidth <= $('#clipKeys').clientWidth")
         field = clips.locator("#clipKeys input")
-        field.press("Control+v")
+        with clips.expect_request("**/api/settings") as request:
+            field.dispatch_event("keydown", grave)
+        assert request.value.post_data_json["shortcut"]["value"] == "Alt+`"
         playwright.expect(clips.locator("#clipKeys p")).to_contain_text("unsupported")
-        assert field.input_value() == ("⌥⇧1" if mac else "Alt+Shift+1")
+        with clips.expect_response("**/api/settings") as rejected:
+            field.press("Control+v")
+        assert rejected.value.json()["error"] == "shortcut_conflict"
+        playwright.expect(field).to_be_enabled()
+        assert field.input_value() == ("⌥1" if mac else "Alt+1")
         field.press("Control+Alt+8")
         playwright.expect(field).to_have_value("⌃⌥8" if mac else "Ctrl+Alt+8")
         main.evaluate("() => clipSync()")
@@ -51,7 +78,7 @@ def test_clipboard_refresh_and_shortcuts_in_both_windows(browser, desktop, monke
         clips.click("#clipKeys button:first-child")
         playwright.expect(field).to_have_value("Off")
         clips.click("#clipKeys button:nth-child(2)")
-        playwright.expect(field).to_have_value("⌥⇧1" if mac else "Alt+Shift+1")
+        playwright.expect(field).to_have_value("⌥1" if mac else "Alt+1")
         clips.click("#clipKeys .primary")
         copied = []
         monkeypatch.setattr(panel, "copy", lambda i: copied.append(i) or True)
@@ -85,3 +112,66 @@ def test_clipboard_refresh_and_shortcuts_in_both_windows(browser, desktop, monke
     finally:
         main.close()
         clips.close()
+
+
+def test_clipboard_first_open_hint_is_distinct_from_disabled_shortcuts(browser, desktop, monkeypatch):
+    history = desktop.api.clips.history
+    monkeypatch.setattr(history, "prefs", {})
+    main = browser.new_page(reduced_motion="reduce")
+    main.add_init_script("""const realFetch = window.fetch;
+        window.fetch = (url,opts) => url==='/api/clipboard' ? realFetch(url,opts) : new Promise(()=>{});""")
+    try:
+        main.goto(desktop.url)
+        main.evaluate("""s=>{
+            settings=s; LANG='zh-Hans'; applyLang();document.body.classList.remove('boot');
+            renderAccount(); openSettings('keys');
+        }""", desktop.api.settings())
+        first = "首次打开剪贴板会开启记录和 AI 检索"
+        playwright.expect(main.locator("body")).to_contain_text(first)
+        assert first in main.get_attribute("#clipBtn", "title")
+        assert not history.prefs
+        history.set_history(False, False)
+        main.evaluate("clipSync()")
+        assert first not in main.inner_text("body")
+        assert "未启用" in main.get_attribute("#clipBtn", "title")
+    finally:
+        main.close()
+
+
+def test_narrow_panel_fits_saved_cell_images_and_new_text(browser, desktop):
+    panel = desktop.api.clips
+    history = panel.history
+    for size, app in [((80, 60), "chrome.exe"), ((113, 21), "EXCEL.EXE")]:
+        png = io.BytesIO()
+        Image.new("RGB", size, "white").save(png, "PNG")
+        history.add(app, "image", f"{size[0]} × {size[1]}", png.getvalue())
+    history.edit("pin", history.slot_id(1))
+    page = browser.new_page(viewport={"width": 270, "height": 480})
+    page.set_default_timeout(4000)
+    try:
+        page.goto(panel.url)
+        cell = page.locator(".row.pinned")
+        thumb = cell.locator("img.mini[src]")
+        thumb.hover()
+        playwright.expect(cell.locator(".key")).to_have_text("1")
+        playwright.expect(cell.locator(".appName")).to_have_text("Excel")
+        playwright.expect(cell.locator(".more")).to_be_visible()
+        playwright.expect(cell.locator(".pin")).to_be_visible()
+        assert thumb.evaluate("""async img=>{
+            await img.decode();
+            return img.naturalWidth===113 && img.naturalHeight===21 &&
+                img.clientWidth>=113 && img.clientHeight>=21 &&
+                getComputedStyle(img).objectFit==='scale-down' &&
+                img.getBoundingClientRect().right<=img.closest('.row').querySelector('.more').getBoundingClientRect().left;
+        }""")
+        # A refresh reuses the loaded image. The text and standard photo stay compact.
+        sample = "DOC1234567890123"
+        history.add("Excel", "text", sample)
+        summary = page.get_by_text(sample, exact=True)
+        playwright.expect(summary).to_be_visible()
+        assert summary.evaluate("el=>el.scrollWidth<=el.clientWidth && el.clientHeight===parseFloat(getComputedStyle(el).lineHeight)")
+        assert cell.locator(".content img.mini[src]").count() == 1
+        assert page.locator(".row:not(.pinned) img.mini").evaluate("img=>img.offsetWidth===49")
+        assert page.evaluate("scroller.scrollWidth<=scroller.clientWidth")
+    finally:
+        page.close()

@@ -11412,12 +11412,17 @@ function accountAvatar(large = false) {
 }
 const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
 const clipIcon='<svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="18" rx="3" fill="#a88aed" fill-opacity=".34"/><path fill="#fffaf4" stroke="none" d="M6.5 7h11v12h-11z"/><rect x="8" y="2" width="8" height="5" rx="1.5" fill="#f28aaa"/><path stroke="#49365f" d="M9 11h6m-6 4h3.5"/></svg>';
-let clipOpen=false,clipChecking=false,clipRequest=0,clipFailed=[],clipShortcutsOn;
+let clipOpen=false,clipChecking=false,clipRequest=0,clipFailed=[],clipShortcutsOn,clipFirstOpen=false;
+const clipFirstHint=()=>localPrice(
+  "Opening Clipboard for the first time turns on history and AI lookup. If you ask about copied items, matching text may be sent to AI.",
+  "首次打开剪贴板会开启记录和 AI 检索。询问复制内容时，相关文字可能会发送给 AI。",
+  "首次開啟剪貼簿會啟用記錄和 AI 檢索。詢問複製內容時，相關文字可能會傳送給 AI。");
 function syncClipKeys(r){
   if(!r.clipKeys)return;
-  let changed=!same(clipFailed,r.clipFailed||[])||clipShortcutsOn!==r.shortcuts;
+  let changed=!same(clipFailed,r.clipFailed||[])||clipShortcutsOn!==r.shortcuts||clipFirstOpen!==!!r.clipFirstOpen;
   clipFailed=r.clipFailed||[];
   clipShortcutsOn=r.shortcuts;
+  clipFirstOpen=!!r.clipFirstOpen;
   const map={...settings.shortcuts};
   for(const [action,def] of CLIP_KEYDEF){
     const k=r.clipKeys[action];
@@ -11433,13 +11438,23 @@ function syncClipKeys(r){
 function platformKey(key){
   return IS_MAC && key ? key.split("+").map(k=>({Ctrl:"⌃",Alt:"⌥",Shift:"⇧",Cmd:"⌘"}[k]||k)).join("") : key;
 }
+function updateQuickKeyTitle(){
+  const shortcut=platformKey(keyOf("quick"));
+  if($("miniBtn"))$("miniBtn").title=t("qsTitle")+(shortcut?" ("+shortcut+")":"");
+}
 function snipButton(){
   const label=localPrice("Snip","截图","截圖"),key=platformKey(keyOf("snip"));
   return settings.clipboard ? `<button type="button" class="btn" id="snipBtn" aria-label="${label}" title="${label}${key?' · '+esc(key):''}">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4.25"/></svg><span>${label}</span></button>` : '';
 }
+function clipTitle(){
+  const key=platformKey(keyOf("clipboard"))||t("kyNone");
+  const note=clipFailed.includes("clipboard")?t("kyTaken"):clipFirstOpen?clipFirstHint():
+    clipShortcutsOn===false?localPrice("Off","未启用","未啟用"):"";
+  return [clipName(),key,note].filter(Boolean).join(" · ");
+}
 function clipButton(){
-  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · ${esc(platformKey(keyOf("clipboard"))||t("kyNone"))}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
+  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${esc(clipTitle())}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
 }
 async function clipSync(action='status'){
   if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||(!$('clipBtn')&&page!=='set:keys')||document.body.matches('.locked,.auth'))))return;
@@ -11464,7 +11479,7 @@ async function clipSync(action='status'){
     if(request!==clipRequest)return;
     clipOpen=r.open;
     syncClipKeys(r);
-    if($("clipBtn"))$("clipBtn").title=clipName()+" · "+(platformKey(keyOf("clipboard"))||t("kyNone"))+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
+    if($("clipBtn"))$("clipBtn").title=clipTitle();
     if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(platformKey(keyOf("snip"))||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
     if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
@@ -11828,8 +11843,7 @@ function renderAccount() {
     $("snipBtn").onclick=()=>openTool("snip");
     $("clipBtn").onclick=()=>openTool("clip");
   }
-  const shortcut = keyOf("quick");
-  if (shortcut) $("miniBtn").title += " (" + shortcut + ")";
+  updateQuickKeyTitle();
   $("miniBtn").onclick = () => mini.mode("mini", false);
   $("gearBtn").onclick = () => document.body.classList.contains("setmode") ? closeSettings() : openSettings("general");
   expireGiftReceipt();
@@ -17669,8 +17683,8 @@ function showKeys() {
 
 // ---- keyboard shortcuts (12-09): your own keys, saved in settings; clashes shown in red ----
 const CLIP_KEYDEF = [
-  ["clipboard","Alt+Shift+V","", "os"],
-  ...Array.from({length:9},(_,i)=>["paste"+(i+1),"Alt+Shift+"+(i+1),"","os"])
+  ["clipboard","Alt+V","", "os"],
+  ...Array.from({length:9},(_,i)=>["paste"+(i+1),"Alt+"+(i+1),"","os"])
 ];
 const isClipKey=a=>CLIP_KEYDEF.some(x=>x[0]===a);
 function keyActionName(a,label){
@@ -17688,9 +17702,9 @@ const KEYDEF = [                                   // [action, default, label, s
   ["settings", "Ctrl+,", "skSet", "all"], ["keys", "?", "skHelp", "all"],
   ["vPrev", "ArrowLeft", "skPrev", "viewer"], ["vNext", "ArrowRight", "skNext", "viewer"],
   ["vText", "T", "skT2", "viewer"], ["vDel", "Delete", "skDel", "viewer"], ["vPick", "Space", "skPick", "viewer"],
-  ["quick", "Alt+Shift+M", "qsTitle", "os"],
-  ["snip", "Alt+Shift+S", "snipKey", "os"],       // snip.py
-  ["pause", "Alt+Shift+P", "pauseRec", "os"],     // Registered by the tray on Windows and macOS.
+  ["quick", "Alt+M", "qsTitle", "os"],
+  ["snip", "Alt+`", "snipKey", "os"],       // snip.py
+  ["pause", "Alt+P", "pauseRec", "os"],     // Registered by the tray on Windows and macOS.
   ...CLIP_KEYDEF
 ];
 // taken by Windows, the window or text boxes: may not work, or would break something
@@ -17700,7 +17714,10 @@ let capturingKey = false;
 const keyOf = (a) => { const u = (settings && settings.shortcuts) || {}; const d = KEYDEF.find(x => x[0] === a); return a in u ? u[a] : d ? d[1] : ""; };
 function comboOf(e, globalKey=false) {
   let k = e.key;
-  if((globalKey || (IS_MAC && e.altKey)) && /^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
+  if(globalKey || (IS_MAC && e.altKey)){
+    if(/^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
+    if(e.code==="Backquote") k="`"; // Option + grave can report "Dead" on macOS.
+  }
   if (!k || ["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(k)) return "";
   if (k === " ") k = "Space";
   const sym = k.length === 1 && !/[a-z0-9]/i.test(k);    // "?" "/" ",": Shift is part of the key itself
@@ -17745,7 +17762,7 @@ function showKeysPage(note) {
     <div class="cols"><section class="col-main"><div class="meta" style="margin:-6px 0 14px">${t("kyNote")}</div>
     <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os" && !isClipKey(x[0])).map(row).join("")}</div>
     ${settings.clipboard?`<div class="card"><h2>${clipName()}</h2>
-      <div class="small" style="color:var(--muted);margin:-4px 0 6px">${clipShortcutsOn===false?
+      <div class="small" style="color:var(--muted);margin:-4px 0 6px">${clipFirstOpen?clipFirstHint():clipShortcutsOn===false?
         localPrice("Enable history and background shortcuts in Clipboard to use these keys.","请在剪贴板中开启记录和后台快捷键后使用。","請在剪貼簿中開啟記錄和背景快速鍵後使用。"):
         localPrice("Numbers follow clipboard order, including pinned items.","按剪贴板中的编号粘贴，包含置顶项。","依剪貼簿中的編號貼上，包含置頂項目。")}</div>
       ${CLIP_KEYDEF.map(row).join("")}</div>`:""}
@@ -17761,7 +17778,7 @@ function showKeysPage(note) {
     if (!sys || page !== "set:keys") return;
     sysCache = sys;
     const problems = keyClashes();
-    for (const a of ["quick", "pause"]) {
+    for (const a of ["quick", "pause", "snip"]) {
       const r = document.querySelector('.kyrow[data-a="' + a + '"]');
       if (!r) continue;
       r.classList.toggle("clash", !!problems[a]);
@@ -17784,6 +17801,7 @@ function showKeysPage(note) {
         retry:()=>update(patch)});
     }
     if (patch.shortcut||patch.shortcuts){
+      updateQuickKeyTitle();
       ++clipRequest;
       clipFailed=clipFailed.filter(a=>patch.shortcut && a!==patch.shortcut.action);
       clipSync().catch(()=>{});

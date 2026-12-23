@@ -31,9 +31,9 @@ def test_bindings_can_swap_disable_and_report_conflict(monkeypatch):
     pause, quick = {}, {}
     monkeypatch.setattr(hotkey, "BINDINGS", {1: ("pause", pause), 2: ("quick", quick)})
     hotkey.register(win, "", held)
-    assert win.keys[2] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT | hotkey.MOD_SHIFT, ord("M"))
-    assert pause["key"] == "Alt+Shift+P"
-    assert win.keys[1] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT | hotkey.MOD_SHIFT, ord("P"))
+    assert win.keys[2] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT, ord("M"))
+    assert pause["key"] == "Alt+P"
+    assert win.keys[1] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT, ord("P"))
     hotkey.register(win, json.dumps({"pause": hotkey.QUICK, "quick": hotkey.DEFAULT}), held)
     assert all(s["ok"] for s in (pause, quick))
     hotkey.register(win, '{"quick":"Alt+X"}', held)

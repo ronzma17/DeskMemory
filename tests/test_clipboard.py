@@ -115,14 +115,24 @@ def test_toggle_persists_query_and_items(tmp_path, monkeypatch):
 
     panel.window.show = launch
     toggle = {"action": "toggle"}
+    assert panel.command({"action": "status"}, "valid")["clipFirstOpen"]
     assert not panel.command(toggle, "bad")["open"]
-    assert panel.command(toggle, "valid")["open"]
+    assert "enabled" not in panel.history.prefs and not panel.marker.exists()
+    opened = panel.command(toggle, "valid")
+    assert opened["open"] and opened["shortcuts"] and not opened["clipFirstOpen"]
+    assert panel.marker.exists() and panel.history.prefs["enabled"] == panel.history.prefs["ai"] == "1"
+    panel.command({"action": "ai", "value": False}, "valid")
     panel.history.add("app", "text", "hello")
     panel.command({"action": "query", "value": "he"}, "valid")
     assert not panel.command(toggle, "valid")["open"]
     assert panel.command(toggle, "valid")["open"]
     result = panel.command({"action": "list"}, "valid")
     assert result["query"] == "he" and result["rows"][0]["value"] == "hello"
+    assert result["prefs"]["ai"] == "0"
+    panel.command({"action": "enabled", "value": False}, "valid")
+    panel.command(toggle, "valid")
+    assert panel.command(toggle, "valid")["open"]
+    assert panel.history.prefs["enabled"] == "0" and not panel.marker.exists()
     panel.close()
 
 
@@ -214,7 +224,7 @@ def test_lesson_must_copy_and_does_not_enable_monitoring(tmp_path, monkeypatch):
     api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
                           lock=SimpleNamespace(valid=lambda key: True))
     panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
-    panel.toggle = lambda: None
+    panel._launch = lambda show: None
     try:
         def action(name):
             return panel.command({"action":name}, "")
@@ -328,6 +338,7 @@ def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, mon
         panel._maintain(True)
         assert len(launches) == 1 and "standby=1" in launches[0]
         assert not panel.opened() and not panel.used
+        assert "enabled" not in panel.history.prefs and not panel.marker.exists()
         for _ in range(4):
             panel.toggle()
             assert panel.opened()

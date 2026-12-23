@@ -118,7 +118,7 @@ def test_pause_and_resume_between_polls_ignores_manual_and_external_copies(panel
     "new_rule", "focus", "replaced", "stop",
 ])
 def test_inflight_decode_rechecks_before_commit(panel, device, reason):
-    def decode(_):
+    def decode(_, *, excel):
         if reason == "new_rule":
             privacy.save_settings(panel.api.data_dir, privacy.Settings(exclude_apps=["notes"]))
         elif reason == "focus":
@@ -234,3 +234,40 @@ def test_missing_or_changed_source_does_not_break_history(panel, monkeypatch):
     panel.history.add("Notes", "text", "example", source_pid=11)
     assert panel.command({"action": "list"}, "")["icons"] == {"Notes": "fresh"}
     icon.assert_called_with(11, "Notes")
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("AB0123C456789\r\n", "AB0123C456789"),
+    ("001\tTuesday\r\n002\tFriday\r\n", "001\tTuesday\r\n002\tFriday"),
+    ("123456\r\n", None),  # never fall back to an image of a filtered verification code
+])
+def test_excel_copies_cell_values_before_bitmap(panel, monkeypatch, value, expected):
+    seq = panel.seq = 10
+    user = NS(GetClipboardSequenceNumber=lambda: seq, GetClipboardOwner=lambda: 0)
+    monkeypatch.setattr(ctypes, "windll", NS(user32=user), raising=False)
+    monkeypatch.setattr(window, "active_window", lambda: ("EXCEL.EXE", "Book1"))
+    board = NS(OpenClipboard=Mock(), CloseClipboard=Mock(), RegisterClipboardFormat=str,
+               IsClipboardFormatAvailable=lambda fmt: fmt in (8, 13), GetClipboardData=Mock(return_value=value))
+    panel.capture(board, seq)
+    board.GetClipboardData.assert_called_once_with(13)
+    board.CloseClipboard.assert_called_once()
+    if expected is None:
+        assert not panel.history.rows()
+        return
+    row, = panel.history.rows(expected)
+    assert row["value"] == expected and row["kind"] == "text"
+    board.EmptyClipboard, board.SetClipboardData = Mock(), Mock()
+    clipboard.write_clip(board, panel.history.get(row["id"]))
+    board.SetClipboardData.assert_called_once_with(13, expected)
+
+
+def test_images_and_clipboard_exclusions_still_take_precedence_when_needed():
+    data = {8: b"bitmap", 13: "image caption"}
+    board = NS(RegisterClipboardFormat=str, IsClipboardFormatAvailable=data.__contains__,
+               GetClipboardData=data.__getitem__)
+    assert clipboard.read_clip(board) == ("dib", "", b"bitmap")
+    del data[13]
+    assert clipboard.read_clip(board, excel=True) == ("dib", "", b"bitmap")
+    data[13] = "cell"
+    data["ExcludeClipboardContentFromMonitorProcessing"] = True
+    assert clipboard.read_clip(board, excel=True) is None

@@ -112,8 +112,8 @@ def test_the_shortcut_is_registered_with_the_others(monkeypatch):
     st = {1: ({}), 2: ({}), 3: ({})}
     monkeypatch.setattr(hotkey, "BINDINGS", {1: ("pause", st[1]), 2: ("quick", st[2]), 3: ("snip", st[3])})
     hotkey.register(win, "", held)
-    assert win.keys[3] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT | hotkey.MOD_SHIFT, ord("S"))
-    assert st[3]["key"] == "Alt+Shift+S" and st[3]["ok"]
+    assert win.keys[3] == (hotkey.MOD_NOREPEAT | hotkey.MOD_ALT, 0xC0)
+    assert st[3]["key"] == "Alt+`" and st[3]["ok"]
     hotkey.register(win, json.dumps({"snip": "Ctrl+Alt+A"}), held)
     assert win.keys[3] == (hotkey.MOD_NOREPEAT | hotkey.MOD_CONTROL | hotkey.MOD_ALT, ord("A"))
     hotkey.register(win, json.dumps({"snip": ""}), held)
@@ -121,7 +121,7 @@ def test_the_shortcut_is_registered_with_the_others(monkeypatch):
     win.keys.clear()
     hotkey.register(win, "", {}, pause=False, snip=False)                 # no tray: only Quick Search
     assert list(win.keys) == [2]
-    assert hotkey.combo_of("", "snip") == "Alt+Shift+S"
+    assert hotkey.combo_of("", "snip") == "Alt+`"
 
 
 def test_a_screenshot_you_took_is_kept_in_the_library(data):
