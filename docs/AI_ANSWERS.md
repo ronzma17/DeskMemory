@@ -11,15 +11,16 @@ What it remembers from one chat to the next is in [AI_MEMORY.md](AI_MEMORY.md).
 | Web searches and pages in one question | 5 and 5 | 5 and 5 | 10 and 10 |
 | A question without the web, about | 2 to 3 Credits | 22 to 34 | 43 to 80 |
 
-One Credit is $0.001 of real AI cost. The costs are estimates and were not measured with the real models. Tokens
-are those of `memory_scope.tokens`; Claude counts up to 1.7 times as many.
+One Credit is $0.001 of real AI cost. The costs are estimates. The first real answers for Max, in a short chat, cost
+14 Credits without the web, 39 with one search and 73 with three. Tokens are those of `memory_scope.tokens`; Claude
+counts up to 1.7 times as many.
 
 ## The user's records come first
 
 The Web button decides only whether the AI may go online as well. It is on until the user turns it off, and its
-tooltip says what is sent and what it costs. A question about
-people, accounts, addresses or numbers is looked up in the records first, also when nothing in it says "my".
-The web comes in for what is public and still missing. The earlier Online switch, which asked the web and
+tooltip says what is sent and what it costs. Nothing asks about it first. A question about people, accounts, addresses
+or numbers is looked up in the records first, also when nothing in it says "my". The web comes in for what is public
+and still missing. The earlier Online switch, which asked the web and
 nothing else, is left only where automatic search isn't offered: with a Google key of your own, or when the server
 turned it off.
 
@@ -35,6 +36,37 @@ turned it off.
   and the server takes the longest that is still in the cache.
 - That works only if an exchange is sent as exactly the same text every time.
 
+## While the AI works on an answer
+
+After sending, the Send button is a Stop button. With something typed below it is Send again.
+
+- **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.
+- **Enter** adds what was typed. The AI gets it with its next round, and the round that is running goes on
+  undisturbed. If there is no next round, it becomes the next question, asked by itself.
+- **Ctrl+Enter** (⌘+Enter on a Mac) interrupts: the round that is running is cut, and the next one starts with the
+  addition. Rounds that were done stay as they are, so nothing is looked up twice.
+
+`live.py` holds this for one question, `web.py` offers it to the page as `/api/ask/stop` and `/api/ask/add`. Every
+request to the server has an `id`, and `/v1/stop` ends the one with that id. Cloud Run may hand the stop to another
+machine than the one that is waiting for Claude. It then leaves a note, and the other machine looks for one every
+two seconds.
+
+What it costs:
+
+- Rounds that were done cost what they always do.
+- A round that was cut costs what Claude had read, which it says before it begins to write, and what it had written
+  until then: the text, counted by Claude's free token counter, the thinking as Claude reports it, and 50 tokens that
+  were on their way. Nothing after that. Claude's documentation doesn't say how a closed stream is billed, so this
+  assumes that everything until then is.
+- A search that was cut costs its real price, about 11 Credits with the search fee, because it may have run already.
+- Cut before Claude had begun, it costs only what Claude reads. The app may know that a few seconds later, and shows no
+  number until then.
+- An addition costs nothing by itself. It is read along with the next round.
+- Gemini can't be cut. Its answer is thrown away and charged as a whole.
+
+A server without `stop` in `features` can't do any of this. The app then only stops waiting: the answer is charged as
+a whole, and additions become the next question.
+
 ## Time
 
 One round may take four minutes, a question ten minutes and 16 rounds. The server sends a space every ten
@@ -44,7 +76,9 @@ Claude is busy, Gemini answers that round.
 
 ## The web
 
-- **Search** costs 20 Credits, only when it finds sources. Only the search terms are sent.
+- **Search** costs 20 Credits when it comes with sources. Only the search terms are sent. Claude sometimes finds pages
+  and doesn't say which sentence is from where. The AI then gets the addresses and may open them, and the search costs
+  only its real price, about 11 to 14 Credits. When nothing is found it costs 1 to 4.
 - **Reading a page** costs 5 Credits. Claude opens it, not this computer, so it sees no sign-in and nothing
   that a page builds with JavaScript. Only the address and what to look for are sent. A PDF comes whole and
   costs what it really costs when that is more.
