@@ -22,7 +22,7 @@ PYTHON = ("https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.
 PACKAGES = ("mss", "Pillow", "psutil", "opencc-python-reimplemented", "sqlcipher3", "cryptography", "pywin32", "winrt-runtime",
             "winrt-Windows.Foundation", "winrt-Windows.Foundation.Collections", "winrt-Windows.Globalization",
             "winrt-Windows.Graphics.Imaging", "winrt-Windows.Media.Ocr", "winrt-Windows.Storage.Streams",
-            "winrt-Windows.Graphics.Capture", "winrt-Windows.Graphics.Capture.Interop", "winrt-Windows.Graphics.DirectX",
+            "winrt-Windows.Graphics", "winrt-Windows.Graphics.Capture", "winrt-Windows.Graphics.Capture.Interop", "winrt-Windows.Graphics.DirectX",
             "winrt-Windows.Graphics.DirectX.Direct3D11", "winrt-Windows.Graphics.DirectX.Direct3D11.Interop")
 SPARE = ("include", "libs", "Lib/site-packages/*", "Lib/ensurepip", "Lib/idlelib", "Lib/lib2to3", "Lib/msilib", "Lib/pydoc_data",
          "Lib/tkinter", "Lib/turtledemo", "Lib/venv", "Lib/test")

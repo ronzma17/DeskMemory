@@ -87,48 +87,52 @@ def main():
 
 
 def prepare():
-    run("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt", "winrt-Windows.Graphics.Capture",
+    run("-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt", "winrt-Windows.Graphics", "winrt-Windows.Graphics.Capture",
         "winrt-Windows.Graphics.Capture.Interop", "winrt-Windows.Graphics.DirectX", "winrt-Windows.Graphics.DirectX.Direct3D11",
         "winrt-Windows.Graphics.DirectX.Direct3D11.Interop", check=True)
 
 
 def trials():
     import win32api
-    try:
-        taskbar()
-    except Exception:
-        traceback.print_exc()
     m = win32api.EnumDisplaySettings(None, -1)
     m.PelsWidth, m.PelsHeight = 1920, 1080
     print("1920x1080:", win32api.ChangeDisplaySettings(m, 0))
-    p = game(300)
-    try:
-        kernel_events()
-    except Exception:
-        traceback.print_exc()
-    out = ROOT / "out"
-    out.mkdir(exist_ok=True)
-    run("tools/game_test.py", "--stay", "--now", "--game", "python.exe", "--seconds", "11", "--out", out, timeout=420)
-    print([(f.name, f.stat().st_size) for f in out.iterdir()])
-    p.kill()
-
     # the packed one, by double-click as far as possible
     run("tools/make_game_test.py", "kit.zip", check=True)
     away = Path(os.environ["RUNNER_TEMP"]) / "测试 文件夹"
     zipfile.ZipFile(ROOT / "kit.zip").extractall(away)
     folder = next(away.iterdir())
-    p = game(200, "--free")
     subprocess.run(["cmd", "/c", str(folder / "开始测试.cmd"), "--stay", "--now", "--game", "python.exe", "--seconds", "6"], timeout=60)
-    end = time.monotonic() + 200
+    time.sleep(45)
+    import psutil
+    for q in psutil.process_iter(["name", "cmdline", "cpu_times"]):
+        if q.info["name"] in ("python.exe", "conhost.exe", "WindowsTerminal.exe", "OpenConsole.exe"):
+            print("  ", q.pid, q.info["name"], q.info["cmdline"], q.info["cpu_times"] and round(q.info["cpu_times"].user, 1))
+    p = game(200, "--free")
+    show("with the game in front")
+    end = time.monotonic() + 170
     while not (folder / "结果.txt").exists() and time.monotonic() < end:
         time.sleep(2)
+    show("at the end")
     print([(f.name, f.stat().st_size) for f in folder.iterdir() if f.is_file()])
-    print((folder / "结果.txt").read_text(encoding="utf-8-sig"))
-    import win32clipboard
-    win32clipboard.OpenClipboard()
-    print("clipboard:", len(win32clipboard.GetClipboardData(13)), "characters")
-    win32clipboard.CloseClipboard()
+    if (folder / "结果.txt").exists():
+        print((folder / "结果.txt").read_text(encoding="utf-8-sig"))
+        import win32clipboard
+        win32clipboard.OpenClipboard()
+        print("clipboard:", len(win32clipboard.GetClipboardData(13)), "characters")
+        win32clipboard.CloseClipboard()
+    else:
+        subprocess.run([str(folder / "app/python.exe"), "-X", "utf8", str(folder / "app/game_test.py"), "--stay", "--now", "--game", "python.exe",
+                        "--seconds", "6", "--parts", "idle,new,window shot"], timeout=150)
     p.kill()
+
+
+def show(when):
+    import win32gui
+    import win32process
+    hwnd = win32gui.GetForegroundWindow()
+    print(when, "- in front:", hwnd, repr(win32gui.GetWindowText(hwnd)), win32gui.GetClassName(hwnd) if hwnd else "",
+          win32process.GetWindowThreadProcessId(hwnd) if hwnd else "", flush=True)
 
 
 try:
