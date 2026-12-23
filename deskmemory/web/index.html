@@ -977,6 +977,7 @@
   .imcard > div { flex:1; min-width:0; }
   .imcard b { font-size:16px; }
   .imcard .meta { margin-top:4px; }
+  #modalBody:has(.imbox) { max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
   .imbox h1 { font-size:20px; margin:0 0 4px; }
   .imbox .imnote { margin:0; font-size:12.5px; }
   .imsrc { display:flex; align-items:center; gap:14px; border:1.5px solid var(--edge); border-radius:10px; padding:13px 14px; margin-top:10px; }

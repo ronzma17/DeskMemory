@@ -185,6 +185,18 @@ def test_apps_you_sign_in_to(page, lang, note, login, got):  # noqa: F811
     assert rows()[-2][1] == page.evaluate("t('imMSNo', t('imTodos'))")
 
 
+def test_the_whole_window_can_be_reached_when_the_app_is_small(page):  # noqa: F811
+    page.set_viewport_size({"width": 420, "height": 520})
+    page.evaluate(SETUP, "en")
+    state(page, offer=["microsoft", "iphone", *SIGN_IN], connected={x: DONE for x in ("microsoft", "iphone", *SIGN_IN)})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=todoist][data-do=undo]")
+    box = page.evaluate("(() => { const r = $('modalBody').getBoundingClientRect(); return [r.top >= 0, r.bottom <= innerHeight, $('modalBody').scrollWidth <= $('modalBody').clientWidth]; })()")
+    assert box == [True, True, True]
+    page.click("#imClose")
+    assert not page.evaluate("$('modal').classList.contains('on')")
+
+
 def test_the_iphone_shows_once_there_is_an_app_for_it(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     for shows, kw in ((False, {}), (False, {"offer": ["microsoft"]}), (True, {"scan": True}), (True, {"offer": ["microsoft"], "scan": True}),
