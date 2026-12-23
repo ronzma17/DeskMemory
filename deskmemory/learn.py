@@ -108,13 +108,20 @@ class Learner:
             return []
         return [x for x in saved if isinstance(x, dict) and time.time() - float(x.get("at") or 0) < KEPT]
 
+    def begin(self, ts: float) -> dict:
+        """What is said from now on is read message by message. Only what was said before counts as an old
+        chat; that line is drawn once. Returns how far those are read."""
+        with self.store.lock:
+            if not self.store.get_meta(OLD):
+                self.store.set_meta(OLD, json.dumps({"until": ts}))
+            return self._read_old()
+
     def add(self, chat: str, ts: float) -> None:
         """Read what the user said in this turn, soon."""
+        self.begin(ts)
         with self.store.lock:
             left = [x for x in self.queue() if (x["chat"], x["ts"]) != (chat, ts)][-200:]
             self.store.set_meta(QUEUE, json.dumps(left + [{"chat": chat, "ts": ts, "at": time.time()}]))
-            if not self.store.get_meta(OLD):
-                self.store.set_meta(OLD, json.dumps({"until": ts}))
         self.wake(asked=True)
 
     def _done(self, item: dict) -> None:
@@ -456,7 +463,9 @@ class Learner:
         if busy.busy():
             return RETRY
         if self._old is None:
-            state.setdefault("until", time.time())
+            state = self.begin(time.time())
+            if "until" not in state:           # everything was cleared in the meantime
+                return None
             self._old = self._from_before(state)
         part, chats, size, n = [], {}, 0, 0
         for ts, chat in self._old:

@@ -19,7 +19,7 @@ MAX = ["assistant", "auto_web", "memory", "auto_memory", "past_chats"]
 class AI:
     """Answers with what the test says, and keeps what it was sent."""
     def __init__(self):
-        self.steps, self.notes, self.seen, self.read = [], [], [], []
+        self.steps, self.notes, self.old, self.seen, self.read = [], [], [], [], []
 
     def step(self, provider, system, contents, tools=None, **kw):
         self.contents = json.loads(json.dumps(contents))
@@ -32,10 +32,13 @@ class AI:
 
     def remember(self, provider, body):
         scope.learning(body)
+        if body["task"] == "titles":           # test_learn.py
+            return {"titles": [""] * len(body["chats"])}
         self.read.append(body)
         if body["task"] == "cues":
             return {"cues": [["x"]] * len(body["memories"])}
-        return scope.learned(body, json.dumps({"changes": self.notes.pop(0) if self.notes else []}, ensure_ascii=False))
+        found = self.old if body["task"] == "chats" else self.notes          # either can come first
+        return scope.learned(body, json.dumps({"changes": found.pop(0) if found else []}, ensure_ascii=False))
 
 
 @pytest.fixture
@@ -118,8 +121,8 @@ def test_what_was_said_before_max_is_read_once_and_the_bell_says_so(app):
     turns = [{"q": "我在杭州做室内设计，怎么报价", "answer": "先看面积。", "ts": then}, {"q": "我对花生过敏，点心买哪种", "answer": "米糕。", "ts": then + 9}]
     with app.store.lock, app.store.conn:
         app.store.conn.execute("INSERT INTO chats VALUES ('old', '报价', ?, ?, ?)", (then, then + 9, json.dumps(turns, ensure_ascii=False)))
-    app.ai.notes = [[], [{"op": "add", "text": "在杭州做室内设计", "kind": "me", "quote": "我在杭州做室内设计"},
-                         {"op": "add", "text": "对花生过敏", "kind": "me", "quote": "我对花生过敏", "private": True}]]
+    app.ai.old = [[{"op": "add", "text": "在杭州做室内设计", "kind": "me", "quote": "我在杭州做室内设计"},
+                   {"op": "add", "text": "对花生过敏", "kind": "me", "quote": "我对花生过敏", "private": True}]]
     say(app, "明天天气怎么样，要带伞吗")
     for _ in range(200):
         if app.notices()["items"]:
@@ -127,7 +130,8 @@ def test_what_was_said_before_max_is_read_once_and_the_bell_says_so(app):
         time.sleep(.02)
     note, = app.notices()["items"]
     assert (note["kind"], note["args"], note["read"]) == ("learned", ["1", "1"], False)
-    assert [b["task"] for b in app.ai.read] == ["chat", "chats"] and [m["text"] for m in app.ai.read[1]["said"]] == [t["q"] for t in turns]
+    old, = [b for b in app.ai.read if b["task"] == "chats"]
+    assert [m["text"] for m in old["said"]] == [t["q"] for t in turns]
     now = app.memories_get()
     assert [r["text"] for r in now["memories"]] == ["在杭州做室内设计"] and [r["text"] for r in now["pending"]] == ["对花生过敏"]
     say(app, "我这行一般怎么给客户报价？室内设计的", "c2")

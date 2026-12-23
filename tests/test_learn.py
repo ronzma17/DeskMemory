@@ -321,6 +321,15 @@ def test_what_was_said_in_the_chats_from_before_is_read_once(store, learner, ai,
     assert [r["text"] for r in memories.rows(store)] == before_again and len(told) == 1
 
 
+def test_a_message_that_is_being_answered_is_not_an_old_one(store, learner, ai, monkeypatch):
+    before(store, [(300, "我住在杭州，周末去哪玩")])
+    learner.begin(time.time() - 100)                                      # its question is sent
+    monkeypatch.setattr(learner, "add", lambda *a: None)
+    say(store, learner, "我养了一只猫，买什么粮")                                 # the answer is there, and `add` comes next
+    assert learner.old_chats() is None
+    assert [m["text"] for b in ai.asked for m in b["said"]] == ["我住在杭州，周末去哪玩"]
+
+
 def test_a_later_message_corrects_what_an_earlier_one_said(store, learner, ai, told, monkeypatch):
     monkeypatch.setattr(scope, "MAX_READ", 1)                             # a request for each message
     memories.add(store, "现在住在南京", "me", source_date=on(5))

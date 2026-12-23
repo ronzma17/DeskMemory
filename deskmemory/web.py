@@ -561,10 +561,11 @@ class Api:
 
     def memories_noted(self, chat: str, ts: float) -> dict:
         """Was anything noted from this message? The page asks for a short while after the answer."""
-        with self.store.lock:
+        with self.store.lock:                  # both at once: it can be done in between
+            busy = self.memory.waiting(chat)
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
         turn = next((t for t in json.loads(row[0]) if t.get("ts") == ts), {}) if row else {}
-        return {"busy": self.memory.waiting(chat), "mem": self._memory_view(turn.get("mem") or {})}
+        return {"busy": busy, "mem": self._memory_view(turn.get("mem") or {})}
 
     def memories_set(self, body: dict) -> dict:
         op, id, today = body.get("op"), str(body.get("id") or "")[:40], datetime.now().strftime("%Y-%m-%d")
@@ -3833,6 +3834,8 @@ class Api:
                 # 12-09: the question is saved the moment you send it (the chat shows up in the list
                 # right away, "answering…"), so leaving the page and coming back never loses it
                 self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
+                if remember["learn"] and "auto_memory" in features:
+                    self.memory.begin(turn_info["ts"])
                 if asker.assistant and explicit and number <= FIRST:
                     self.memory.name(chat)     # what the list of chats calls it
 
