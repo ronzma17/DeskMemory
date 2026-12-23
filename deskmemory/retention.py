@@ -6,6 +6,8 @@
 
 The built-in daily selector keeps native encoded images
 under a byte budget. Existing keys and protected items are never re-budgeted.
+Whoever chose smaller pictures (Settings > Storage, 12-22) gets as many of them for half the
+budget: shrink_keys() replaces what the selector kept, a few minutes at a time.
 Under the original policy a full screenshot becomes one of two things:
 * a KEY screenshot (only JPEG is resized to keyframe_width) if that window (program + title) has
   no key screenshot in the 10 minutes before it - so the first one of every
@@ -15,14 +17,15 @@ Under the original policy a full screenshot becomes one of two things:
 So years later you still see roughly what each window looked like, for about a
 tenth of the disk. Older than keep_text_days, everything about it is deleted.
 
-Automatic clean-up: on by default for new installs since 12-10 (every 7 days, the
-first one 7 days after installing; see default_on). Installs that already had data
+Automatic clean-up: on by default for new installs, with the interval based on
+free disk space unless explicitly set. Installs that already had data
 before then keep it off until the user turns it on (Settings > Storage) or runs
 `python -m deskmemory cleanup` once.
 """
 from __future__ import annotations
 
 import io
+import json
 import os
 import secrets
 import sys
@@ -52,20 +55,51 @@ CONFIRMED = "retention_confirmed"  # meta key: automatic clean-up is on (or the 
 LAST_AUTO = "retention_last"       # meta key: when the automatic clean-up last ran
 EVERY = "retention_every"          # meta key: days between automatic clean-ups (12-09: user's choice)
 EVERY_CHOICES = (1, 3, 7, 14, 31)    # 12-10: daily / every 3 days for computers short on space
-AUTO_EVERY = 7 * DAY               # the default (12-10: weekly, was two weeks), never right after you looked at something
+EVERY_BY = "retention_every_by"     # "user": fixed, "auto": follow free disk space
+AUTO_DAYS = "retention_auto_days"   # last automatic interval, separate from the user's choice
+GB = 1000 ** 3
+LOW_DISK = 15 * GB
+ROOMY = 30 * GB             # leave daily mode only after space has recovered
+TIGHT_DISK = 50 * GB
+
+
+def recommended_every(free: int | None, previous: int | None = None) -> int | None:
+    """Days between clean-ups on the drive containing the local memory."""
+    if free is None:
+        return None
+    if free < LOW_DISK or (previous == 1 and free < ROOMY):
+        return 1
+    return 3 if free < TIGHT_DISK else 7
+
+
+def stored_interval(store) -> tuple[int, bool]:
+    """Last interval and whether the recorder can adapt it. Keep legacy fixed choices."""
+    by = store.get_meta(EVERY_BY)
+    raw = store.get_meta(EVERY)
+    automatic = by == "auto" or (not by and raw in (None, "", "7"))
+    if automatic:
+        # Older versions stored the temporary daily override in EVERY.
+        raw = store.get_meta(AUTO_DAYS) or raw
+    try:
+        days = int(raw or 7)
+    except ValueError:
+        days = 7
+    return (days if days in EVERY_CHOICES else 7), automatic
 
 
 def auto_every(store) -> int:
-    try:
-        d = int(store.get_meta(EVERY) or 7)
-    except ValueError:
-        d = 7
-    return d if d in EVERY_CHOICES else 7
+    """Use the same effective interval for scheduling, previews and storage projections."""
+    from . import jobs
+    days, automatic = stored_interval(store)
+    path = getattr(store, "db_path", None)
+    if automatic and path is not None:
+        return recommended_every(jobs.free_bytes(path.parent), days) or days
+    return days
 
 
 def default_on(store, now: float | None = None) -> bool:
-    """12-10: a new install starts with automatic clean-up on, weekly, the first one a week
-    from now. Decided once, the first time DeskMemory opens: an install that already has
+    """Start a fresh profile with adaptive cleanup enabled, without running it immediately.
+    Decided once, the first time DeskMemory opens: an install that already has
     screenshots and never chose (from before this change) stays off. True if it turned it on."""
     if store.get_meta(CONFIRMED) is not None:
         return False                                   # already decided (by the user or by this)
@@ -110,6 +144,10 @@ def is_keyframe_path(rel: str) -> bool:
     return ".thumb." in rel
 
 
+SMALL = ".thumb.small.avif.enc"      # a kept screenshot as a smaller copy, see shrink_keys
+SMALL_COST = 36 * 1024               # what one takes: 37 KB on average, 15 for a chat, 55 for a dense page
+
+
 def _media_revision(path):
     info = path.lstat()
     if info.st_ino:  # Without a stable file identity, measure again.
@@ -142,6 +180,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
     The remainder stays untouched until due. Subtract keys already retained on
     this date, including those made by an earlier partial or interrupted run.
     """
+    small = s.kept_pictures == "small"
     cutoff = now - s.keep_screenshots_days * DAY
     end = datetime.combine(datetime.fromtimestamp(cutoff).date() + timedelta(days=1),
                            datetime.min.time()).timestamp()
@@ -159,6 +198,8 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
         for cid, ts, rel, app, title, dhash, w, h in batch:
             path = managed_media(data_dir, rel)
             cost = budget.allocated(path)
+            if small and not rel.endswith(SMALL):
+                cost = min(cost, SMALL_COST)          # what it takes in the end
             if not cost:
                 continue
             if is_keyframe_path(rel):
@@ -174,7 +215,9 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
                     plan.bytes_now += path.stat().st_size
                     plan.to_drop.append((cid, rel))
                 continue
-            if rel.endswith(".dmd.enc"):
+            if rel.endswith(".dmd.enc") and small:
+                cost = SMALL_COST
+            elif rel.endswith(".dmd.enc"):
                 # A patch promoted to a key will be a standalone lossless
                 # WebP. Rank with a conservative estimate, then measure the
                 # selected ones so that tiny patches cannot overrun the day.
@@ -206,7 +249,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
             if cid in chosen and rel.endswith(".dmd.enc"):
                 src = managed_media(data_dir, rel)
                 size = _expanded_size(store.key, src, preview_costs)
-                actual = budget._round(size)
+                actual = SMALL_COST if small else budget._round(size)
                 plan.expanded_cost[cid] = actual
                 if actual > patch_room and (len(chosen) > 1 or remaining != key_mb * budget.MB):
                     chosen.remove(cid)
@@ -255,7 +298,8 @@ def preview_recent(store, data_dir, s, now=None):
             last[app, title] = ts
         if cid in selected:
             row["smart"] += 1
-            row["after"] += plan.expanded_cost.get(cid, cost)
+            cost = plan.expanded_cost.get(cid, cost)
+            row["after"] += min(cost, SMALL_COST) if s.kept_pictures == "small" else cost
     return list(days.values())
 
 
@@ -378,7 +422,13 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
             dst = src.with_name(f"{base}-{secrets.token_hex(8)}.thumb{ext}.enc")
         except OSError:
             pass
-    out = tempfile.NamedTemporaryFile(dir=src.parent, prefix=".dm-image-", suffix=".tmp", delete=False)
+    return _new_file(dst, blob), len(blob)
+
+
+def _new_file(dst: Path, blob: bytes) -> Path:
+    """Write a whole file next to the others, never over one that is there. Returns where it is."""
+    base, dot, rest = dst.name.partition(".thumb.")
+    out = tempfile.NamedTemporaryFile(dir=dst.parent, prefix=".dm-image-", suffix=".tmp", delete=False)
     tmp = Path(out.name)
     try:
         with out:
@@ -391,11 +441,134 @@ def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path
                     tmp.rename(dst)
                 else:
                     os.link(tmp, dst)
-                return dst, len(blob)
+                return dst
             except FileExistsError:
-                dst = src.with_name(f"{base}-{secrets.token_hex(8)}.thumb{ext}.enc")
+                dst = dst.with_name(f"{base}-{secrets.token_hex(8)}{dot}{rest}")
     finally:
         tmp.unlink(missing_ok=True)
+
+
+# ---- 12-22: kept screenshots as smaller copies ------------------------------------------------
+SHRUNK = "keys_small"       # meta: [from, to]. Kept screenshots of that time have been looked at
+
+
+def _span(store) -> list[float] | None:
+    try:
+        a, b = json.loads(store.get_meta(SHRUNK) or "null")
+        return [float(a), float(b)]
+    except (TypeError, ValueError):
+        return None
+
+
+def _next_keys(store, limit: int) -> list[tuple]:
+    """Kept screenshots still at their original size: the new ones, then the older ones, backwards."""
+    span = _span(store)
+    sql = ("SELECT id, ts, image_path FROM captures WHERE image_path LIKE '%.thumb.%'"
+           f" AND image_path NOT LIKE '%{SMALL}' AND ts {{}} LIMIT ?")
+    rows = store.conn.execute(sql.format("> ? ORDER BY ts"), (span[1], limit)).fetchall() if span else []
+    return rows or store.conn.execute(sql.format("< ? ORDER BY ts DESC"), (span[0] if span else 1e18, limit)).fetchall()
+
+
+def keys_to_shrink(store) -> bool:
+    return bool(_next_keys(store, 1))
+
+
+def just_kept(store, now: float) -> set[str]:
+    """What the last clean-up kept and shrink_keys will replace within hours. An automatic cloud
+    backup leaves these for the next time, rather than sending every one of them twice."""
+    span = _span(store)
+    try:
+        if not span or now - float(store.get_meta(LAST_AUTO) or 0) > 2 * DAY:
+            return set()                  # it doesn't get round to it: better a big copy in Drive than none
+    except ValueError:
+        return set()
+    from .backup import media_path
+    return {media_path(rel) for (rel,) in store.conn.execute(
+        "SELECT image_path FROM captures WHERE ts > ? AND image_path LIKE '%.thumb.%'"
+        f" AND image_path NOT LIKE '%{SMALL}'", (span[1],))}
+
+
+def shrink_keys(store, data_dir: Path, *, seconds: float = 300, stop=None) -> dict:
+    """Replace kept screenshots by a smaller copy, for up to `seconds`. About half a second of work
+    each, so it's done bit by bit and steps aside for clean-up, Delete and backups. Favorites and
+    pictures the user took or added stay as they are, and so does what would hardly get smaller."""
+    from . import favs, jobs, uploads
+    began, out = time.monotonic(), dict(made=0, bytes_before=0, bytes_after=0)
+    while rows := _next_keys(store, 40):
+        span = _span(store) or [rows[0][1]] * 2
+        try:
+            for cid, ts, rel in rows:
+                if time.monotonic() - began > seconds or (stop and stop()):
+                    return out
+                with jobs.step() as mine:
+                    if not mine:
+                        return out
+                    if cid not in favs.ids(store) | uploads.picture_ids(store):
+                        src = managed_media(Path(data_dir), rel)
+                        try:
+                            size, small = _smaller(store.key, src)
+                        except Exception as e:           # damaged, or deleted a moment ago: leave it alone
+                            print(f"[keep] a kept screenshot can't be read: {type(e).__name__}")
+                            small = None
+                        if small and _replace(store, Path(data_dir), cid, rel, src, small):
+                            out["made"] += 1
+                            out["bytes_before"] += size
+                            out["bytes_after"] += len(small)
+                    span = [min(span[0], ts), max(span[1], ts)]
+                time.sleep(.05)                  # let whoever waits for the lock have it
+        finally:
+            store.set_meta(SHRUNK, json.dumps(span))
+    span = _span(store)
+    if span and span[0]:
+        store.set_meta(SHRUNK, json.dumps([0, span[1]]))     # all of the past is done: don't search it again
+    return out
+
+
+def _smaller(key: bytes, src: Path) -> tuple[int, bytes | None]:
+    """Bytes of a kept screenshot, and a smaller copy (encrypted) if that saves enough to lose the original for it."""
+    from . import shotcodec
+    from .crypto import open_image
+    size = src.stat().st_size
+    with open_image(key, src) as img:
+        small = shotcodec.readable(img.convert("RGB"))
+    return size, encrypt_bytes(key, small) if small and len(small) < .75 * size else None
+
+
+def _replace(store, data_dir: Path, cid: int, rel: str, src: Path, blob: bytes) -> bool:
+    """The new file comes first, then the database points at it, then the old one is deleted."""
+    from . import favs, uploads
+    dst = _new_file(src.with_name(src.name.partition(".thumb.")[0] + SMALL), blob)
+    new, changed = dst.relative_to(data_dir.resolve()).as_posix(), False
+    try:
+        with store.lock, store.conn:
+            if not store.conn.in_transaction:
+                store.conn.execute("BEGIN IMMEDIATE")
+            # The user may have deleted, favorited or kept it in this half second.
+            if cid not in favs.ids(store) | uploads.picture_ids(store):
+                changed = store.conn.execute("UPDATE captures SET image_path=? WHERE id=? AND image_path=?",
+                                             (new, cid, rel)).rowcount == 1
+                if changed:
+                    delta.retiring(store, cid, dropped=True)     # nothing can be compared with its exact pixels now
+    except Exception:
+        # A failed commit may hide one that went through. Only a file nobody refers to is deleted.
+        with store.lock:
+            if not store.conn.in_transaction and not store.conn.execute(
+                    "SELECT 1 FROM captures WHERE image_path=? LIMIT 1", (new,)).fetchone():
+                dst.unlink(missing_ok=True)
+        raise
+    _delete(src if changed else dst)
+    return changed
+
+
+def _delete(path: Path) -> None:
+    """Windows refuses while somebody is reading it, such as the viewer. That takes a moment."""
+    for wait in (.1, .4, 1.5, 0):
+        try:
+            return path.unlink(missing_ok=True)
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
 
 
 def managed_media(data_dir: Path, rel: str) -> Path:
@@ -565,7 +738,6 @@ def _remove_empty_day_folders(shots: Path) -> None:
 def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=None) -> dict:
     """Plan + apply + old events, and compact if text was deleted.
     quiet (12-10): a context manager held around the compaction (the recorder pauses)."""
-    import contextlib
     from . import jobs
     with jobs.heavy("upkeep"):
         plan = make_plan(store, data_dir, s, now)
@@ -573,57 +745,58 @@ def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=No
         if guard:
             guard()
         result["events_deleted"] = delete_old_events(store, s, now)
-        owed = store.get_meta(COMPACT_OWED) == "1"
-        if result["captures_deleted"] or result["events_deleted"] or owed:
-            # 12-11: compacting writes a whole new copy of the database first: not on a full disk
-            db = Path(data_dir) / "screenmemory.db"
-            free = jobs.free_bytes(data_dir)
-            if free is not None and db.exists() and free < db.stat().st_size + COMPACT_SPARE:
-                store.set_meta(COMPACT_OWED, "1")
-                print("[keep] not enough free space to compact the database: next time")
-            else:
-                with (quiet() if quiet else contextlib.nullcontext()):
-                    store.compact()  # deleted text must really leave the file (see the 11-12 bug)
-                if owed:
-                    store.set_meta(COMPACT_OWED, "")
+        if result["captures_deleted"] or result["events_deleted"] or store.get_meta(COMPACT_OWED) == "1":
+            compact_if_room(store, data_dir, quiet)   # deleted text must really leave the file (see the 11-12 bug)
     return result
 
 
 COMPACT_OWED = "retention_compact_owed"
 COMPACT_SPARE = 512 * 1024 * 1024
 
-# ---- 12-11: a nearly full disk cleans up every day -------------------------------------------
-GB = 1000 ** 3
-LOW_DISK = 15 * GB          # less free than this: clean up daily (a 128 / 256 GB laptop fills fast)
-ROOMY = 30 * GB             # more than this again: back to what it was
-EVERY_BY = "retention_every_by"     # "user": they picked how often in Settings; "auto": we did
-EVERY_WAS = "retention_every_was"
+
+def compact_if_room(store, data_dir: Path, quiet=None) -> bool:
+    """12-11: compacting writes a whole new copy of what is in the database first, and holds one in
+    memory (SQLCipher never puts temporary tables on the disk). Without room for that it stays owed,
+    and the next clean-up tries again."""
+    import contextlib
+    import psutil
+    from . import jobs
+    page, pages, unused = (int(store.conn.execute(f"PRAGMA {x}").fetchone()[0]) for x in ("page_size", "page_count", "freelist_count"))
+    copy, free = page * (pages - unused), jobs.free_bytes(data_dir)
+    if free is not None and free < copy + COMPACT_SPARE or psutil.virtual_memory().available < copy + COMPACT_SPARE / 4:
+        store.set_meta(COMPACT_OWED, "1")
+        print("[keep] not enough free space or memory to compact the database: next time")
+        return False
+    with (quiet() if quiet else contextlib.nullcontext()):
+        store.compact()
+    if store.get_meta(COMPACT_OWED) == "1":
+        store.set_meta(COMPACT_OWED, "")
+    return True
+
+
 ASK_GAP = 14 * DAY          # "clean up daily?" when the user picked otherwise / it's off: this rarely
 
 
 def fit_to_disk(store, data_dir: Path, now: float | None = None, free: int | None = None, after: float = 0) -> str:
-    """Looked at hourly. Short on space and the user never picked how often: clean up daily and
-    say so once ("auto"). Picked it themselves, or clean-up is off: only suggest it ("ask",
-    "off"), every two weeks at most. Plenty of space again: back to before, quietly ("back").
-    "" = nothing to do. after: the note isn't shown before then (a new user: from day 3)."""
+    """Hourly check. Only notify on low space. Never overwrite a fixed interval or turn cleanup on."""
     from . import jobs
     free = jobs.free_bytes(data_dir) if free is None else free
     if free is None:
         return ""
     on = store.get_meta(CONFIRMED) == "1"
-    by = store.get_meta(EVERY_BY) or ""
-    every = auto_every(store)
-    if free >= ROOMY and by == "auto":
-        store.set_meta(EVERY, store.get_meta(EVERY_WAS) or "7")
-        store.set_meta(EVERY_BY, "")
-        return "back"
-    if free >= LOW_DISK or (on and every == 1):
+    every, automatic = stored_interval(store)
+    if on and automatic:
+        target = recommended_every(free, every)
+        if target == every:
+            return ""
+        store.set_meta(AUTO_DAYS, str(target))
+        if target != 1:
+            return "back" if every == 1 else "adjusted"
+        kind = "auto"
+    elif free < LOW_DISK and (not on or every != 1):
+        kind = "ask" if on else "off"
+    else:
         return ""
     gb = f"{free / GB:.0f} GB" if free >= 10 * GB else f"{free / GB:.1f} GB"
-    if on and by != "user":
-        store.set_meta(EVERY_WAS, str(every))
-        store.set_meta(EVERY, "1")
-        store.set_meta(EVERY_BY, "auto")
-        jobs.notice(store, "tidyday", [gb, "auto"], ASK_GAP, now, after)
-        return "auto"
-    return ("ask" if on else "off") if jobs.notice(store, "tidyday", [gb, "ask" if on else "off"], ASK_GAP, now, after) else ""
+    sent = jobs.notice(store, "tidyday", [gb, kind], ASK_GAP, now, after)
+    return kind if sent or kind == "auto" else ""

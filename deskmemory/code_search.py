@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from .store import says, threes
 from .textnorm import normalize
 
 if TYPE_CHECKING:
@@ -63,7 +64,8 @@ def _rank(wanted: str, candidate: str) -> int | None:
     return None
 
 
-def _probes(code: str) -> list[str]:
+def _probes(code: str) -> list[tuple[str, tuple[str, ...]]]:
+    """What a line has to show, one probe after the other: any (OR) or all (AND) of these."""
     # Either half survives one substitution. End and middle trigrams also
     # handle splits such as "CSQU 3O5438-3". Probe both ends together first
     # so a very common prefix alone cannot crowd out a matching suffix.
@@ -77,11 +79,9 @@ def _probes(code: str) -> list[str]:
     forms.extend(left + sep + right for sep in (" ", "-", "_"))
     if _CONTAINER.fullmatch(code):
         forms.extend(left + sep + right[:-1] + sep + right[-1] for sep in (" ", "-"))
-    terms = [" OR ".join(f'"{form}"' for form in forms),
-             f'"{code[:3]}" AND "{code[-3:]}"']
-    for part in (code[mid:], code[:mid], code[mid-1:mid+2], code[-3:], code[:3]):
-        terms.append(f'"{part}"')
-    return list(dict.fromkeys(terms))
+    return list(dict.fromkeys([
+        ("OR", tuple(dict.fromkeys(forms))), ("AND", (code[:3], code[-3:])),
+        *(("OR", (part,)) for part in (code[mid:], code[:mid], code[mid-1:mid+2], code[-3:], code[:3]))]))
 
 
 def suggest(store: Store, query: str, limit: int = 5, since: float | None = None,
@@ -107,10 +107,12 @@ def suggest(store: Store, query: str, limit: int = 5, since: float | None = None
     token = re.compile(rf"(?<!{_CHAR})(?=({_CHAR}(?:{_SEP}?{_CHAR}){{{size}}})(?!{_CHAR}))")
     seen = set()
     candidates: dict[tuple[int, str], list[int]] = {}
-    for phrase in _probes(code):
+    for how, parts in _probes(code):
+        tests, args = zip(*map(says, parts))
         for line_id, line in store.conn.execute(
-                "SELECT rowid,substr(text,1,?) FROM lines_fts WHERE lines_fts MATCH ?"
-                " ORDER BY rowid DESC LIMIT ?", (_MAX_LINE + 1, phrase, _PROBE_SIZE)):
+                "SELECT l.id, substr(l.text, 1, ?) FROM lines_fts f CROSS JOIN lines l ON l.id = f.rowid"
+                f" WHERE f.lines_fts MATCH ? AND ({f' {how} '.join(tests)}) ORDER BY f.rowid DESC LIMIT ?",
+                (_MAX_LINE + 1, f" {how} ".join(map(threes, parts)), *args, _PROBE_SIZE)):
             if line_id in seen or len(line) > _MAX_LINE:
                 continue
             seen.add(line_id)

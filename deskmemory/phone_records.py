@@ -10,11 +10,12 @@ import hashlib
 import heapq
 import io
 import json
+import math
 import re
-import threading
 import time
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
 
 import sqlcipher3
@@ -23,7 +24,7 @@ from PIL import Image
 from . import clipboard, crypto, diary, favs, notes, privacy, regions
 from .config import Config
 from .retention import managed_media
-from .store import Store, make_snippet
+from .store import Store, make_snippet, word_list
 from .textnorm import normalize
 
 PAGE_SIZE = 24
@@ -71,8 +72,8 @@ def _settings(data_dir):
 class _Reader(Store):
     """Only reuse Store's read methods. In particular, skip its migrations."""
     def __init__(self, path, key, conn):
-        self.db_path, self.key, self.conn = path, key, conn
-        self.lock = threading.RLock()  # private to the current request
+        self.db_path, self.key = path, key
+        self._attach(conn)  # private to the current request
 
 
 def _cursor(value):
@@ -111,8 +112,8 @@ def _like(q):
     return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def _search(conn, source, q):
-    """Use the same trigram index and short-query fallback as desktop search."""
+def _search(source, q):
+    """Use the same trigram index and short-query fallback as desktop search. Screens: _screens()."""
     if source == "chat":
         return ("(title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(turns) "
                 "WHERE json_extract(value,'$.q') LIKE ? ESCAPE '\\' OR "
@@ -122,31 +123,23 @@ def _search(conn, source, q):
     if source == "download":
         return "target_path LIKE ? ESCAPE '\\'", [_like(q)]
     q = normalize(q)
-    phrase = '"' + q.replace('"', '""') + '"'
-    if source != "screen":
-        if len(q) < 3:
-            return "search_text LIKE ? ESCAPE '\\'", [_like(q)]
-        fts = _TABLES[source][0] + "_fts"
-        return f"id IN (SELECT rowid FROM {fts} WHERE {fts} MATCH ?)", [phrase]
-
-    if len(q) >= 3:
-        lines, arg = "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?", phrase
-    else:
-        lines, arg = "SELECT id AS lid FROM lines WHERE text LIKE ? ESCAPE '\\'", _like(q)
-    # An exact reference often occurs just once. For ubiquitous labels walk
-    # newest-first and stop after the first page, as in Store.search().
-    probe = conn.execute(f"SELECT capture_id FROM ({lines}) AS l CROSS JOIN capture_lines "
-                         "ON line_id=l.lid LIMIT 769", (arg,)).fetchall()
-    if not probe:
-        return "0", []
-    if len(probe) <= 768:
-        keys = list({x[0] for x in probe})
-        return "id IN (" + ",".join("?" for _ in keys) + ")", keys
-    return ("EXISTS (SELECT 1 FROM capture_lines INDEXED BY idx_capture_lines_capture "
-            f"WHERE capture_id=captures.id AND +line_id IN ({lines}))", [arg])
+    if len(q) < 3:
+        return "search_text LIKE ? ESCAPE '\\'", [_like(q)]
+    fts = _TABLES[source][0] + "_fts"
+    return f"id IN (SELECT rowid FROM {fts} WHERE {fts} MATCH ?)", ['"' + q.replace('"', '""') + '"']
 
 
-def _where(conn, source, q, bounds, before, identity, gallery):
+def _screens(store, q, bounds, before):
+    """Rows of the screenshots that show these words, newest first, the way desktop search finds them."""
+    lo, hi = bounds or (-math.inf, math.inf)
+    if before:
+        hi = min(hi, math.nextafter(before[0], math.inf))
+    for key, ts, app, _, path, title in store.newest(normalize(q), lo, hi):
+        if not before or (ts, "screen", key) < before:
+            yield key, ts, app, title, path, ""
+
+
+def _where(source, q, bounds, before, identity, gallery):
     if identity is not None:
         return ("id=? AND is_dir=0" if source == "file" else "id=?"), [identity]
     terms, args = [], []
@@ -167,7 +160,7 @@ def _where(conn, source, q, bounds, before, identity, gallery):
     if source == "file":
         terms.append("is_dir=0")
     if q:
-        predicate, values = _search(conn, source, q)
+        predicate, values = _search(source, q)
         terms.append(predicate)
         args.extend(values)
     return " AND ".join(terms) or "1", args
@@ -191,7 +184,11 @@ def _visible(source, row, s):
     return True
 
 
-def _rows(conn, source, s, deadline, *, q="", bounds=None, before=None, identity=None, gallery=False):
+def _rows(conn, source, s, deadline, *, store=None, q="", bounds=None, before=None, identity=None, gallery=False):
+    if source == "screen" and q:
+        rows = _in_time(_screens(store, q, bounds, before), deadline)
+        yield from islice((row for row in rows if _visible(source, row, s)), PAGE_SIZE + 1)
+        return
     table, columns = _TABLES[source]
     if source == "upload" and not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='uploads'").fetchone():
@@ -201,12 +198,10 @@ def _rows(conn, source, s, deadline, *, q="", bounds=None, before=None, identity
     # clipboard.db doesn't normally use WAL, so its writers may be waiting.
     count = 0
     while True:
-        where, args = _where(conn, source, q, bounds, before, identity, gallery)
+        where, args = _where(source, q, bounds, before, identity, gallery)
         rows = conn.execute(f"SELECT id,{stamp},{columns} FROM {table} WHERE {where} "
                             f"ORDER BY {stamp} DESC,id DESC LIMIT ?", [*args, PAGE_SIZE + 1]).fetchall()
-        for row in rows:
-            if time.monotonic() > deadline:
-                raise TimeoutError
+        for row in _in_time(rows, deadline):
             if _visible(source, row, s):
                 yield row
                 count += 1
@@ -215,6 +210,13 @@ def _rows(conn, source, s, deadline, *, q="", bounds=None, before=None, identity
         if len(rows) <= PAGE_SIZE:
             return
         before = (rows[-1][1], source, rows[-1][0])
+
+
+def _in_time(rows, deadline):
+    for row in rows:
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        yield row
 
 
 def _turns(conn, key, snapshot):
@@ -246,7 +248,7 @@ def _turns(conn, key, snapshot):
     return {"turns": result[::-1], **({"chatTruncated": True} if truncated else {})}
 
 
-def _record(conn, source, row, *, detail=False, q="", snapshot=False):
+def _record(store, source, row, *, detail=False, q="", snapshot=False):
     detail = detail or snapshot
     key, ts, *fields = row
     if source == "screen":
@@ -255,34 +257,29 @@ def _record(conn, source, row, *, detail=False, q="", snapshot=False):
         if detail:
             remaining = 2400 if snapshot else 100_000
             parts = []
-            lines = conn.execute("SELECT substr(l.text,1,?) FROM capture_lines c "
-                                 "JOIN lines l ON l.id=c.line_id WHERE c.capture_id=? "
-                                 "ORDER BY c.line_id LIMIT 2000", (remaining, key))
-            for (line,) in lines:
+            for _, line in store.links.texts([key])[key][:2000]:
                 parts.append(line[:remaining])
                 remaining -= len(line) + 1
                 if remaining <= 0:
                     break
             text = "\n".join(parts)
         elif q:
-            line = conn.execute("SELECT l.text FROM capture_lines c JOIN lines l ON l.id=c.line_id "
-                                "WHERE c.capture_id=? AND l.text LIKE ? ESCAPE '\\' LIMIT 1",
-                                (key, _like(normalize(q)))).fetchone()
-            if line:
-                text = make_snippet(line[0], normalize(q), 70)
+            q = normalize(q)
+            line = next((line for _, line in store.links.texts([key])[key] if q.lower() in line.lower()), "")
+            text = line and make_snippet(line, q, 70)
         return _item(source, key, ts, title, text, app, rel)
     if source == "clip":
         app, kind, value, _ = fields
         return _item(source, key, ts, app, value if detail else value[:300], app, kind == "image")
     if source == "chat":
-        turns = _turns(conn, key, snapshot) if detail else {}
+        turns = _turns(store.conn, key, snapshot) if detail else {}
         return _item(source, key, ts, fields[0], **turns)
     if source == "web":
         browser, title, url, domain = fields
         return _item(source, key, ts, title or domain, url, browser)
     if source == "upload":
         length = (2400 if snapshot else 100_000) if detail else 300
-        text = conn.execute("SELECT substr(text,1,?) FROM uploads WHERE id=?", (length, key)).fetchone()[0]
+        text = store.conn.execute("SELECT substr(text,1,?) FROM uploads WHERE id=?", (length, key)).fetchone()[0]
         return _item(source, key, ts, fields[0], text, "uploaded")
     action, path = fields[:2] if source == "file" else ("downloaded", fields[0])
     return _item(source, key, ts, path.replace("\\", "/").split("/")[-1], path, action)
@@ -415,7 +412,7 @@ def _favorites(store, kind, records, settings, limit):
                 continue
             if row is None:
                 continue
-            record = by_id.get(str(row[0])) or _record(store.conn, kind, row, snapshot=True)
+            record = by_id.get(str(row[0])) or _record(store, kind, row, snapshot=True)
         else:
             path = value.get("path")
             if not isinstance(path, str) or not path or len(path) > 1000:
@@ -431,7 +428,7 @@ def _favorites(store, kind, records, settings, limit):
                     row = (ident, added(key), "", path, "")
                 if not _visible(kind, row, settings):
                     continue
-                record = _record(store.conn, kind, row, snapshot=True)
+                record = _record(store, kind, row, snapshot=True)
         if record["id"] in marked:
             continue
         record.update(favorite=True, sectionOrder=rank)
@@ -452,16 +449,17 @@ class PhoneRecords:
         self._key = crypto.load_key(self.data_dir, create=False)
 
     @contextmanager
-    def _connect(self, path, key, seconds):
+    def _connect(self, path, key, seconds, first=""):
         if self._keyfile.read_bytes() != self._wrapped:
             raise PermissionError("Desktop key changed")
         # Never request immutable=1. Committed WAL frames must be visible.
         conn = sqlcipher3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.08)
         try:
             conn.execute(crypto.db_key_pragma(key))
-            conn.execute("PRAGMA query_only=ON")
             conn.execute("PRAGMA cache_size=-4096")
             conn.execute("PRAGMA temp_store=MEMORY")
+            conn.execute(first)
+            conn.execute("PRAGMA query_only=ON")
             deadline = time.monotonic() + seconds
             conn.set_progress_handler(lambda: time.monotonic() >= deadline, 4096)
             yield conn
@@ -474,7 +472,8 @@ class PhoneRecords:
 
     @contextmanager
     def reader(self, seconds: float = 1.0):
-        with self._connect(self.db_path, self._key, seconds) as conn:
+        # Two-character words need this view, and it counts as a change later on.
+        with self._connect(self.db_path, self._key, seconds, word_list("lines")) as conn:
             yield _Reader(self.db_path, self._key, conn)
 
     def ask_model(self) -> str:
@@ -558,8 +557,8 @@ class PhoneRecords:
                 gallery = kind == "screen" and not snapshot
                 with self._clips() if src == "clip" else nullcontext(store.conn) as conn:
                     if conn is not None:
-                        for row in _rows(conn, src, s, deadline, gallery=gallery, **args):
-                            item = _record(conn, src, row, q=q, snapshot=snapshot)
+                        for row in _rows(conn, src, s, deadline, store=store, gallery=gallery, **args):
+                            item = _record(store, src, row, q=q, snapshot=snapshot)
                             candidates.append(((row[1], src, row[0]), item))
         candidates.sort(reverse=True, key=lambda pair: pair[0])
         token = ""
@@ -588,7 +587,7 @@ class PhoneRecords:
                 with self._clips() if source == "clip" else nullcontext(store.conn) as conn:
                     if conn is not None:
                         for row in _rows(conn, source, s, deadline, identity=key):
-                            return _record(conn, source, row, detail=True)
+                            return _record(store, source, row, detail=True)
         raise KeyError(id)
 
     def _picture(self, kind, key, *, load):

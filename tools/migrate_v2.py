@@ -47,7 +47,7 @@ def main() -> None:
 
     print(f"Migrated {n} screenshots in {time.perf_counter() - t0:.1f} s")
     print(f"Unique lines: {s['unique_lines']}  ({s['unique_chars'] / 1e6:.2f} M chars)")
-    print(f"Line-to-screenshot links: {s['links']}")
+    print(f"Line-to-screenshot links: {store.links.count()}")
     print(f"Database size: {before / 1e6:.1f} MB -> {after / 1e6:.1f} MB "
           f"({100 * (1 - after / before):.0f}% smaller)")
     print("\nIf searches look right, you can delete the backup file later.")

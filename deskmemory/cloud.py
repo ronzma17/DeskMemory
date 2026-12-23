@@ -584,6 +584,11 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
         kw = {"pace": pace_it, "wait": wait, "check": check if cancel else None}
         with jobs.heavy("pack"):
             new = packs.missing(store, data_dir)
+            if gentle and getattr(s, "kept_pictures", "") == "small":
+                from .retention import just_kept
+                with store.lock:
+                    later = just_kept(store, now)
+                new = {rel: n for rel, n in new.items() if rel not in later}
             if new:
                 sent = packs.send(store, data_dir, token, dev, sorted(new), now, upload_kw=kw, progress=progress, check=check)
             if gentle:

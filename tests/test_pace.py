@@ -1,4 +1,5 @@
 """12-10: screenshots as often as chosen, slower or paused when that would get in the way."""
+import sqlite3
 from pathlib import Path
 
 from deskmemory import pace, retention
@@ -107,6 +108,8 @@ def test_recording_pauses_around_the_database_compaction(monkeypatch, tmp_path):
     events = []
 
     class Store:
+        conn = sqlite3.connect(":memory:")
+
         def compact(self):
             events.append("compact")
 

@@ -3,6 +3,7 @@ window switch, and a video-like window taken 3x less often."""
 import random
 import threading
 
+import pytest
 from PIL import Image
 
 from deskmemory import recorder
@@ -176,6 +177,58 @@ def test_clean_up_runs_beside_recording_and_waits_for_the_charger(tmp_path, monk
         if th.name == "upkeep":
             th.join(5)
     assert ran == ["upkeep"] and [t for t, _ in grabs] == [0, 5, 10, 15]   # not on the recording thread
+
+
+@pytest.mark.parametrize("choice,battery,busy_with,expected", [
+    ("original", (90, True), "", None), ("small", (90, True), "", 300), ("small", (90, False), "", 60),
+    ("small", (30, False), "", None), ("small", (90, True), "call", "stopped")])
+def test_smaller_pictures_only_if_chosen_and_not_in_the_way(tmp_path, monkeypatch, choice, battery, busy_with, expected):
+    from deskmemory import busy, retention
+    ran = []
+    s = load_settings(tmp_path)
+    s.kept_pictures = choice
+    save_settings(tmp_path, s)
+    monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)
+    monkeypatch.setattr(busy, "wait_until_free", lambda **kw: None)       # as after waiting as long as it does
+    monkeypatch.setattr(retention, "auto_due", lambda store: False)
+    monkeypatch.setattr(retention, "keys_to_shrink", lambda store: True)
+    monkeypatch.setattr(busy, "busy", lambda: busy_with)
+
+    def shrink(store, data_dir, *, seconds, stop):
+        ran.append("stopped" if busy_with and stop() else seconds)
+        return dict(made=0, bytes_before=0, bytes_after=0)
+    monkeypatch.setattr(retention, "shrink_keys", shrink)
+    run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 20, sensors=lambda t: (0.0, battery, False))
+    for th in threading.enumerate():
+        if th.name == "upkeep":
+            th.join(5)
+    assert ran == ([expected] if expected else [])
+
+
+@pytest.mark.parametrize("battery, converted", [((90, True), True), ((30, False), False)])
+def test_an_older_history_is_converted_while_recording(tmp_path, monkeypatch, capsys, battery, converted):
+    from contextlib import closing
+    from deskmemory import busy, retention, slim
+    from deskmemory.crypto import load_key
+    from older_history import older
+    with closing(older(Config(data_dir=tmp_path).db_path, load_key(tmp_path))) as store:
+        for i in range(300):
+            store.add(ts=1_700_000_000 + i, image_path="", dhash="0", app="Mail", window_title="", size=(1, 1), text=f"发票 {i}\nmenu")
+    monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)
+    monkeypatch.setattr(retention, "auto_due", lambda store: False)
+    monkeypatch.setattr(busy, "busy", lambda: "")
+
+    def script(t):
+        for th in threading.enumerate():        # real work meets a clock that runs much faster: give it the time
+            if th.name == "upkeep":
+                th.join(20)
+        return "EXCEL.EXE", "Book1", int(t)
+    run(tmp_path, monkeypatch, 5, script, 20, sensors=lambda t: (0.0, battery, False))
+    out = capsys.readouterr().out
+    assert ("[slim] text database: " in out) is converted and "couldn't save" not in out and "will go on later" not in out
+    with closing(recorder.Store(Config(data_dir=tmp_path).db_path)) as store:
+        assert slim.due(store) is not converted and store.get_meta(slim.PACKED) is None
+        assert sum(h.frames for h in store.search("menu", 99)) == 300 and store.search("发票 7", 99) and store.search("text")
 
 
 def test_every_screenshot_is_saved_with_the_language_plan(tmp_path, monkeypatch, capsys):

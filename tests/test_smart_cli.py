@@ -74,7 +74,7 @@ def test_show_uses_image_bytes_and_cleans_up(cfg, monkeypatch, fmt, suffix):
 def test_keep_reports_retention_without_user_adjustable_budget(cfg, capsys, monkeypatch):
     import shutil
     usage = shutil.disk_usage(".")
-    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=20_000_000_000))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(total=usage.used + 80_000_000_000, free=80_000_000_000))
     privacy.save_settings(cfg.data_dir, privacy.Settings(smart_storage=True, recent_budget_mb=650,
                                                        key_budget_mb=40))
     store = Store(cfg.db_path)
@@ -86,7 +86,7 @@ def test_keep_reports_retention_without_user_adjustable_budget(cfg, capsys, monk
         store.set_meta(retention.EVERY, "7")
         cli.keep_cmd(cfg, args, store)
         out = capsys.readouterr().out
-        assert "First-year peak:  ~18.5 GB" in out and "selected at original resolution" in out
+        assert "at most ~18.5 GB" in out and "selected at original resolution" in out
         assert "budget" not in out and "MB/day" not in out
         assert cli.keep_cmd(cfg, SimpleNamespace(what="width", days=960), store) == 1
         assert "automatically" in capsys.readouterr().out
