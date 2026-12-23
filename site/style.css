@@ -4,7 +4,7 @@
 html[data-lang="zhs"] { --ff: Inter, 'Noto Sans SC', 'Microsoft YaHei', sans-serif; --fd: 'Pixelify Sans', 'Noto Sans SC', sans-serif; }
 html[data-lang="zht"] { --ff: Inter, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif; --fd: 'Pixelify Sans', 'Noto Sans TC', sans-serif; }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: var(--header-height, 84px); }
 body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--ff); -webkit-font-smoothing: antialiased; }
 a { color: var(--rose); } a:hover { color: var(--ink); }
 img.px { image-rendering: pixelated; }
@@ -13,6 +13,7 @@ img.px { image-rendering: pixelated; }
 :focus-visible { outline: 3px solid var(--rose); outline-offset: 2px; }
 
 /* header */
+header { position:sticky; top:0; z-index:10; background:var(--paper); border-bottom:2px solid var(--ink); }
 header .wrap { padding-top: 20px; padding-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); margin-right: auto; }
 .brand img { width: 40px; height: 40px; }
@@ -20,17 +21,19 @@ header .wrap { padding-top: 20px; padding-bottom: 20px; display: flex; flex-wrap
 header nav { display: flex; flex-wrap: wrap; gap: 24px; font-size: 15px; }
 header nav a { color: var(--ink); text-decoration: none; } header nav a:hover { color: var(--rose); }
 #langs { display:flex; }
-#langs select { max-width:100%; min-height:42px; padding:6px 9px; border:2px solid var(--ink); border-radius:9px;
-  font:700 15px var(--ff); cursor:pointer; background:var(--blush); color:var(--ink); box-shadow:3px 3px 0 var(--ink); }
-#langs select:hover { background:#ffd0e0; }
-.guideLanguages { font-size:14px; white-space:nowrap; }
+#langs :is(button,a) { display:inline-flex; align-items:center; gap:7px; border:2px solid var(--ink); border-radius:9px;
+  padding:7px 15px 7px 12px; min-height:42px; font:700 16px var(--ff); cursor:pointer; background:var(--blush);
+  color:var(--ink); text-decoration:none; box-shadow:3px 3px 0 var(--ink); transition:transform .1s, box-shadow .1s; }
+#langs :is(button,a)::before { content:""; width:18px; height:18px;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%231e1530' fill='none' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3Z'/%3E%3C/svg%3E"); }
+#langs :is(button,a):hover { background:#ffd0e0; }
+#langs :is(button,a):active { transform:translate(2px,2px); box-shadow:1px 1px 0 var(--ink); }
 @media (max-width:520px) {
-  .guideLanguages { order:3; flex-basis:100%; }
   header .wrap { gap:8px; }
   header .brand { gap:6px; }
   header .brand img { width:32px; height:32px; }
   header .brand span { font-size:19px; }
-  #langs select { padding-inline:5px; font-size:14px; }
+  #langs :is(button,a) { min-height:36px; padding:5px 9px; font-size:14px; gap:4px; }
 }
 .btn-dark { background: var(--ink); color: var(--paper); text-decoration: none; font-weight: 600; font-size: 15px; padding: 12px 18px; border-radius: 4px; }
 .btn-dark:hover { color: var(--paper); background: #3a2d55; }
@@ -41,11 +44,10 @@ header nav a { color: var(--ink); text-decoration: none; } header nav a:hover { 
 /* The landing page pairs a searchable example with the promise in the headline. */
 .home { --paper:#fffaf3; --ink:#211932; --pink:#ff96b8; --rose:#a02954; }
 .home .wrap { max-width:1200px; padding-inline:36px; }
-.home header { border-bottom:2px solid var(--ink); }
 .home header .wrap { min-height:78px; padding-block:15px; gap:26px; }
 .home .brand span { font-size:25px; font-weight:800; letter-spacing:-.8px; }
 .home header nav { gap:28px; font-weight:600; }
-.home #langs select { min-height:40px; }
+.home #langs button { min-height:40px; }
 .home .btn-dark { border-radius:7px; padding:11px 19px; }
 .home button { color:inherit; font-family:inherit; cursor:pointer; }
 .hero { display:grid; grid-template-columns: 1fr 1.04fr; gap:6%; padding-block:66px 80px; align-items:center; }
@@ -171,18 +173,7 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 .recall-hit svg { width:32px; flex:none; }
 .recall-hit span { display:block; margin-top:4px; font-size:14px; }
 .recall-hit mark { background:#ffe38a; color:inherit; padding:1px 4px; border-radius:3px; }
-.online { padding-bottom:54px; }
-.online-panel { display:grid; grid-template-columns:1.35fr 1fr; align-items:center; gap:clamp(24px,5vw,64px);
-  padding:clamp(22px,4vw,46px); border:2px solid var(--ink); border-radius:20px; background:#e1f8f0; }
-.online h2 { margin:0; font-size:clamp(25px,3vw,36px); letter-spacing:-.035em; line-height:1.2; }
-.online p { margin:12px 0; line-height:1.6; }
-.online a { font-size:15px; font-weight:600; text-underline-offset:3px; }
-.online-preview { padding:18px 22px; border:2px solid var(--ink); border-radius:14px; box-shadow:5px 5px 0 #b3a0ea; background:white; }
-.online-preview b { display:inline-flex; align-items:center; gap:7px; }
-.online-preview p { margin:8px 0; font-weight:600; }
-.online-preview small { color:var(--soft); }
-#online-cost { scroll-margin-top:32px; }
-@media (max-width:740px) { .online-panel { grid-template-columns:1fr; } }
+#online-cost { scroll-margin-top: 16px; }
 #iphone .phone-label { display:inline-block; font-size:15px; font-weight:700; color:var(--rose); margin-bottom:10px; }
 #iphone small { display:block; color:var(--muted); font-size:14px; margin-top:16px; }
 #iphone .recall-art { padding-block:12px; }
@@ -210,8 +201,12 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
   .home .btn-pink { padding:14px 18px; gap:9px; }
   .stage::before { inset-inline:-8px; }
 }
+@media (max-width:960px) {
+  .home header .wrap { gap:6px 14px; padding-block:10px 4px; }
+  .home header nav { order:3; flex:1 1 100%; justify-content:space-between; gap:6px; }
+  .home header nav a { display:flex; align-items:center; min-height:36px; }
+}
 @media (max-width:880px) {
-  .home header nav { display:none; }
   .hero { grid-template-columns:1fr; gap:24px; padding-block:48px 60px; }
   .hero > div { width:100%; max-width:590px; margin:auto; }
   .hero h1, html[lang="en"] .hero h1 { font-size:clamp(42px,8.8vw,66px); }
@@ -221,12 +216,13 @@ html[lang="en"] .hero h1 { font-size:clamp(45px,5.05vw,68px); line-height:1.1; }
 }
 @media (max-width:565px) {
   .home .wrap { padding-inline:19px; }
-  .home header .wrap { gap:6px; min-height:62px; padding-block:10px; }
+  .home header .wrap { gap:6px 9px; padding:9px 14px 3px; }
+  .home header nav { font-size:14px; }
   .home .brand { gap:6px; }
   .home .brand img { width:30px; height:30px; }
   .home .brand span { font-size:20px; letter-spacing:-.6px; }
-  .home header .btn-dark { display:none; }
-  .home #langs select { min-height:36px; }
+  .home header .btn-dark { padding:9px 10px; font-size:14px; }
+  .home #langs button { min-height:36px; padding:5px 9px; font-size:14px; }
   .hero { padding-block:32px 48px; gap:14px; }
   .hero h1 { font-size:clamp(46px,14vw,65px); }
   html[lang="en"] .hero h1 { font-size:clamp(36px,10.8vw,54px); }
@@ -333,7 +329,14 @@ footer .wrap > span:first-child { font-family: 'Pixelify Sans', sans-serif; font
 .doc .box { border: 2px solid var(--ink); border-radius: 8px; background: #fff; padding: 20px 24px; box-shadow: 4px 4px 0 var(--ink); }
 .doc .box p { margin: 0; color: var(--ink); }
 
-@media (max-width: 640px) { header nav { display: none; } }
+@media (max-width:400px) {
+  :is(.home,.reading) header .wrap { padding-inline:10px; column-gap:7px; }
+  :is(.home,.reading) header .brand { gap:4px; }
+  :is(.home,.reading) header .brand span { font-size:17px; }
+  :is(.home,.reading) header .brand img { width:25px; height:25px; }
+  :is(.home,.reading) header .btn-dark { font-size:13px; padding-inline:7px; }
+  #langs :is(button,a) { padding-inline:6px; }
+}
 /* 12-11: "Ask your second brain" belongs to the demo: the arrow points at it (down on phones),
    pointing at the button lights the demo up, and until the first click it nudges now and then */
 #tryIt img { width:30px; height:30px; margin:-4px 0; }

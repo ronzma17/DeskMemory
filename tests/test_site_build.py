@@ -76,6 +76,9 @@ def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
         assert f'<link rel="canonical" href="{build_site.ORIGIN}{route}">' in page
         assert f'<html lang="{code}"' in page
         assert page.index('id="demo"') < page.index('id="recallTitle"') < page.index('id="download"') < page.index('id="privacy"')
+        assert not re.search(r'<section\b[^>]*class="[^"]*\bonline\b', body(page))
+        assert 'id="onlineTitle"' not in body(page)
+        assert 'id="online-cost"' in body(page)
         assert 'href="#iphone"' in body(page) and 'id="iphone"' in body(page)
         for field in ("phoneName", "phoneTitle", "phoneSend", "phoneSearch", "phoneRelease"):
             assert build_site.esc(t[field]) in body(page)

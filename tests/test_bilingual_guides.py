@@ -34,8 +34,13 @@ def test_multilingual_guide_routes_and_visible_faq(tmp_path):
             assert f'<h1>{web.esc((web.GUIDES[slug] if slug else web.GUIDE_LABELS)[lang]["title"])}</h1>' in guide
             for key, (_, alt, *_) in web.PAGES.items():
                 assert f'hreflang="{alt}" href="{web.ORIGIN}{web.guide_path(key, slug)}"' in guide
-                if key != lang:
-                    assert f'href="{web.guide_path(key, slug)}" lang="{alt}">{web.GUIDE_LABELS[key]["language"]}</a>' in guide
+            other = "zhs" if lang == "en" else "en"
+            switcher = guide.split('id="langs"', 1)[1].split("</header>", 1)[0].split("</div>", 1)[0]
+            links = re.findall(r'<a\b([^>]*)>(.*?)</a>', switcher, re.S)
+            assert len(links) == 1
+            attrs, caption = links[0]
+            assert f'href="{web.guide_path(other, slug)}"' in attrs
+            assert re.sub(r"<[^>]+>", "", caption).strip() == ("中文" if other == "zhs" else "English")
             if slug:
                 for heading, detail in web.GUIDES[slug][lang]["steps"]:
                     assert f'<h2>{web.esc(heading)}</h2><p>{web.esc(detail)}</p>' in guide

@@ -138,13 +138,13 @@ GUIDE_LABELS = {
         "example": "Example", "reference": "Reference", "next": "Read next",
     },
     "zhs": {
-        "language": "简体中文", "switch": "语言", "title": "电脑使用记录与工作回顾指南",
+        "language": "中文", "switch": "语言", "title": "电脑使用记录与工作回顾指南",
         "intro": "找回刚关掉的网页、昨天的文件，或这一周做过的事。从你还记得的那一点开始。",
         "caption": "示例数据 · 点击放大，界面以安装版本为准。",
         "example": "举个例子", "reference": "参考资料", "next": "接着读",
     },
     "zht": {
-        "language": "繁體中文", "switch": "語言", "title": "電腦使用記錄與工作回顧指南",
+        "switch": "語言", "title": "電腦使用記錄與工作回顧指南",
         "intro": "想找回剛關掉的網頁、昨天的檔案，或回顧這週做了什麼？從還記得的線索開始找。",
         "caption": "簡體中文介面範例 · 點選放大，畫面依安裝版本而異。",
         "example": "舉個例子", "reference": "參考資料", "next": "接著讀",
@@ -187,8 +187,7 @@ def guide_page(lang, slug, t):
         content += '</div>'
     alternates = ''.join(f'<link rel="alternate" hreflang="{v[1]}" href="{ORIGIN}{guide_path(k, slug)}">\n'
                          for k, v in PAGES.items())
-    switches = ' · '.join(f'<a href="{guide_path(k, slug)}" lang="{v[1]}">{esc(GUIDE_LABELS[k]["language"])}</a>'
-                          for k, v in PAGES.items() if k != lang)
+    other = "zhs" if lang == "en" else "en"
     crumbs = [("DeskMemory", home), (t["navGuides"], hub)]
     if slug:
         crumbs.append((title, path))
@@ -219,7 +218,8 @@ def guide_page(lang, slug, t):
 <body class="reading">
 <header><div class="wrap">
 <a class="brand" href="{home}"><img class="px" src="/img/brain.png" alt=""><span>DeskMemory</span></a>
-<div class="guideLanguages" role="group" aria-label="{esc(labels['switch'])}">{switches}</div>
+<div id="langs" role="group" aria-label="{esc(labels['switch'])}">
+<a href="{guide_path(other, slug)}" lang="{PAGES[other][1]}">{esc(GUIDE_LABELS[other]["language"])}</a></div>
 <a class="btn-dark" href="{home}#download">{esc(t['download'])}</a></div></header>
 <main class="wrap{' article' if slug else ''}">
 <a href="{back}">← {esc(label)}</a>
