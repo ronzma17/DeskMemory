@@ -56,7 +56,7 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None
     grabs = []
     rnd = random.Random(1)
 
-    def grab(_mon):
+    def grab(_mon, game=False):
         app, title, pic = script(clock.t - start)
         grabs.append((round(clock.t - start), app))
         if video:                                    # every frame very different

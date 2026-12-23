@@ -709,7 +709,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     before = visible_windows()
                     if not permitted():
                         raise _FrameCancelled()
-                    img, ox, oy = grab_screen(cfg.monitor)
+                    img, ox, oy = grab_screen(cfg.monitor, game=True) if pacer.playing else grab_screen(cfg.monitor)
                     windows = visible_windows()
                     if not permitted() or active_window() != (app, title):
                         raise _FrameCancelled()
@@ -783,7 +783,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 require_permitted()
                                 t0 = time.perf_counter()
                                 phase = "ocr"
-                                text, lines = ocr.recognize_full(img, langs.pick(title))
+                                with busy.few_cores() if pacer.playing else suppress():
+                                    text, lines = ocr.recognize_full(img, langs.pick(title))
                                 require_permitted()
                                 phase = "database"
                                 ocr_ms = (time.perf_counter() - t0) * 1000

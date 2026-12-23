@@ -3,9 +3,10 @@
     python tools/game_check.py              # all parts, about 4 minutes
     python tools/game_check.py --parts 2,5  # some again
 
-Each part does one thing every 5 seconds for 30 seconds: today's screenshot (GDI), two newer ways to take
-one, today's text recognition, and a gentler one. Beeps say which part begins. The pictures stay in memory;
-only times and the state of the screen are written, to game_check.txt. Needs `pip install "dxcam[cv2,winrt]"`.
+Each part does one thing every 5 seconds for 30 seconds: today's screenshot (GDI), ours without waiting
+(dxgi.py), Windows.Graphics.Capture, today's text recognition, and a gentler one. Beeps say which part
+begins. The pictures stay in memory; only times and the state of the screen are written, to game_check.txt.
+Windows.Graphics.Capture needs `pip install "dxcam[cv2,winrt]"`.
 """
 from __future__ import annotations
 
@@ -37,8 +38,14 @@ def screen_state() -> str:
     return f"占满全屏={busy.fullscreen_in_front()} 独占全屏={q.value == 3} 识别为游戏={busy.game_in_front()}"
 
 
+def ours():
+    from deskmemory import dxgi
+    from deskmemory.display import front_window_center
+    return dxgi.grab(front_window_center() or (0, 0))[0]
+
+
 def newer(backend: str):
-    """One picture through DXGI duplication or Windows.Graphics.Capture, opened and closed each time."""
+    """One picture through Windows.Graphics.Capture, opened and closed each time."""
     import dxcam
 
     def take():
@@ -54,23 +61,6 @@ def newer(backend: str):
         finally:
             cam.release()
     return take
-
-
-def gentle(work, cores: int = 2):
-    """The same work on a few processor cores, at the lowest priority."""
-    import psutil
-    me = psutil.Process()
-
-    def run():
-        nice, where = me.nice(), me.cpu_affinity()
-        me.cpu_affinity(where[-cores:])
-        me.nice(psutil.IDLE_PRIORITY_CLASS)
-        try:
-            return work()
-        finally:
-            me.nice(nice)
-            me.cpu_affinity(where)
-    return run
 
 
 def dark(img) -> bool:
@@ -107,6 +97,7 @@ def main() -> int:
         return 1
     make_dpi_aware()
     import psutil
+    from deskmemory import busy
     from deskmemory.capture import grab_screen
     from deskmemory.ocr import MultiOcr
     if any((p.info["name"] or "").lower() == "deskmemory.exe" for p in psutil.process_iter(["name"])):
@@ -124,9 +115,13 @@ def main() -> int:
         ocr.forget()                                   # a new frame of a game has no known lines either
         ocr.recognize_full(seen[0])
 
+    def light(work):
+        with busy.few_cores():
+            work()
+
     parts = {1: ("什么都不做", lambda: None), 2: ("现在的截图方式（GDI）", shot),
-             3: ("新方式 A（DXGI）", lambda: newer("dxgi")()), 4: ("新方式 B（Windows Graphics Capture）", lambda: newer("winrt")()),
-             5: ("现在的文字识别", read), 6: ("轻一点的文字识别（2 个核心，最低优先级）", gentle(read))}
+             3: ("新方式 A（DXGI）", ours), 4: ("新方式 B（Windows Graphics Capture）", lambda: newer("winrt")()),
+             5: ("现在的文字识别", read), 6: ("轻一点的文字识别（2 个核心，最低优先级）", lambda: light(read))}
     say(f"Windows {platform.version()}，{psutil.cpu_count()} 个逻辑核心，识别语言 {', '.join(ocr.languages)}")
     input("先进入游戏（训练模式就行）。准备好后切回这里按回车，再马上切回游戏。")
     print(f"{FIRST} 秒后开始。响几声就是第几段，请记住哪几段会一顿一顿。", flush=True)

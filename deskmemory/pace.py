@@ -68,6 +68,11 @@ class Pace:
             except Exception:
                 self._game = False
 
+    @property
+    def playing(self) -> bool:
+        """A game, or something else full screen, is in front: what we do must not be felt."""
+        return self._game or self._full
+
     def took(self, seconds: float) -> None:
         """How long the last kept screenshot took, grab to text."""
         self.shot = seconds if not self.shot else self.shot * 0.6 + seconds * 0.4

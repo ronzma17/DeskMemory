@@ -69,18 +69,26 @@ def pick_monitor(monitor_index: int, monitors: list[dict]) -> int:
     return monitor_index if 0 <= monitor_index < len(monitors) else 1
 
 
-def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
+def grab_screen(monitor_index: int = FOLLOW, game: bool = False) -> tuple[Image.Image, int, int]:
     """Screenshot + the monitor's top-left corner on the desktop.
 
     Window positions from Windows are in desktop coordinates; with two screens
     the primary one may not start at (0, 0), so we need the offset to line them up.
     With two screens it photographs the one you are working on (12-08: before, always
     the main one, so a window on screen 2 was saved with a picture of screen 1).
+    game: one is running, so take the picture the way that doesn't hold it up (dxgi.py), if that works here.
     """
     import sys
     if sys.platform == "darwin":            # 12-13: ScreenCaptureKit, the main display, real pixels
         from .mac_native import grab_display
         return grab_display(monitor_index)
+    if game and sys.platform == "win32" and monitor_index == FOLLOW:
+        from . import dxgi
+        from .display import front_window_center
+        try:
+            return dxgi.grab(front_window_center() or (0, 0))
+        except OSError:                     # the usual way still works
+            pass
     with new_mss() as sct:
         monitor = sct.monitors[pick_monitor(monitor_index, sct.monitors)]
         raw = sct.grab(monitor)
