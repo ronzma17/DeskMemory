@@ -348,8 +348,8 @@ def auto_model(plan, body, choices):
             if not isinstance(msg, dict) or msg.get("role") != "user":
                 continue
             parts = msg.get("parts")
-            question = " ".join(p["text"] for p in parts if isinstance(p, dict)
-                                and isinstance(p.get("text"), str)) if isinstance(parts, list) else ""
+            question = " ".join(p["text"] for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)
+                                and not p["text"].startswith(scope.MEMORIES)) if isinstance(parts, list) else ""
             q = question.split("[Attached file:", 1)[0].strip().lower()
             if not q:
                 continue
@@ -360,6 +360,10 @@ def auto_model(plan, body, choices):
                 target = FLASH
             elif re.search(r"查找|查询|查詢|找|搜|哪里|哪裡|在哪|\b(find|search|where|look up)\b", q):
                 target = FLASH_LITE if re.search(r"所有|全部|批量|\b(all|emails|messages)\b", q) else HAIKU
+            elif len(q) <= 200 and re.match(
+                    r"(?:请|請|麻烦|麻煩|帮我|幫我|你|要)*(?:记住|記住|记下|記下|记一下|記一下|忘掉|忘了|忘记|忘記|别忘|別忘)|"
+                    r"(?:please |can you |could you )?(?:remember|don'?t forget|forget|note that|keep in mind)\b", q):
+                target = HAIKU             # noting one thing down needs no bigger model
             break
     manual = manual_models()
     return next((m for m in [target, default, *choices] if m in choices and m not in manual), "")
@@ -5073,10 +5077,20 @@ def _claude_search():
 
 
 def _features(plan):
-    """What this server offers the app for this plan. Older servers send nothing."""
+    """What this server offers the app for this plan. Older servers send nothing.
+    memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
+    past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
-    return ["assistant"] + (["auto_web"] if _claude_search() else [])
+    return (["assistant"] + (["auto_web"] if _claude_search() else []) + ["memory"]
+            + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
+
+
+def _assistant_tools(features):
+    """What the assistant may ask the app to run, besides the searches of this computer."""
+    return ((scope.WEB_TOOLS if "auto_web" in features else [])
+            + (scope.MEMORY_TOOLS if "memory" in features else [])
+            + (scope.CHAT_TOOLS if "past_chats" in features else []))
 
 
 def _web_queries(grounding):
@@ -5136,8 +5150,9 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz, assistant=False):
+def _memory_request(upstream, tz, features=()):
     """Build Ask/Chat instructions and function definitions here, including for old clients."""
+    assistant = "assistant" in features
     contents = upstream.get("contents", [])
     if not isinstance(contents, list) or any(
         not isinstance(row, dict) or row.get("role") not in ("user", "model")
@@ -5171,7 +5186,7 @@ def _memory_request(upstream, tz, assistant=False):
     if tools:
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
-        known = scope.TOOLS + (scope.WEB_TOOLS if assistant and _claude_search() else [])
+        known = scope.TOOLS + (scope.WEB_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5181,6 +5196,8 @@ def _memory_request(upstream, tz, assistant=False):
                 if not isinstance(declaration, dict) or str(declaration.get("name")) not in known_names:
                     raise HTTPException(400, "Unknown memory tool")
                 names.add(declaration["name"])
+        # What the plan no longer includes is left out: a subscription can end between two questions.
+        names &= {t["name"] for t in scope.TOOLS + _assistant_tools(features)}
         if not names:
             raise HTTPException(400, "Missing memory tools")
         upstream["tools"] = [{"functionDeclarations": [t for t in known if t["name"] in names]}]
@@ -5188,9 +5205,11 @@ def _memory_request(upstream, tz, assistant=False):
     system = (scope.SYSTEM.format(today=today) if tools or turn.searched
               else scope.NO_TOOLS + f"\nToday is {today}.")
     if assistant:
-        # The last round has no tools, but may have to answer from web results.
+        # The last round has no tools, but may have to answer from web results or memories.
         web = scope.WEB_TOOL in names if tools else None
-        system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web)
+        memory = turn.remembers or (bool(names & scope.MEMORY_NAMES) if tools else None)
+        system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web, memory=memory,
+                                        chats=bool(tools) and scope.CHATS_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
@@ -5351,7 +5370,7 @@ async def step(request: Request, authorization: str | None = Header(None),
             "Include the full ID#tag if supplied. Never substitute a peak or current rank for rank at match time. "
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
-        turn = _memory_request(upstream, tz_of(x_tz_offset), body.get("assistant") is True and _assistant_on())
+        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if body.get("assistant") is True else ())
     if turn:
         notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
                                  assistant=turn.assistant)
@@ -5469,6 +5488,69 @@ def _public_search(user, plan, query, tz):
                 **_status(user, plan, tz), "points": charged, "credits_spent": from_pack, "usd": round(usd, 5)}
     finally:
         usage.lease(user, ticket)
+
+
+def _memory_cap(plan):
+    """What remembering may cost us for one account and month, in millionths of a dollar. For Max it is
+    about 10,000 messages. The others only add and import memories, which takes far less."""
+    return round(float(env("RELAY_MEMORY_USD", "2")) * {"max": 1, "pro": .25}.get(plan["name"], .05) * 1e6)
+
+
+@app.post("/v1/remember")
+async def remember(request: Request, authorization: str | None = Header(None)):
+    """What is worth remembering in the user's own words, or in which questions a memory matters.
+    It costs the user nothing, and nothing of it is stored here."""
+    if notice := await run_in_threadpool(_paused, "ai"):
+        return notice
+    user = user_of(authorization)
+    body = await _body(request)
+    plan = plan_of(user, account(user))
+    if ("memory" if body.get("task") == "cues" else "auto_memory") not in _features(plan):
+        raise HTTPException(402, "Not included in this plan")
+    try:
+        system, message, most = scope.learning(body)
+    except ValueError:
+        raise HTTPException(400, "Nothing to remember in this request") from None
+    return await run_in_threadpool(_remember, user, plan, body, system, message, most)
+
+
+def _remember(user, plan, body, system, message, most):
+    usage, day, month = get_usage(), period_key("day"), "memory-" + period_key("month")
+    free = plan["name"] not in PAID
+    if free and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
+        raise HTTPException(503, "DeskMemory's free AI is very busy today")
+    model = HAIKU if _claude_search() else cheapest_model()
+    upstream = {"systemInstruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "user", "parts": [{"text": message}]}],
+                "generationConfig": {"maxOutputTokens": most, "thinkingConfig": {"thinkingLevel": "low"}}}
+    # Hold the most this request can cost, so that several at once can't go over the limit.
+    prompt = len(json.dumps(upstream, ensure_ascii=False).encode()) + 256
+    held = math.ceil(request_cost(model, {"promptTokenCount": prompt, "cacheWriteTokenCount": prompt,
+                                          "candidatesTokenCount": most})[0] * 1e6)
+    try:
+        usage.take(user, _memory_cap(plan), held, month)
+    except HTTPException:
+        raise HTTPException(429, "memory limit reached") from None
+    spent = 0
+    try:
+        status, data = forward(model, upstream)
+        if status != 200:                  # never pass on our own key's 401 as the user's
+            raise HTTPException(status if status in (429, 503, 504) else 502, "the AI didn't answer")
+        meta = data.get("usageMetadata") or {}
+        usd = request_cost(model, meta)[0]
+        spent = math.ceil(usd * 1e6)
+    finally:
+        usage.charge(user, spent - held, month)
+    _record_member_cost(usage, user, plan, _points_period(plan), usd)
+    if free:
+        usage.charge("_free_usd", spent, "usd-" + day)
+    try:
+        usage.add_tokens(user, model, int(meta.get("promptTokenCount", 0)), int(meta.get("candidatesTokenCount", 0))
+                         + int(meta.get("thoughtsTokenCount", 0)), int(meta.get("cachedContentTokenCount", 0)), usd)
+    except Exception:
+        pass   # the statistics must never break an answer
+    parts = (((data.get("candidates") or [{}])[0] or {}).get("content") or {}).get("parts") or []
+    return scope.learned(body, "".join(p.get("text") or "" for p in parts if not p.get("thought")))
 
 
 def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
