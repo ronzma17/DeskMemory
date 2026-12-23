@@ -14,8 +14,9 @@ from functools import lru_cache
 from .subjects import SUBJECTS
 from .textnorm import normalize
 
-MAX_PICKED = 24            # besides pinned ones and how to answer
-MAX_TOKENS = 1500
+MAX_PICKED = 40            # besides pinned ones and how to answer
+MAX_TOKENS = 2500
+ALL_TOKENS = 4000          # "what do you know about me"
 ENOUGH = 1.5               # score a memory needs when the question is about the user's own life
 ENOUGH_GENERAL = 2.6       # ... and when it could be anybody's ("what does this word mean")
 
@@ -421,15 +422,15 @@ def pick(question: str, rows: list[dict], *, keep=()) -> list[dict]:
         return []
     always = [r for r in rows if r.get("pinned") or "style" in subjects(r["text"], r.get("kind", ""), r.get("cues") or "")]
     if _ALL.search(_plain(question)):
-        chosen, limit = always + [r for r in rows if r not in always], len(rows)
+        chosen, limit, left = always + [r for r in rows if r not in always], len(rows), ALL_TOKENS
     else:
         general = _Question(question, _names(rows)).general
         enough = ENOUGH_GENERAL if general else ENOUGH
         ranked = rank(question, rows)
         chosen = always + [r for r in rows if r["id"] in keep and r not in always]
         chosen += [r for score, r in ranked if score >= enough and r not in chosen][:MAX_PICKED]
-        limit = MAX_PICKED + len(always)
-    out, left = [], MAX_TOKENS
+        limit, left = MAX_PICKED + len(always), MAX_TOKENS
+    out = []
     for row in chosen[:limit]:
         size = tokens(row["text"])
         if size > left:

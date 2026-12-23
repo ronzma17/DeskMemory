@@ -76,7 +76,7 @@ def test_everything_when_asked_what_it_knows():
     for question in ("What do you know about me?", "你都记得我什么", "你對我了解多少"):
         assert len(ids(question, have)) == 40
     long = [one(i, "x" * 280) for i in range(400)]
-    assert sum(recall.tokens(r["text"]) for r in recall.pick("你都记得我什么", long)) <= recall.MAX_TOKENS
+    assert sum(recall.tokens(r["text"]) for r in recall.pick("你都记得我什么", long)) <= recall.ALL_TOKENS
 
 
 def test_the_text_to_translate_is_not_a_question_about_you():

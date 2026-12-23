@@ -7,6 +7,7 @@ this" changes nothing.
 """
 from __future__ import annotations
 
+import json
 import re
 import secrets
 from collections import Counter
@@ -16,9 +17,10 @@ from server import memory_scope as scope
 
 from . import memories, recall
 
-FOUND = 20             # memories in one answer to recall_memories
+FOUND = 30             # memories in one answer to recall_memories
+ROOM = 3400            # characters of them (ask.MAX_RESULT_CHARS)
 CLOSE = 10             # memories to compare a "remember that..." with
-CHANGES = 10           # in one question
+CHANGES = 30           # in one question
 
 # The words of somebody who wants something remembered, corrected or forgotten. Simplified Chinese:
 # the message is brought to that first. 记录 and 日记 are not among them.
@@ -120,7 +122,14 @@ class Notebook:
         found = [r for score, r in recall.rank(query, rows)[:FOUND] if score > .7]
         if not found:
             return {"results": [], "hint": "Nothing is remembered about that." if rows else "Nothing is remembered yet."}
-        return {"results": [{"number": self._number(r["id"]), "noted": self._noted(r), "text": r["text"]} for r in found]}
+        fit, left = [], ROOM
+        for r in found:
+            left -= len(json.dumps(r["text"], ensure_ascii=False)) + 50
+            if left < 0:
+                break
+            fit.append({"number": self._number(r["id"]), "noted": self._noted(r), "text": r["text"]})
+        more = len(found) - len(fit)
+        return {"results": fit, **({"hint": f"{more} more fit this. Ask with more exact words to see them."} if more else {})}
 
     def save(self, args: dict) -> dict:
         text, hidden = memories.clean(args.get("text"))

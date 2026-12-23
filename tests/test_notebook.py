@@ -157,6 +157,14 @@ def test_the_ai_can_look_for_more(run, store):
     assert result(seen)["results"] == []
 
 
+def test_long_memories_are_found_whole_or_not_at_all(run, store):
+    memories.add_many(store, [{"text": f'运动：第 {i} 周 "强度" ' + "慢跑和拉伸" * 50} for i in range(30)], "import:chatgpt")
+    _, seen, _ = run("帮我看看这周怎么过", [call("recall_memories", query="运动 慢跑")], [text("好。")])
+    found = result(seen)
+    assert 8 < len(found["results"]) < 30 and all(r["text"].endswith("慢跑和拉伸" * 50) for r in found["results"])
+    assert found["hint"].startswith(f"{30 - len(found['results'])} more")
+
+
 def test_numbers_are_taken_out_of_the_answer_but_never_out_of_code(store):
     spicy, _ = memories.add(store, "妈妈不吃辣", "person")
     flat, _ = memories.add(store, "住在杭州滨江")
