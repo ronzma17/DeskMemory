@@ -1,4 +1,5 @@
 """To-dos and calendars copied from other apps and kept up to date. Made-up content only."""
+import ctypes
 import sys
 import time
 import urllib.error
@@ -25,11 +26,15 @@ def store(tmp_path):
 
 @pytest.fixture
 def new_york(monkeypatch):
-    monkeypatch.setenv("TZ", "America/New_York")
-    time.tzset()
+    """A computer in New York."""
+    def read_again():
+        time.tzset() if hasattr(time, "tzset") else ctypes.CDLL("ucrtbase")._tzset()     # Windows: Python has no name for it
+    monkeypatch.setenv("TZ", "EST5EDT")
+    read_again()
+    assert datetime(2026, 12, 24).astimezone().utcoffset() == timedelta(hours=-5)
     yield
     monkeypatch.undo()
-    time.tzset()
+    read_again()
 
 
 def reminder(key, title="Buy milk", **kw):
