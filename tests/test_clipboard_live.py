@@ -75,11 +75,11 @@ def test_shortcut_edits_merge_disable_reset_and_restart(desktop):
         with pytest.raises(ValueError, match="shortcut_conflict"):
             save("paste1", bad)
     assert "paste1" not in save("paste1", None)
-    assert api.clips.clip_keys["paste1"] == "Alt+Shift+1"
+    assert api.clips.clip_keys["paste1"] == "Alt+1"
     api.clips.close()
     api.clips = clipboard.Clipboard(api, desktop.url)
     assert api.clips.clip_keys["paste2"] == "Ctrl+Alt+8"
     assert api.clips.history.prefs["ai"] == "0"
     api.set_settings({"shortcuts": {}})
-    assert api.clips.clip_keys["paste2"] == "Alt+Shift+2"
+    assert api.clips.clip_keys["paste2"] == "Alt+2"
     assert json.loads(privacy.load_settings(api.data_dir).shortcuts) == {}

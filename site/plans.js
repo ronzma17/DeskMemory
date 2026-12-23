@@ -67,7 +67,7 @@ const DeskPlans = (() => {
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
       "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Monthly and yearly plans refresh Credits each month on the subscription date and time (UTC). Shorter months use the last day if needed. Unused plan Credits do not roll over.",
-      "<b>Online</b> Desktop 1.0.2 and later charge 20 Credits per distinct search query in the final sourced answer, including AI use. Two queries cost 40. Without usable sources, only AI use is charged. Check the rate before confirming on older versions.",
+      "<b>Online</b> Desktop 1.0.2 and later charge 20 Credits per distinct search query in the final sourced answer, including AI use. Two queries cost 40. Without usable sources, only AI use is charged. Earlier versions use the rate shown in the app.",
       "<b>Low balance.</b> On desktop 1.0.2 and later, the current step pauses until you have enough Credits. After a monthly refresh or one-time purchase, choose Continue once your balance is verified.",
       "<b>AI updates.</b> Daily summaries, weekly reports and to-do checks share a daily run limit and budget. Long inputs can exhaust the budget sooner. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits. New limits apply when you resubscribe or change plans or billing cycles. Adding Credits does not raise these limits.",
       { app: "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. ",
@@ -144,7 +144,7 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
       "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。月付和年付均按订阅日期和时间（UTC）每月重置点数。当月没有对应日期时在月末重置。套餐点数不结转。",
-      "<b>Online</b> 桌面版 1.0.2 起，有可用来源时按最终结果中的不同搜索词计费，每个 20 点，两个共 40 点，已含 AI 用量。没有可用来源时只扣 AI 用量。旧版按确认框显示的价格计费。",
+      "<b>Online</b> 桌面版 1.0.2 起，有可用来源时按最终结果中的不同搜索词计费，每个 20 点，两个共 40 点，已含 AI 用量。没有可用来源时只扣 AI 用量。更早版本按应用内显示的价格计费。",
       "<b>点数不足</b> 桌面版 1.0.2 起，余额不足时会暂停当前步骤。等每月点数重置或一次性加购，确认余额足够后点击「继续」。",
       "<b>AI 整理</b> 每日小结、周报和待办检查共用每日次数与预算。内容越多，越可能先用完预算。此前已领取的礼包和同周期的原套餐续费保留原额度。重新订阅、换套餐或更改付费周期后适用新额度。加购点数不增加整理额度。",
       { app: "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。",
@@ -221,7 +221,7 @@ const DeskPlans = (() => {
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
       "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。月付和年付皆按訂閱日期和時間（UTC）每月重設點數。當月沒有對應日期時在月底重設。方案點數不累計到下個月。",
-      "<b>Online</b> 桌面版 1.0.2 起，有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，兩個共 40 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。舊版依確認視窗顯示的價格計費。",
+      "<b>Online</b> 桌面版 1.0.2 起，有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，兩個共 40 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。更早版本依應用程式內顯示的價格計費。",
       "<b>點數不足</b> 桌面版 1.0.2 起，餘額不足時會暫停目前的步驟。等每月點數重設或一次加購，確認餘額足夠後點選「繼續」。",
       "<b>AI 整理</b> 每日小結、週報和待辦檢查共用每日次數與預算。內容越多，越可能先用完預算。先前已領取的禮包和同週期的原方案續訂保留原額度。重新訂閱、變更方案或付款週期後適用新額度。加購點數不會增加整理額度。",
       { app: "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。",

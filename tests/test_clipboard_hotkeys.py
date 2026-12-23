@@ -15,10 +15,10 @@ from deskmemory import clipboard, hotkey, mac_clipboard, mac_keys, privacy
 
 @pytest.mark.parametrize("mac", [False, True])
 def test_default_mappings_disable_one_and_swap_two(mac):
-    defaults = {i: "Alt+Shift+" + key for i, key in enumerate("V123456789", 1)}
+    defaults = {i: "Alt+" + key for i, key in enumerate("V123456789", 1)}
     assert hotkey.clip_bindings("", mac=mac) == defaults
     assert hotkey.clip_keys("not json") == hotkey.CLIP_DEFAULTS
-    custom = json.dumps({"paste1": "Alt+Shift+2", "paste2": "Alt+Shift+1", "paste3": ""})
+    custom = json.dumps({"paste1": "Alt+2", "paste2": "Alt+1", "paste3": ""})
     defaults[2], defaults[3] = defaults[3], defaults[2]
     del defaults[4]
     assert hotkey.clip_bindings(custom, mac=mac) == defaults
@@ -29,7 +29,7 @@ def test_default_mappings_disable_one_and_swap_two(mac):
 def test_reject_duplicate_reserved_and_invalid_physical_keys(mac):
     for key in ("Ctrl+C", "Ctrl+V", "Ctrl+X", "Cmd+C", "Cmd+V", "Cmd+X",
                 "F5", "Alt+F4", "A", "Shift+A", "Alt+Alt+K", "Ctrl+F²",
-                "Shift+Alt+V", "Shift+Alt+2", "Shift+Alt+S"):
+                "Alt+V", "Alt+2", "Alt+`", "Alt+P", "Alt+M"):
         merged = json.dumps({"paste1": key})
         assert 2 not in hotkey.clip_bindings(merged, mac=mac), key
         assert not hotkey.valid_shortcut_edit(merged, "paste1", mac=mac), key
@@ -48,7 +48,7 @@ def test_conflict_with_app_defaults_and_customizations_both_directions(mac):
         merged = json.dumps({"clipboard": "Alt+Ctrl+J", action: "Ctrl+Alt+J"})
         for changed in ("clipboard", action):
             assert not hotkey.valid_shortcut_edit(merged, changed, mac=mac)
-    assert hotkey.valid_shortcut_edit('{"clipboard":"","quick":"Alt+Shift+V"}', "quick", mac=mac)
+    assert hotkey.valid_shortcut_edit('{"clipboard":"","quick":"Alt+V"}', "quick", mac=mac)
 
 
 def test_mac_app_control_and_command_aliases_only_in_webview():
@@ -64,11 +64,11 @@ def test_win_tray_follows_clipboard_reservations(monkeypatch):
     monkeypatch.setattr(hotkey, "BINDINGS", {2: ("quick", state)})
     user = NS(RegisterHotKey=Mock(return_value=True), UnregisterHotKey=Mock())
     held = {}
-    hotkey.register(user, '{"quick":"Shift+Alt+1"}', held)
+    hotkey.register(user, '{"quick":"Alt+1"}', held)
     user.RegisterHotKey.assert_not_called()
-    hotkey.register(user, '{"quick":"Shift+Alt+1","paste1":"Ctrl+Alt+J"}', held)
-    user.RegisterHotKey.assert_called_once_with(None, 2, *hotkey.parse("Alt+Shift+1"))
-    hotkey.register(user, '{"quick":"Shift+Alt+1"}', held)
+    hotkey.register(user, '{"quick":"Alt+1","paste1":"Ctrl+Alt+J"}', held)
+    user.RegisterHotKey.assert_called_once_with(None, 2, *hotkey.parse("Alt+1"))
+    hotkey.register(user, '{"quick":"Alt+1"}', held)
     user.UnregisterHotKey.assert_called_once_with(None, 2)
     assert not state["ok"]
 
@@ -77,10 +77,10 @@ def test_mac_tray_follows_clipboard_reservations(monkeypatch):
     monkeypatch.setattr(hotkey, "BINDINGS", {2: ("quick", {})})
     bindings = Mock()
     monkeypatch.setattr(mac_keys, "Bindings", lambda *_: bindings)
-    settings = iter(['{"quick":"Shift+Alt+1"}', '{"quick":"Shift+Alt+1","paste1":""}'])
+    settings = iter(['{"quick":"Alt+1"}', '{"quick":"Alt+1","paste1":""}'])
     stop = NS(is_set=Mock(side_effect=[False, False, True]), wait=Mock())
     mac_keys.run(lambda: next(settings), None, stop, Mock(), None)
-    assert [x.args[0] for x in bindings.update.call_args_list] == [{}, {2: "Shift+Alt+1"}]
+    assert [x.args[0] for x in bindings.update.call_args_list] == [{}, {2: "Alt+1"}]
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ def test_status_saved_on_startup_updated_while_disabled_and_failed_keys(panel):
     assert status["shortcuts"] and len(status["clipKeys"]) == 10
     assert status["clipKeys"]["paste1"] == "Ctrl+Alt+J"
     assert status["clipKeys"]["paste2"] == ""
-    saved = panel.clip_shortcuts
+    saved = clipboard.shortcut_request(panel, True)
     panel._report_shortcuts(saved, set(range(4, 11)))
     result = panel.command({"action": "status"}, "")
     assert result["failed"] == ["V", "1"]
@@ -117,6 +117,115 @@ def test_status_saved_on_startup_updated_while_disabled_and_failed_keys(panel):
     assert latest["version"] > disabled["version"]
     assert not latest["shortcuts"] and not latest["clipFailed"]
     assert latest["clipKeys"]["paste1"] == "Ctrl+Alt+K"
+
+
+def test_panel_only_registration_respects_opt_out_and_only_reports_the_requested_key(panel):
+    prefs = panel.history.prefs
+    for state in ({"enabled": "0"}, {"paused": "1"}, {"keys": "0"}):
+        prefs.clear()
+        prefs.update(state)
+        assert clipboard.shortcut_request(panel, True) is None
+    prefs.clear()
+    assert clipboard.shortcut_request(panel, False) is None
+    initial = clipboard.shortcut_request(panel, True)
+    panel._report_shortcuts(initial, set())
+    assert panel.failed == ["V"]
+    panel._report_shortcuts(initial, {1})
+    assert not panel.failed
+    panel.history.set_history(True, False)
+    panel._report_shortcuts(initial, set())  # stale, even with identical shortcut settings
+    assert not panel.failed
+
+
+def test_mac_first_press_opens_only_then_registers_slots(panel, monkeypatch):
+    panel.history.prefs.clear()
+    panel.update_shortcuts("")
+    panel.toggle = Mock(side_effect=lambda: panel.history.set_history(True, False))
+    panel.history.slot_id = Mock()
+    board = Mock(return_value=NS(changeCount=lambda: 1))
+    monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=board)))
+    monkeypatch.setattr(mac_clipboard, "front", lambda: None)
+    mappings, pressed = [], []
+
+    def bind(_, handler):
+        pressed.append(handler)
+        def update(mapping, report):
+            mappings.append(mapping)
+            report(set(mapping))
+        return NS(update=update, close=Mock())
+
+    monkeypatch.setattr(mac_clipboard, "Bindings", bind)
+    steps = iter(range(4))
+    def wait(delay):
+        assert delay < 0.5
+        step = next(steps)
+        if step == 1:
+            assert not panel.failed
+            board.assert_not_called()
+            pressed[0](2)  # no paste until the full registrations are installed
+            pressed[0](1)
+            pressed[0](2)
+        if step == 2:
+            panel.history.set_history(False, False)
+            pressed[0](1)  # a queued event must not undo an explicit opt-out
+        return step == 3
+
+    monkeypatch.setattr(panel.stop, "wait", wait)
+    mac_clipboard.run(panel)
+    assert mappings == [{1: "Alt+V"}, hotkey.clip_bindings("", mac=True), {}]
+    panel.toggle.assert_called_once_with()
+    panel.history.slot_id.assert_not_called()
+    board.assert_called_once_with()
+
+
+def test_windows_first_press_opens_without_preparing_or_reading_history(panel, monkeypatch):
+    panel.history.prefs.clear()
+    panel.update_shortcuts("")
+    panel.toggle = Mock(side_effect=lambda: panel.history.set_history(True, False))
+    panel._maintain = Mock()
+    panel.history.slot_id = Mock()
+    held, snapshots, events = {}, [], []
+    sequence = Mock(return_value=1)
+
+    def register(_, i, mods, vk):
+        held[i] = mods, vk
+        return True
+
+    def wake(*args):
+        snapshots.append(dict(held))
+        if len(snapshots) == 2:
+            assert not panel.failed
+            panel._maintain.assert_called_once_with(False)
+            sequence.assert_not_called()
+            events.extend([2, 1])
+        if len(snapshots) == 4:
+            panel.history.set_history(False, False)
+        if len(snapshots) == 5:
+            panel.stop.set()
+
+    def peek(msg, *args):
+        if not events:
+            return False
+        i = events.pop(0)
+        mods, vk = hotkey.parse("Alt+V" if i == 1 else "Alt+1")
+        msg._obj.wParam = i
+        msg._obj.lParam = (vk << 16) | (mods & 0xF)
+        return True
+
+    user = NS(RegisterHotKey=register, UnregisterHotKey=lambda _, i: held.pop(i),
+              MsgWaitForMultipleObjectsEx=wake, PeekMessageW=peek, GetClipboardSequenceNumber=sequence)
+    monkeypatch.setattr(clipboard, "sys", NS(platform="win32"))
+    monkeypatch.setattr(ctypes, "windll", NS(user32=user), raising=False)
+    monkeypatch.setitem(sys.modules, "win32clipboard", NS())
+    monkeypatch.setitem(sys.modules, "win32gui", NS(GetForegroundWindow=lambda: 123))
+    monkeypatch.setitem(sys.modules, "win32process", NS(GetWindowThreadProcessId=lambda _: (0, 5)))
+    panel.run()
+    assert snapshots[1] == snapshots[2] == {1: hotkey.parse("Alt+V")}
+    assert set(snapshots[3]) == set(range(1, 11))
+    assert not snapshots[4]
+    panel.toggle.assert_called_once_with()
+    panel.history.slot_id.assert_not_called()
 
 
 def test_mac_live_rebind_disable_and_drop_stale_press(panel, monkeypatch):
@@ -170,8 +279,8 @@ def test_windows_live_rebind_and_ignore_stale_queued_hotkey(panel, monkeypatch):
     def wake(*args):
         snapshots.append(dict(held))
         if len(snapshots) == 2:
-            panel.update_shortcuts('{"paste1":"Alt+Shift+2","paste2":"Ctrl+Alt+J"}')
-            events.extend(["Ctrl+Alt+J", "Alt+Shift+2"])
+            panel.update_shortcuts('{"paste1":"Alt+2","paste2":"Ctrl+Alt+J"}')
+            events.extend(["Ctrl+Alt+J", "Alt+2"])
         if len(snapshots) == 3:
             panel.history.setting("keys", "0")
         if len(snapshots) == 4:
@@ -200,7 +309,7 @@ def test_windows_live_rebind_and_ignore_stale_queued_hotkey(panel, monkeypatch):
     panel.copy = Mock(return_value=True)
     panel.run()
     assert snapshots[1][2] == snapshots[2][3] == hotkey.parse("Ctrl+Alt+J")
-    assert snapshots[2][2] == hotkey.parse("Alt+Shift+2")
+    assert snapshots[2][2] == hotkey.parse("Alt+2")
     assert not snapshots[3]
     panel.history.slot_id.assert_called_once_with(1)
     panel.copy.assert_called_once_with(77)

@@ -37,11 +37,12 @@ the app. Only remember the gist? Ask AI in plain words.
   your own screens and shows the screenshots it used.
 - **Your day at a glance.** A timeline of what you did and for how long, daily
   summaries and weekly reports, and to-dos it can pick up for you.
-- **One-key screenshots.** `Alt+Shift+S`: click a window to copy it, or drag an
+- **Screenshots.** Press <kbd>Alt</kbd> + <kbd>&#96;</kbd>, then click a window to copy it, or drag an
   area and mark it up with a pen, highlighter, shapes, arrows, mosaic or text.
-- **A clipboard that keeps multiple copies.** Turn it on in Settings and paste
-  any of them again quickly.
-- **Quick Search anywhere.** `Alt+Shift+M` opens a small search bar over any app.
+- **Clipboard.** Press `Alt+V` to open history and `Alt+1` through `Alt+9` to
+  paste a numbered item.
+- **Quick Search anywhere.** `Alt+M` opens a small search bar over any app.
+  `Alt+P` pauses or resumes recording. Use Option instead of Alt on Mac.
 - **Your library.** A gallery of screenshots by day, your own screenshots and
   uploads, files, favorites and notes, all searchable.
 
@@ -68,7 +69,9 @@ the app. Only remember the gist? Ask AI in plain words.
   `%LOCALAPPDATA%\DeskMemory` on Windows and
   `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
   overrides the location. Clipboard history uses a separate encrypted database
-  and stays out of DeskMemory backups.
+  and stays out of DeskMemory backups. Opening Clipboard for the first time
+  enables history and AI lookup. If you ask AI about copied items, matching
+  text may be sent to the model. You can turn off lookup or history in Clipboard settings.
 - **Smart storage** is built in. Use Settings → Storage to choose the
   capture interval, cleanup schedule and retention periods. Native screenshots
   keep their input dimensions, including 4K. Text screens favor lossless
@@ -87,10 +90,14 @@ the app. Only remember the gist? Ask AI in plain words.
   Background AI access. Spending Credits on suggested questions requires
   a separate opt-in in Settings → General.
 - **Optional online features.** Ask and Chats work independently of background
-  AI access. Sending a question can share its text,
-  recent messages, relevant records and selected attachment text with the model
-  provider. The Online button in Ask and Chats remembers your web search
-  preference. Each web search shares only the query you approve.
+  AI access. A regular AI question can share its text, recent messages,
+  relevant records and selected attachment text with the model provider.
+  Ask and Chat share and remember the **Online** setting. With Online on,
+  edit your question before pressing **Send**. This starts a web search
+  immediately, without a separate preview or confirmation. Only your typed
+  question goes through our server to Gemini for the search. Screen history,
+  earlier messages and attachments are excluded. Gemini may generate several
+  queries for Google Search. You can open the sources to check the answer.
   Google Drive backups and diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
   counts and technical details such as version, OS and code location.

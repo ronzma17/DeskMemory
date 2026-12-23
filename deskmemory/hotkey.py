@@ -11,13 +11,13 @@ import time
 from collections import Counter
 from typing import Callable
 
-DEFAULT = "Alt+Shift+P"
+DEFAULT = "Alt+P"
 ACTION = "pause"
-QUICK = "Alt+Shift+M"
-SNIP = "Alt+Shift+S"          # 12-15: take a screenshot (snip.py)
+QUICK = "Alt+M"
+SNIP = "Alt+`"          # 12-15: take a screenshot (snip.py)
 # Preserve the original native IDs (1 toggles the panel, 2..10 paste slots 1..9).
 CLIP_CODES = "V123456789"
-CLIP_DEFAULTS = {"clipboard": "Alt+Shift+V", **{f"paste{i}": f"Alt+Shift+{i}" for i in range(1, 10)}}
+CLIP_DEFAULTS = {"clipboard": "Alt+V", **{f"paste{i}": f"Alt+{i}" for i in range(1, 10)}}
 TRAY_DEFAULTS = {ACTION: DEFAULT, "quick": QUICK, "snip": SNIP}
 DEFAULTS = {**TRAY_DEFAULTS, **CLIP_DEFAULTS}
 # In-app defaults capable of colliding with a global shortcut (see KEYDEF).
@@ -45,6 +45,13 @@ def _shortcuts(text: str) -> dict:
     return mine if isinstance(mine, dict) else {}
 
 
+def migrate_shortcuts(shortcuts: str) -> str:
+    """Reset global keys once, preserving local shortcuts unless they block a new key."""
+    reserved = {key.casefold() for key in DEFAULTS.values()}
+    return json.dumps({name: key for name, key in _shortcuts(shortcuts).items()
+                       if name not in DEFAULTS and isinstance(key, str) and key.casefold() not in reserved})
+
+
 def combo_of(shortcuts: str, action: str = ACTION) -> str:
     """The chosen combo from the settings' shortcuts JSON ("" = the user turned it off)."""
     return str(_shortcuts(shortcuts).get(action, DEFAULTS.get(action, QUICK)))
@@ -56,7 +63,7 @@ def clip_keys(shortcuts: str) -> dict[str, str]:
 
 
 def parse(combo: str) -> tuple[int, int] | None:
-    """'Alt+Shift+P' -> (modifiers, virtual key) for RegisterHotKey, or None if it can't be one.
+    """'Alt+P' -> (modifiers, virtual key) for RegisterHotKey, or None if it can't be one.
     A single key needs Ctrl or Alt with it (a bare letter would stop you typing it anywhere),
     except F1-F24 and Pause, which nobody types."""
     *mods, key = (combo or "").split("+")
@@ -219,7 +226,7 @@ _MAC_SHIFT, _MAC_CTRL, _MAC_OPT, _MAC_CMD = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 
 
 def mac_parse(combo: str) -> tuple[int, str] | None:
-    """'Alt+Shift+M' -> (modifier flags, 'm'), or None if the Mac can't watch for it here."""
+    """'Alt+M' -> (modifier flags, 'm'), or None if the Mac can't watch for it here."""
     pair = parse(combo)                       # the same rules as on Windows
     parts = [p for p in (combo or "").split("+") if p]
     if not pair or not parts:

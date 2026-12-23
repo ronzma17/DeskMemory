@@ -1,4 +1,4 @@
-"""Take a screenshot (12-15), like WeChat's: press the shortcut (Alt+Shift+S by default), the
+"""Take a screenshot (12-15), like WeChat's: press the shortcut (Alt+` by default), the
 screen freezes and dims, and
 
 * click a window (it lights up under the mouse), or the desktop for the whole screen: edit, then click again to copy;

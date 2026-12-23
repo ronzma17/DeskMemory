@@ -20,8 +20,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Google Gemini. Long Haiku requests may be counted by Anthropic and answered by Gemini.
   We try to mask card numbers, secrets and one-time codes first. Detection can miss some. Our
   AI relay keeps usage and cost records but does not store questions or answers. Cost alerts use
-  an account code. Online sends the confirmed query to Gemini for Google Search, without attaching
-  local history. On iPhone, attached photos can go to Gemini.
+  an account code. In desktop Ask and Chat, sending with Online selected shares only the current
+  question with Gemini for Google Search. On iPhone, attached photos can go to Gemini.
 - Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
 - Cloud backup is optional. Encrypted backups go to the user's own Google Drive. The relay
   stores a recovery key protected by Google Cloud KMS so a signed-in user can restore.

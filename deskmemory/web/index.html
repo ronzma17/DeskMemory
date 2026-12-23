@@ -2261,10 +2261,26 @@
   .vbtn.vfav { font-size: 17px; } .vbtn.vfav.on { background: #FFD84D; color: #1d1d1b; }
 
   /* ---- chats page: list of conversations + the conversation, composer at the bottom ---- */
-  .chatpage { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; height: calc(100vh / var(--z, 1) - 158px); }
-  @media (max-width: 760px) { .chatpage { grid-template-columns: 1fr; height: auto; } .chatlist { max-height: 200px; } }
-  .chatlist { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-  .chis { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 4px; }
+  /* Let the header size itself (Ask tools, account row, zoom). Only the two
+     lists scroll. The composer takes its own space below the messages. */
+  body:has(#main > .chatpage) { display:flex; flex-direction:column; overflow:clip; }
+  body:has(#main > .chatpage) > header { flex:none; }
+  .wrap:has(> #main > .chatpage) {
+    flex:1; width:100%; min-height:0; container:chatShell / size;
+    display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-rows:auto minmax(0,1fr);
+  }
+  .wrap:has(.chatpage) nav.side {
+    grid-area:2 / 1; width:184px; position:static; max-height:100%; scrollbar-width:none;
+  }
+  #main:has(> .chatpage) {
+    grid-area:2 / 2; min-height:0; padding:16px 20px 16px 14px; container-type:size;
+  }
+  .chatpage { display:grid; height:100%; grid-template-columns:clamp(158px,27%,250px) minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr); gap:clamp(10px,1.7cqw,18px); }
+  .chatlist { display:flex; flex-direction:column; gap:10px; min-height:0; min-width:0; }
+  .chis { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding-right:4px; }
+  .chis, #chatScroll { overscroll-behavior:contain; }
+  .chis > *, #chatScroll > * { flex-shrink:0; }
   .chi { display: flex; align-items: center; border-radius: 8px; border: 1.5px solid transparent; }
   .chi.on { border-color: var(--edge); background: var(--panel); box-shadow: 2px 2px 0 var(--hard); }
   .chi:hover:not(.on) { background: var(--panel); }
@@ -2275,11 +2291,11 @@
   .ic:hover { background: var(--line); color: var(--ink); }
   .chi .ic { opacity: 0; } .chi:hover .ic, .chi.on .ic { opacity: 1; }
   .chatmain { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-  .chatmain .chat { position: relative; flex: 1; overflow-y: auto; max-width: none; padding: 4px 8px 16px 2px; }
+  .chatmain .chat { position: relative; flex: 1; min-height: 0; overflow-y: auto; max-width: none; padding: 4px 8px 16px 2px; }
   .chatmain .chat > * { max-width: 860px; }
   .chatmain .chat .me { margin-left: auto; }
   .chatmain .srcbig .pic { max-height: 360px; width: auto; max-width: 100%; display: block; }
-  .composer { display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1.5px solid var(--edge);
+  .composer { flex:none; width:100%; margin-inline:auto; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1.5px solid var(--edge);
               border-radius: 12px; box-shadow: 3px 3px 0 var(--hard); max-width: 860px; }
   .composer textarea { flex: 1; border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 15px;
                        line-height: 1.5; padding: 6px 6px; max-height: 180px; color: var(--ink); }
@@ -2878,7 +2894,7 @@
   #phoneError { color:var(--err); margin-top:10px }
   #phoneError:empty { display:none }
   .askSharing { flex-basis:100%; font-size:12px; color:var(--muted); line-height:1.4; overflow-wrap:anywhere; }
-  .composer .askSharing { margin-top:4px; }
+  .composer .askSharing { flex:none; margin-top:4px; }
   .webToggle { display:inline-flex; align-items:center; gap:5px; flex:none; position:relative; cursor:pointer;
     min-height:34px; padding:0 10px; border-radius:9px; border:1.5px solid transparent;
     color:var(--muted); background:transparent; font-size:12.5px; font-weight:650; }
@@ -2899,8 +2915,6 @@
   #f:not(.ai) #webBtn { display:none }
   .composer #cIn { min-width:0 }
   .crow .webToggle { margin-bottom:2px }
-  .webQuery textarea { display:block; width:100%; resize:vertical; font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--edge); border-radius:10px; padding:10px; margin-bottom:12px }
-  .webPlayers { margin-bottom:14px } .webPlayers button { margin:4px 5px 0 0 }
   .webChoice { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; margin:8px 0; cursor:pointer;
     border:1.5px solid var(--line); border-radius:8px; background:var(--panel) }
   .webChoice:has(input:checked) { border-color:var(--edge); box-shadow:2px 2px 0 var(--hard) }
@@ -2918,6 +2932,7 @@
   .memLine .said { text-align:left; white-space:normal; overflow-wrap:anywhere; max-width:100% } .memLine > span { overflow-wrap:anywhere }
   .webTurns div { margin-top:5px } .webTurns div b { display:block; font-weight:500; color:var(--ink2) }
   .webTurns div span { color:var(--muted) } .webTurns a.sbtn { text-decoration:none; color:var(--ink); margin:3px 4px 3px 0; display:inline-flex; align-items:center }
+  .askSharing button { margin:0 5px 0 4px }
   .webSources { font-size:13px; line-height:1.8; overflow-wrap:anywhere; margin-top:10px }
   .webSources iframe { display:block; width:100%; height:112px; border:0; margin-top:8px }
   .privacyChoice::backdrop { background:#12102485 }
@@ -3240,13 +3255,75 @@
     .box.ai .seg button { flex:1; justify-content:center; }
   }
   main { container: content / inline-size; }
-  .chatpage { min-height: 380px; }
+  .chatmain { container:conversation / size; }
+  .composer #cIn { max-height:clamp(36px, 100cqh - 190px, 180px); }
+  @media (max-width: 1200px), (max-height: 750px) {
+    body:has(#main > .chatpage) .pet { display:none; }
+  }
+  /* At minimum window height, avoid duplicating the sharing line above the chat. */
+  @media (max-height: 670px) {
+    body:has(.chatpage) header .bar { padding-bottom:5px; row-gap:4px; }
+    body:has(.chatpage) header .center { gap:4px; }
+    body:has(.chatpage) #tools.on { padding-bottom:2px; gap:4px; }
+    body:has(.chatpage) #tools .askSharing:not([data-invalid]) { display:none; }
+    body:has(.chatpage) #tools:has([data-invalid]) > :not(.askSharing) { display:none; }
+    body:has(.chatpage) #f.ai { flex-wrap:nowrap; }
+    body:has(.chatpage) #f.ai .seg { flex-basis:auto; }
+    body:has(.chatpage) #f.ai .seg button { flex:none; white-space:nowrap; }
+    @container compactHeader (max-width: 459px) {
+      body.framed:has(.chatpage) header .bar { padding-top:5px; }
+      body.framed:has(.chatpage) header .brand { display:none; }
+      body.framed:has(.chatpage) header .acct { order:-2; flex-basis:100%; margin-right:102px; }
+    }
+    body:has(.chatpage) #tools .asktool b { max-width:92px; }
+    body:has(.chatpage) #tools .asktool .sk { display:none; }
+    body:has(.chatpage) .bar > :is(.acct,.brand) { min-height:34px; }
+  }
+  @container chatShell (max-width: 960px) {
+    .wrap:has(.chatpage) nav.side { width:54px; flex-direction:column; flex-wrap:nowrap; padding:10px 6px; }
+    nav.side #mainNav button { justify-content:center; padding:8px 0; }
+    nav.side #mainNav button > :not(svg) { display:none; }
+    #main:has(> .chatpage) { padding:10px 12px; }
+  }
+  @container chatShell (max-width: 620px) or (max-height: 375px) {
+    .wrap:has(.chatpage) nav.side { grid-area:1 / 1 / 2 / -1; width:100%; max-width:none; padding:4px 10px 0; }
+    nav.side #mainNav { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:2px; }
+    nav.side #mainNav button { justify-content:center; padding:5px 0; min-width:0; }
+    nav.side #mainNav button > :not(svg) { display:none; }
+    #main:has(> .chatpage) { grid-column:1 / -1; padding:8px 12px 10px; }
+  }
+  @container content (max-width: 530px) {
+    .chatpage { grid-template-columns:minmax(0,1fr); grid-template-rows:clamp(48px,17cqh,80px) minmax(0,1fr); gap:6px; }
+    .chatlist { flex-direction:row; align-items:center; }
+    #cNew { flex:0 0 auto; max-width:35%; padding:6px; }
+    .chis { height:100%; min-width:0; }
+    .cht { padding-block:4px; }
+  }
+  @container content (max-width: 530px) and (max-height: 320px) {
+    .chatpage { grid-template-rows:36px minmax(0,1fr); }
+    .cht > span { display:none; }
+    .cht { padding-block:2px; }
+    #cNew { min-height:30px; padding:4px; }
+  }
+  @container conversation (max-width: 420px) or (max-height: 330px) {
+    .composer { padding:6px; gap:2px; }
+    .composer .ctools { gap:4px; padding:2px 0; }
+    .composer .asktool { padding-inline:6px; height:30px; }
+    .composer .asktool b { max-width:94px; }
+    .composer .asktool .chev { display:none; }
+    .composer .asktool .sk { display:none; }
+    .composer .askSharing { margin-top:2px; }
+    .composer .webToggle { padding-inline:6px; }
+  }
+  @container conversation (max-height: 250px) {
+    .composer .askSharing:not([data-invalid]) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .composer #cIn { max-height:36px; }
+  }
   .chatmain .chat, .sum, .rnotes, .rmeta { overflow-wrap: anywhere; }
   @container content (max-width: 910px) {
   }
   @container content (max-width: 660px) {
-    .chatpage, .rmd { grid-template-columns: minmax(0, 1fr); height: auto; }
-    .chatlist { max-height: 180px; }
+    .rmd { grid-template-columns: minmax(0, 1fr); height: auto; }
     .rside { position: static; }
   }
   @container content (max-width: 460px) {
@@ -3666,7 +3743,7 @@ applyTheme(document.documentElement.dataset.theme);
           <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         <select id="model" hidden aria-hidden="true" tabindex="-1"></select>
         <button type="button" class="usageMeter" id="ptsLeft" aria-haspopup="dialog" hidden></button></div>
-        <div class="askSharing" data-t="askSharing"></div>
+        <div class="askSharing" aria-live="polite" data-t="askSharing"></div>
       </div>
     </div>
     <button type="button" class="netpill" id="netPill" hidden></button>
@@ -4001,10 +4078,11 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     crashSee: "View what will be sent",
     faq1q: "What does DeskMemory record?", faq1a: "DeskMemory saves screen changes, text from the screen, file activity and sites you visit in encrypted local storage. AI, backup and sync can send data off this device when you use them.",
     faq2q: "How do I pause it or keep something out?", faq2a: "Right-click the tray icon to pause recording or turn on safe mode (masks passwords and card numbers). Programs and websites can be excluded in Settings > Privacy.",
-    faq3q: "What does the AI see when I ask?", faq3a: "Ask and Chat may send your question, relevant text, recent messages and attachments to the model provider. Masking can miss sensitive details. Online sends the search text you approve to Gemini and Google Search. Automatic web search sends only the search terms to Claude.",
+    faq3q: "What does the AI see when I ask?", faq3a: "Ask and Chat may send your question, relevant text, recent messages and attachments to the model provider. Masking can miss sensitive details. With Online selected, sending shares only your question with Gemini and Google Search. Automatic web search sends only the search terms, page addresses and what to look for to Claude.",
     faq4q: "Is “Today” free?", faq4a: "Local summaries are free. AI summaries, weekly reports and to-do checks use no Credits. They share a daily limit and budget. They pause when either runs out. Buying Credits won’t raise these limits.",
     faq6q: "How much does Online cost?",
-    faq6a: "You need 20 Credits to start. One question can trigger multiple searches. With sources, each distinct query costs 20 Credits including AI. Two cost 40. Without usable sources, only AI usage is charged. With automatic web search, the AI can also open pages and read them, 5 Credits each, more for a PDF with many pages. Up to 5 searches and 5 pages per question, 10 of each with Max. The answer also uses Credits as usual.",
+    faq6a: "You need 20 Credits to start. One question can trigger multiple searches. With sources, each distinct query costs 20 Credits including AI. Two cost 40. Without usable sources, only AI usage is charged.",
+    faq6b: "With automatic web search, the AI can also open pages and read them, 5 Credits each, more for a PDF with many pages. Up to 5 searches and 5 pages per question, 10 of each with Max. The answer also uses Credits as usual.",
     faq7q: "How do I continue a paused request?",
     faq7a: "Wait for a plan reset or buy a one-time pack with Pro or Max. Choose Continue once we verify you have enough Credits. You can resume on this computer for up to 35 days. Signing out, deleting the chat or clearing data removes it sooner.",
     faq8q: "When do Credits reset?",
@@ -4268,10 +4346,11 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     crashSee: "查看将发送的内容",
     faq1q: "DeskMemory 会记录什么？", faq1a: "DeskMemory 在本机加密保存屏幕变化、识别出的文字、文件活动和访问过的网站。使用 AI、备份或同步时，相关数据可能会传出本机。",
     faq2q: "怎么暂停，或者不让它记某些东西？", faq2a: "右键托盘图标可暂停录制或开启安全模式（遮盖密码、卡号）。在设置的「隐私」中可排除指定程序或网站。",
-    faq3q: "提问时 AI 能看到什么？", faq3a: "问 AI 和聊天可能将问题、相关文字、近期对话和附件发送给模型服务商。敏感信息遮盖可能有遗漏。联网搜索会把你确认的查询文字发给 Gemini 和 Google 搜索。自动联网只把搜索词发给 Claude。",
+    faq3q: "提问时 AI 能看到什么？", faq3a: "问 AI 和聊天可能将问题、相关文字、近期对话和附件发送给模型服务商。敏感信息遮盖可能有遗漏。选中 Online 后点击发送，只会将本次问题发给 Gemini 和 Google 搜索。自动联网只把搜索词、网址和要找的内容发给 Claude。",
     faq4q: "“今天”要花钱吗？", faq4a: "本地小结免费。AI 小结、周报和待办检查不扣点，共用每日次数和预算，任一用完即暂停。加购点数不会增加整理额度。",
     faq6q: "联网搜索怎么扣点？",
-    faq6a: "至少需要 20 点才能开始。一次提问可能触发多次搜索。有可用来源时，每个不同的搜索词收 20 点（含 AI 用量），两个共 40 点。没有可用来源时，只按 AI 用量扣点。自动联网时，AI 还会打开网页细看，每页 5 点，页数很多的 PDF 会更贵。每个问题最多搜 5 次、看 5 页，Max 各 10 次。回答本身另按用量扣点。",
+    faq6a: "至少需要 20 点才能开始。一次提问可能触发多次搜索。有可用来源时，每个不同的搜索词收 20 点（含 AI 用量），两个共 40 点。没有可用来源时，只按 AI 用量扣点。",
+    faq6b: "自动联网时，AI 还会打开网页细看，每页 5 点，页数很多的 PDF 会更贵。每个问题最多搜 5 次、看 5 页，Max 各 10 次。回答本身另按用量扣点。",
     faq7q: "点数不足暂停后，怎么继续？",
     faq7a: "可等套餐点数重置，或用 Pro、Max 一次性加购点数。系统确认余额足够后，点「继续」。可在 35 天内回到这台电脑上继续。退出登录、删除聊天或清除数据会提前移除进度。",
     faq8q: "点数何时重置？",
@@ -4535,10 +4614,11 @@ proOnly: "Pro 功能", upT: "這是 Pro 功能", upSub: "錄製、本機搜尋�
     crashSee: "檢視將傳送的內容",
     faq1q: "DeskMemory 會記錄什麼？", faq1a: "DeskMemory 在本機加密儲存螢幕變化、辨識出的文字、檔案活動和瀏覽過的網站。使用 AI、備份或同步時，相關資料可能會傳出本機。",
     faq2q: "怎麼暫停，或者不讓它記某些東西？", faq2a: "右鍵點選系統匣圖示可暫停錄製或開啟安全模式（遮蓋密碼、卡號）。在設定的「隱私」中可排除指定程式或網站。",
-    faq3q: "提問時 AI 能看到什麼？", faq3a: "問 AI 和聊天可能將問題、相關文字、近期對話和附件傳給模型服務商。敏感資訊遮蔽可能有遺漏。連網搜尋會將你確認的查詢文字傳給 Gemini 和 Google 搜尋。自動聯網只把搜尋詞傳給 Claude。",
+    faq3q: "提問時 AI 能看到什麼？", faq3a: "問 AI 和聊天可能將問題、相關文字、近期對話和附件傳給模型服務商。敏感資訊遮蔽可能有遺漏。選取 Online 後按下傳送，只會將本次問題傳給 Gemini 和 Google 搜尋。自動聯網只把搜尋詞、網址和要找的內容傳給 Claude。",
     faq4q: "「今天」要花錢嗎？", faq4a: "本機小結免費。AI 小結、週報和待辦檢查不扣點，共用每日次數和預算，任一用完即暫停。加購點數不會增加整理額度。",
     faq6q: "連網搜尋如何扣點？",
-    faq6a: "至少需要 20 點才能開始。一次提問可能觸發多次搜尋。有可用來源時，每個不同的搜尋詞收 20 點（含 AI 用量），兩個共 40 點。沒有可用來源時，只按 AI 用量扣點。自動聯網時，AI 還會打開網頁細看，每頁 5 點，頁數很多的 PDF 會更貴。每個問題最多搜 5 次、看 5 頁，Max 各 10 次。回答本身另按用量扣點。",
+    faq6a: "至少需要 20 點才能開始。一次提問可能觸發多次搜尋。有可用來源時，每個不同的搜尋詞收 20 點（含 AI 用量），兩個共 40 點。沒有可用來源時，只按 AI 用量扣點。",
+    faq6b: "自動聯網時，AI 還會打開網頁細看，每頁 5 點，頁數很多的 PDF 會更貴。每個問題最多搜 5 次、看 5 頁，Max 各 10 次。回答本身另按用量扣點。",
     faq7q: "點數不足暫停後，如何繼續？",
     faq7a: "可等方案點數重設，或透過 Pro、Max 一次性加購點數。系統確認餘額足夠後，點選「繼續」。可在 35 天內回到這台電腦上繼續。登出、刪除聊天或清除資料會提前移除進度。",
     faq8q: "點數何時重設？",
@@ -6236,7 +6316,7 @@ function setPage(p) {
   }
   document.querySelectorAll("#mainNav button").forEach(b=>{
     const title=b.querySelector("span[data-t]")?.textContent;if(title){
-      if(String(p).startsWith("set:")) b.title=title;
+      if(p==="chats" || String(p).startsWith("set:")) b.title=title;
       else { b.removeAttribute("title"); delete b.dataset.fullHint; }
       b.setAttribute("aria-label",title);
     }
@@ -6403,22 +6483,27 @@ function showAttached() {
   }
   for (const id of ["attachBtn", "cAttach"]) { const b = $(id); if (b) b.classList.toggle("on", !!attachment); }
 }
-// Both composers remember the same mode. A saved preference never authorizes a query.
+// Both composers remember the same mode. Toggling it never sends a draft.
 const webSelected = () => pref("webSearch", false) === true;
+const webHint = fromTop => document.querySelector(fromTop ? "#tools .askSharing" : "#cForm .askSharing");
 function paintWebButtons() {
+  const auto = autoWeb(), mode = webModeName(webMode() || "auto"), online = !auto && webSelected();
+  const price = me?.own_key ? localPrice("Billed to your Google API key", "使用你的 Google API 密钥计费", "使用你的 Google API 金鑰計費") : t("faq6a");
+  const sharing = localPrice("Only this question goes to Gemini and Google Search.",
+    "只将本次问题发送给 Gemini 和 Google 搜索。", "只將本次問題傳給 Gemini 和 Google 搜尋。");
+  const rate = me?.own_key ? price : localPrice("20 Credits per distinct query with sources. One question may run several.",
+    "有来源时每个不同搜索词 20 点，一次提问可能搜索多次。","有來源時每個不同搜尋詞 20 點，一次提問可能搜尋多次。");
   for (const id of ["webBtn", "cWeb"]) {
     const button = $(id);
     if (!button) continue;
-    button.querySelector(".webLabel").textContent = autoWeb() ? webModeName(webMode() || "auto") : "Online";
-    if (autoWeb()) {
-      button.setAttribute("aria-pressed", String(webMode() !== "off"));
-      button.setAttribute("aria-label", webModeName(webMode() || "auto"));
-      button.title = t("webSearch");
-      continue;
-    }
-    button.setAttribute("aria-pressed", String(webSelected()));
-    button.setAttribute("aria-label", "Online · " + t("webSearch"));
-    button.title = t("webSearch");
+    button.querySelector(".webLabel").textContent = auto ? mode : "Online";
+    button.setAttribute("aria-pressed", String(auto ? webMode() !== "off" : online));
+    button.setAttribute("aria-label", auto ? mode : "Online · " + t("webSearch"));
+    button.title = auto ? t("webSearch") : sharing + " " + price;
+    const hint = webHint(id === "webBtn");
+    hint.title = online ? price : "";
+    hint.textContent = online ? sharing + " " + rate : t("askSharing");
+    delete hint.dataset.invalid;
   }
 }
 // Servers that let the AI search by itself replace the per-question switch with a standing choice.
@@ -6461,6 +6546,9 @@ function webModeDialog() {
     d.showModal();
   });
 }
+document.addEventListener("input", e => {
+  if ((e.target.id === "q" || e.target.id === "cIn") && webHint(e.target.id === "q")?.hasAttribute("data-invalid")) paintWebButtons();
+});
 function toggleWebSearch() {
   if (autoWeb()) { if (!document.querySelector(".webMode")) webModeDialog(); return; }
   setPref("webSearch", !webSelected());
@@ -6849,6 +6937,7 @@ function renderChat(pending, typeLast) {
   const list = chatList.slice(0, chatsShown).map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">${cxIcon("📌")}</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${c.pinned ? grip() : ""}</div>`).join("");
+  const listTop = document.querySelector(".chatlist .chis")?.scrollTop || 0;
   const turns = thread.map(turnHtml).join("");
   mainFor("chats").innerHTML = `<div class="chatpage">
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
@@ -6865,8 +6954,9 @@ function renderChat(pending, typeLast) {
           <button type="button" class="asktool" id="cModelBtn" aria-haspopup="menu" aria-expanded="false">${MODELSVG}<span class="sk">${t("model")}</span><b data-modelname></b>${ASKCHEV}</button>
           <span id="cAtt"></span></div>
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
-        </div><div class="askSharing">${t("askSharing")}</div></form>
+        </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
+  document.querySelector(".chatlist .chis").scrollTop = listTop;
   watchChatWait(chatId);
   checkChatCredits();
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
@@ -6878,7 +6968,7 @@ function renderChat(pending, typeLast) {
   $("cModelBtn").onclick = () => modelMenu($("cModelBtn"));
   paintModel();
   showAttached();
-  $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); $("cIn").focus(); };
+  $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); };
   document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
   wireChatDrag();
   if ($("chOlder")) $("chOlder").onclick = () => {
@@ -6909,7 +6999,7 @@ function renderChat(pending, typeLast) {
   wireJumps();
   if (typeLast) typeOut(thread.length - 1);
   follow();
-  if (!pending) box.focus();
+  if (!pending) box.focus({preventScroll:true});
   pollPending();
 }
 // keep the newest question in view: at the top once its answer is longer than the screen
@@ -6927,6 +7017,7 @@ function typeOut(k) {
   let n = 0; clearInterval(typing);
   el.innerHTML = `<span class="caret"></span>`;
   typing = setInterval(() => {
+    if (!el.isConnected) { clearInterval(typing); typing = null; return; }
     n = Math.min(full.length, n + step);
     el.innerHTML = richText(full.slice(0, n)) + `<span class="caret"></span>`;
     follow();
@@ -6953,7 +7044,7 @@ function speak(k, btn) {
   speaking = btn; btn.innerHTML = STOP;
   speechSynthesis.speak(u);
 }
-// Web searches are per-turn. Never reuse consent from another question.
+// Quick Search can suggest switching to Online, but only a visible Online control can enable it.
 const rankQuery = q => /段位|牌位|战绩|戰績|上把|上局|\b(rank(?:ed|ing)?|mmr|elo|last match)\b/i.test(q);
 const vaguePlayer = q => rankQuery(q) && /上把|上局|这个人|這個人|这名玩家|這名玩家|last match|that player/i.test(q)
   && !/#\w{2,}|https?:\/\/|(?:id|玩家名)\s*[:：=]\s*\S+/i.test(q);
@@ -6962,61 +7053,44 @@ const liveNews = q => !/我.{0,8}(?:看过|读了|看的|看過|浏览|瀏覽|�
 const declinesWeb = q => /不要联网|不要聯網|别联网|別聯網|只查本地|只查本機|只查本机|offline only|do not search the web/i.test(q);
 const wantsWeb = q => !declinesWeb(q) && (/联网搜|联网查|聯網搜|聯網查|网上搜|網上搜|网上查|網上查|上网查|上網查|全网搜|全網搜|谷歌搜|google 一下|帮我搜今天|查一下今天|\b(search (?:the )?(?:web|internet)|look (?:it |this )?up online|google (?:it|this)|search online)\b/i.test(q)
   || liveNews(q) || rankQuery(q) && /玩家|段位|牌位|上把|上局|战绩|戰績|#|\b(player|valorant|league of legends|last match|mmr|elo)\b/i.test(q));
-function webQueryDialog(q) {
-  const d = document.createElement("dialog");
-  d.className = "privacyChoice webQuery";
-  d.innerHTML = `<h2>${t("webSearch")}</h2><p>${localPrice(
-    "Only the text below goes to Gemini Flash-Lite and Google Search. No screenshots, attachments or chat history.",
-    "只把下方文字发给 Gemini Flash-Lite 和 Google 搜索，不附带截图、附件或历史对话。",
-    "只將下方文字傳給 Gemini Flash-Lite 和 Google 搜尋，不附帶截圖、附件或對話紀錄。")}</p>
-    <textarea rows="3" maxlength="1200" aria-label="${t("webSearch")}"></textarea>
-    <div class="webPlayers" hidden><div class="meta">${localPrice("Check game, region and full player ID. A past match needs a public match link or date.",
-      "请核对游戏、区服和玩家 ID。查当时的段位，请补充对局链接或日期。",
-      "請核對遊戲、伺服器和玩家 ID。查當時牌位，請補充對戰連結或日期。")}</div>
-    <div class="meta" data-missing>${localPrice("Select a player or add ID: name or a match link.",
-      "先选择玩家，或输入 ID: 昵称 或对局链接。","先選擇玩家，或輸入 ID: 暱稱 或對戰連結。")}</div>
-    <button class="linkbtn" data-find>${localPrice("Find recent player IDs locally","从本机找最近的玩家 ID","從本機找最近的玩家 ID")}</button><div data-ids></div></div>
-    <div class="meta">${me?.own_key ? localPrice("Billed to your Google API key","使用你的 Google API 密钥计费","使用你的 Google API 金鑰計費") :
-    t("faq6a")}</div>
-    <div class="row"><button class="btn" data-no>${t("cancel")}</button>
-    <button class="btn dark" data-yes>${t("webSearch")}</button></div>`;
-  const input = d.querySelector("textarea"), go = d.querySelector("[data-yes]");
-  input.value = q;
-  input.oninput = () => {
-    d.querySelector(".webPlayers").hidden = !rankQuery(input.value);
-    const vague = vaguePlayer(input.value);
-    go.disabled = !input.value.trim() || input.value.length > 1200 || vague;
-    d.querySelector("[data-missing]").hidden = !vague;
-  };
-  input.oninput();
-  const find = d.querySelector("[data-find]");
+function checkWebQuery(q, fromTop) {
+  const tooLong = Array.from(q).length > 1200;
+  if (!tooLong && !vaguePlayer(q)) return true;
+  const input = $(fromTop ? "q" : "cIn"), hint = webHint(fromTop);
+  hint.dataset.invalid = "true";
+  input.focus();
+  const reveal = () => { if (fromTop) hint.scrollIntoView({block:"nearest"}); };
+  if (tooLong) {
+    hint.textContent = localPrice("Shorten your question to 1,200 characters to search online.",
+      "联网搜索的问题不能超过 1200 个字，请缩短后发送。", "聯網搜尋的問題不能超過 1200 個字，請縮短後傳送。");
+    reveal();
+    return false;
+  }
+  hint.textContent = localPrice("Add a player ID or a match link.", "请补充玩家 ID 或对局链接。", "請補充玩家 ID 或對戰連結。");
+  const find = document.createElement("button"), ids = document.createElement("span");
+  find.type = "button"; find.className = "linkbtn"; find.dataset.find = "";
+  find.textContent = localPrice("Find recent player IDs locally", "从本机找最近的玩家 ID", "從本機找最近的玩家 ID");
+  ids.dataset.ids = "";
+  hint.append(find, ids);
+  reveal();
   find.onclick = async () => {
     find.disabled = true;
-    const result = await api("/api/recent-players", {}).catch(()=>null);
-    if (!d.open) return;
-    const ids = d.querySelector("[data-ids]");
-    const base = input.value.trim();
-    if (!result?.players?.length) ids.textContent = localPrice("No IDs found. Enter one above.","没找到，请手动输入。","沒找到，請手動輸入。");
+    const result = await api("/api/recent-players", {}).catch(() => null);
+    if (!find.isConnected || input.value.trim() !== q) return;
+    if (!result?.players?.length) ids.textContent = localPrice("No IDs found. Enter one above.", "没找到，请手动输入。", "沒找到，請手動輸入。");
     for (const name of result?.players || []) {
       const b = document.createElement("button");
-      b.className = "btn sm"; b.textContent = name;
+      b.type = "button"; b.className = "btn sm"; b.textContent = name;
       b.onclick = () => {
-        const current = input.value.trim();
-        input.value = /[\w\u3400-\u9fff-]+#[a-z0-9]+/i.test(current) ?
-          current.replace(/[\w\u3400-\u9fff-]+#[a-z0-9]+/i, name) : (current || base) + " " + name;
-        input.oninput(); input.focus();
+        input.value = q + " " + name;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        input.focus();
       };
       ids.appendChild(b);
     }
+    reveal();
   };
-  return new Promise(resolve => {
-    d.querySelector("[data-no]").onclick = () => d.close();
-    go.onclick = () => d.close("yes");
-    d.onkeydown = e => e.stopPropagation();
-    d.onclose = () => { d.remove(); resolve(d.returnValue === "yes" ? input.value.trim() : ""); };
-    document.body.appendChild(d);
-    d.showModal(); input.focus();
-  });
+  return false;
 }
 function webEvidence(x) {
   const links = (x.sites || []).filter(s => /^https:\/\//i.test(s.url)).map(s =>
@@ -7274,9 +7348,9 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   const changed = () => owner !== me?.user || preview !== me?.preview || giftBlocksAI();
   const u = usageState();
   if (changed()) return;
-  const original = q;
-  // Quick Search has no toggle. Never apply a composer's preference to it.
-  online = !autoWeb() && (fromQuick ? wantsWeb(q) : online && !declinesWeb(q));
+  if (!q || document.body.classList.contains("locked")) return;
+  online = !autoWeb() && !fromQuick && online && !declinesWeb(q);
+  if (online && !checkWebQuery(q, fromTop)) return;
   let web = "off";
   if (autoWeb() && !declinesWeb(q)) {
     if (document.querySelector(".webMode")) return;
@@ -7284,16 +7358,10 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
     web = webMode() || await webModeDialog() || "off";      // explained once, before anything is sent
     if (changed() || before !== chatId || document.body.classList.contains("locked")) return;
   }
-  if (online) {
-    const before = chatId;
-    if (document.querySelector(".webQuery") || (!fromTop && asking[before])) return;
-    q = await webQueryDialog(q);
-    if (!q || changed() || before !== chatId || document.body.classList.contains("locked")) return;
-  }
   if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread;                        // this chat, even if you open another one
   if (asking[cid]) return;
-  if (!fromQuick && $("cIn")?.value.trim() === original) delete drafts["chat:" + cid];
+  if (!fromQuick && $("cIn")?.value.trim() === q) delete drafts["chat:" + cid];
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
   if (page !== "chats") setPage("chats");
@@ -12631,12 +12699,17 @@ function accountAvatar(large = false) {
 }
 const clipName=()=>localPrice('Clipboard','剪贴板','剪貼簿');
 const clipIcon='<svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="18" rx="3" fill="#a88aed" fill-opacity=".34"/><path fill="#fffaf4" stroke="none" d="M6.5 7h11v12h-11z"/><rect x="8" y="2" width="8" height="5" rx="1.5" fill="#f28aaa"/><path stroke="#49365f" d="M9 11h6m-6 4h3.5"/></svg>';
-let clipOpen=false,clipChecking=false,clipRequest=0,clipFailed=[],clipShortcutsOn;
+let clipOpen=false,clipChecking=false,clipRequest=0,clipFailed=[],clipShortcutsOn,clipFirstOpen=false;
+const clipFirstHint=()=>localPrice(
+  "Opening Clipboard for the first time turns on history and AI lookup. If you ask about copied items, matching text may be sent to AI.",
+  "首次打开剪贴板会开启记录和 AI 检索。询问复制内容时，相关文字可能会发送给 AI。",
+  "首次開啟剪貼簿會啟用記錄和 AI 檢索。詢問複製內容時，相關文字可能會傳送給 AI。");
 function syncClipKeys(r){
   if(!r.clipKeys)return;
-  let changed=!same(clipFailed,r.clipFailed||[])||clipShortcutsOn!==r.shortcuts;
+  let changed=!same(clipFailed,r.clipFailed||[])||clipShortcutsOn!==r.shortcuts||clipFirstOpen!==!!r.clipFirstOpen;
   clipFailed=r.clipFailed||[];
   clipShortcutsOn=r.shortcuts;
+  clipFirstOpen=!!r.clipFirstOpen;
   const map={...settings.shortcuts};
   for(const [action,def] of CLIP_KEYDEF){
     const k=r.clipKeys[action];
@@ -12652,13 +12725,23 @@ function syncClipKeys(r){
 function platformKey(key){
   return IS_MAC && key ? key.split("+").map(k=>({Ctrl:"⌃",Alt:"⌥",Shift:"⇧",Cmd:"⌘"}[k]||k)).join("") : key;
 }
+function updateQuickKeyTitle(){
+  const shortcut=platformKey(keyOf("quick"));
+  if($("miniBtn"))$("miniBtn").title=t("qsTitle")+(shortcut?" ("+shortcut+")":"");
+}
 function snipButton(){
   const label=localPrice("Snip","截图","截圖"),key=platformKey(keyOf("snip"));
   return settings.clipboard ? `<button type="button" class="btn" id="snipBtn" aria-label="${label}" title="${label}${key?' · '+esc(key):''}">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4"/><circle cx="12" cy="12" r="4.25"/></svg><span>${label}</span></button>` : '';
 }
+function clipTitle(){
+  const key=platformKey(keyOf("clipboard"))||t("kyNone");
+  const note=clipFailed.includes("clipboard")?t("kyTaken"):clipFirstOpen?clipFirstHint():
+    clipShortcutsOn===false?localPrice("Off","未启用","未啟用"):"";
+  return [clipName(),key,note].filter(Boolean).join(" · ");
+}
 function clipButton(){
-  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${clipName()} · ${esc(platformKey(keyOf("clipboard"))||t("kyNone"))}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
+  return settings.clipboard ? `<button type="button" id="clipBtn" class="btn" title="${esc(clipTitle())}" aria-label="${clipName()}" aria-pressed="${clipOpen}">${clipIcon}<span>${clipName()}</span></button>` : '';
 }
 async function clipSync(action='status'){
   if(!settings.clipboard || (action==='status' && (clipChecking||document.hidden||(!$('clipBtn')&&page!=='set:keys')||document.body.matches('.locked,.auth'))))return;
@@ -12683,7 +12766,7 @@ async function clipSync(action='status'){
     if(request!==clipRequest)return;
     clipOpen=r.open;
     syncClipKeys(r);
-    if($("clipBtn"))$("clipBtn").title=clipName()+" · "+(platformKey(keyOf("clipboard"))||t("kyNone"))+(r.failed?.includes("V")?" · "+t("kyTaken"):r.shortcuts===false?" · "+localPrice("Off","未启用","未啟用"):"");
+    if($("clipBtn"))$("clipBtn").title=clipTitle();
     if($("snipBtn"))$("snipBtn").title=$("snipBtn").getAttribute("aria-label")+" · "+(platformKey(keyOf("snip"))||localPrice("Off","未启用","未啟用"))+(r.snipKey?.ok===false?" · "+t("kyTaken"):"");
     if(action==='status')lessonStatus(r).catch(()=>{});
     $('clipBtn')?.setAttribute('aria-pressed',String(clipOpen));
@@ -13047,8 +13130,7 @@ function renderAccount() {
     $("snipBtn").onclick=()=>openTool("snip");
     $("clipBtn").onclick=()=>openTool("clip");
   }
-  const shortcut = keyOf("quick");
-  if (shortcut) $("miniBtn").title += " (" + shortcut + ")";
+  updateQuickKeyTitle();
   $("miniBtn").onclick = () => mini.mode("mini", false);
   $("gearBtn").onclick = () => document.body.classList.contains("setmode") ? closeSettings() : openSettings("general");
   expireGiftReceipt();
@@ -13900,7 +13982,7 @@ let showLockAgain = () => {};
 function showLock() {
   if (document.body.classList.contains("locked")) return lockWaiting.promise;
   mini.restore(true, true);
-  document.querySelector(".webQuery[open]")?.close();
+  paintWebButtons(); // Clear any local player suggestions before locking.
   document.body.classList.add("locked");
   clearHints();
   lockWaiting = {}; lockWaiting.promise = new Promise(r => lockWaiting.done = r);
@@ -15487,7 +15569,7 @@ async function refreshFeedbackUsage() {
 }
 function showHelp(done) {
   const faq = ["faq1", "faq2", "faq3", "faq4", "faq6", "faq8", "faq7", "faq5"].map(k =>
-    `<details class="opt" style="display:block"><summary style="cursor:pointer;font-weight:600">${t(k + "q")}</summary><p style="margin:8px 0 0;line-height:1.7">${t(k + "a")}</p></details>`).join("");
+    `<details class="opt" style="display:block"><summary style="cursor:pointer;font-weight:600">${t(k + "q")}</summary><p style="margin:8px 0 0;line-height:1.7">${t(k + "a")}${k === "faq6" && autoWeb() ? " " + t("faq6b") : ""}</p></details>`).join("");
   let rating = 0;
   mainFor("set:help").innerHTML = `<div class="head"><h1>${t("help")}</h1></div>
     <div class="cols"><section class="col-main"><div class="card"><h2>${t("faq")}</h2>${faq}${[
@@ -16417,7 +16499,7 @@ async function editSave() {
   const paint = () => {
     raf = 0;
     const sh = sc.scrollHeight, ch = sc.clientHeight;
-    const show = sh > ch + 2 && !document.body.classList.contains("auth");
+    const show = sh > ch + 2 && !sc.classList.contains("auth") && !$("chatScroll");
     bar.classList.toggle("on", show); if (!show) return;
     const H = bar.clientHeight;
     const h = Math.max(44, H * ch / sh), top = (H - h) * sc.scrollTop / (sh - ch);
@@ -18900,8 +18982,8 @@ function showKeys() {
 
 // ---- keyboard shortcuts (12-09): your own keys, saved in settings; clashes shown in red ----
 const CLIP_KEYDEF = [
-  ["clipboard","Alt+Shift+V","", "os"],
-  ...Array.from({length:9},(_,i)=>["paste"+(i+1),"Alt+Shift+"+(i+1),"","os"])
+  ["clipboard","Alt+V","", "os"],
+  ...Array.from({length:9},(_,i)=>["paste"+(i+1),"Alt+"+(i+1),"","os"])
 ];
 const isClipKey=a=>CLIP_KEYDEF.some(x=>x[0]===a);
 function keyActionName(a,label){
@@ -18919,9 +19001,9 @@ const KEYDEF = [                                   // [action, default, label, s
   ["settings", "Ctrl+,", "skSet", "all"], ["keys", "?", "skHelp", "all"],
   ["vPrev", "ArrowLeft", "skPrev", "viewer"], ["vNext", "ArrowRight", "skNext", "viewer"],
   ["vText", "T", "skT2", "viewer"], ["vDel", "Delete", "skDel", "viewer"], ["vPick", "Space", "skPick", "viewer"],
-  ["quick", "Alt+Shift+M", "qsTitle", "os"],
-  ["snip", "Alt+Shift+S", "snipKey", "os"],       // snip.py
-  ["pause", "Alt+Shift+P", "pauseRec", "os"],     // Registered by the tray on Windows and macOS.
+  ["quick", "Alt+M", "qsTitle", "os"],
+  ["snip", "Alt+`", "snipKey", "os"],       // snip.py
+  ["pause", "Alt+P", "pauseRec", "os"],     // Registered by the tray on Windows and macOS.
   ...CLIP_KEYDEF
 ];
 // taken by Windows, the window or text boxes: may not work, or would break something
@@ -18931,7 +19013,10 @@ let capturingKey = false;
 const keyOf = (a) => { const u = (settings && settings.shortcuts) || {}; const d = KEYDEF.find(x => x[0] === a); return a in u ? u[a] : d ? d[1] : ""; };
 function comboOf(e, globalKey=false) {
   let k = e.key;
-  if((globalKey || (IS_MAC && e.altKey)) && /^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
+  if(globalKey || (IS_MAC && e.altKey)){
+    if(/^(Key[A-Z]|Digit[0-9])$/.test(e.code)) k=e.code.slice(-1);
+    if(e.code==="Backquote") k="`"; // Option + grave can report "Dead" on macOS.
+  }
   if (!k || ["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"].includes(k)) return "";
   if (k === " ") k = "Space";
   const sym = k.length === 1 && !/[a-z0-9]/i.test(k);    // "?" "/" ",": Shift is part of the key itself
@@ -18976,7 +19061,7 @@ function showKeysPage(note) {
     <div class="cols"><section class="col-main"><div class="meta" style="margin:-6px 0 14px">${t("kyNote")}</div>
     <div class="card"><h2>${t("kyAny")}</h2><div class="small" style="color:var(--muted);margin:-4px 0 6px">${t("kyAnyNote")}</div>${KEYDEF.filter(x => x[3] === "os" && !isClipKey(x[0])).map(row).join("")}</div>
     ${settings.clipboard?`<div class="card"><h2>${clipName()}</h2>
-      <div class="small" style="color:var(--muted);margin:-4px 0 6px">${clipShortcutsOn===false?
+      <div class="small" style="color:var(--muted);margin:-4px 0 6px">${clipFirstOpen?clipFirstHint():clipShortcutsOn===false?
         localPrice("Enable history and background shortcuts in Clipboard to use these keys.","请在剪贴板中开启记录和后台快捷键后使用。","請在剪貼簿中開啟記錄和背景快速鍵後使用。"):
         localPrice("Numbers follow clipboard order, including pinned items.","按剪贴板中的编号粘贴，包含置顶项。","依剪貼簿中的編號貼上，包含置頂項目。")}</div>
       ${CLIP_KEYDEF.map(row).join("")}</div>`:""}
@@ -18992,7 +19077,7 @@ function showKeysPage(note) {
     if (!sys || page !== "set:keys") return;
     sysCache = sys;
     const problems = keyClashes();
-    for (const a of ["quick", "pause"]) {
+    for (const a of ["quick", "pause", "snip"]) {
       const r = document.querySelector('.kyrow[data-a="' + a + '"]');
       if (!r) continue;
       r.classList.toggle("clash", !!problems[a]);
@@ -19015,6 +19100,7 @@ function showKeysPage(note) {
         retry:()=>update(patch)});
     }
     if (patch.shortcut||patch.shortcuts){
+      updateQuickKeyTitle();
       ++clipRequest;
       clipFailed=clipFailed.filter(a=>patch.shortcut && a!==patch.shortcut.action);
       clipSync().catch(()=>{});
@@ -19476,6 +19562,8 @@ const mini = (() => {
       $("q").value = term; paintQx();
       if (action === "ask") {
         if (noNet()) return;
+        // Quick Search has no Online switch. Keep inferred web requests editable in Ask.
+        if (!autoWeb() && wantsWeb(term)) { paintWebButtons(); $("q").focus(); return; }
         newChat(); setPage("chats"); return await ask(term, true);
       }
       wideNext = true; setPage(null);

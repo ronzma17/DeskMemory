@@ -29,10 +29,11 @@ def test_mac_autostart_writes_and_removes_the_agent(monkeypatch, tmp_path):
 
 def test_mac_shortcut_combos():
     from deskmemory import hotkey
-    want = hotkey.mac_parse("Alt+Shift+M")
-    assert want == (hotkey._MAC_OPT | hotkey._MAC_SHIFT, "m")
-    assert hotkey.mac_matches(want, hotkey._MAC_OPT | hotkey._MAC_SHIFT | 0x100, "M")   # other flag bits ignored
-    assert not hotkey.mac_matches(want, hotkey._MAC_OPT | hotkey._MAC_SHIFT | hotkey._MAC_CMD, "m")
-    assert not hotkey.mac_matches(want, hotkey._MAC_OPT, "m")
+    want = hotkey.mac_parse(hotkey.QUICK)
+    assert want == (hotkey._MAC_OPT, "m")
+    assert hotkey.mac_matches(want, hotkey._MAC_OPT | 0x100, "M")   # other flag bits ignored
+    assert not hotkey.mac_matches(want, hotkey._MAC_OPT | hotkey._MAC_CMD, "m")
+    assert not hotkey.mac_matches(want, hotkey._MAC_OPT | hotkey._MAC_SHIFT, "m")
+    assert hotkey.mac_parse(hotkey.SNIP) == (hotkey._MAC_OPT, "`")
     assert hotkey.mac_parse("Ctrl+Alt+P") == (hotkey._MAC_CTRL | hotkey._MAC_OPT, "p")
     assert hotkey.mac_parse("Ctrl+F5") is None and hotkey.mac_parse("") is None

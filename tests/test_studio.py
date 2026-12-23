@@ -91,7 +91,7 @@ def test_no_hotkey_takeover(monkeypatch):
     win = SimpleNamespace(RegisterHotKey=lambda *args:tried.append(args) or False)
     state = {}
     monkeypatch.setattr(hotkey,"BINDINGS",{3:("snip",state)})
-    hotkey.register(win,'{"snip":"Alt+Shift+V"}',{})
+    hotkey.register(win,'{"snip":"Alt+V"}',{})
     assert not tried and state["ok"] is False
     hotkey.register(win,'{}',{})
     assert len(tried)==1 and state["ok"] is False
