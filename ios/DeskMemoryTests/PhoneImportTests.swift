@@ -615,9 +615,16 @@ final class PhoneCalendarsTests: XCTestCase {
         }
         XCTAssertEqual([hike?.day, hike?.last], days, "\(hike as Any)")
 
-        // Nothing changed: nothing to send. Then two are finished, and one of them comes back next week.
-        let same = try await source.read(since: lately)
-        XCTAssertEqual(try same.digest(), try found.digest())
+        // Nothing changed: nothing to send. A new simulator may still be adding calendars of its own.
+        var same = found, calm = false
+        for _ in 0..<5 where !calm {
+            let next = try await source.read(since: lately)
+            calm = try next.digest() == same.digest()
+            print("IMPORT", calm, String(decoding: try ImportFile.encoder.encode(next), as: UTF8.self))
+            same = next
+        }
+        XCTAssertTrue(calm, "Every read is different")
+        // Two are finished, and one of them comes back next week.
         for title in ["Someday", "Every Thursday"] {
             let item = try XCTUnwrap(real[title])
             item.isCompleted = true
