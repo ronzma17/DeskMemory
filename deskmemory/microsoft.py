@@ -1,30 +1,21 @@
-"""Microsoft To Do and the Outlook calendar, after signing in once in the browser. Read only.
+"""Microsoft To Do and the Outlook calendar, after signing in once in the browser (accounts.py). Read only.
 
-The same sign-in as for Google (login.py: a code for a token, PKCE, state), without a secret: this is a
-"public client" for Microsoft. What we may read: to-dos and calendars. We never ask for the text of the
-events (EVENT). The long-lived token stays on this computer, protected like every other secret (DPAPI on
-Windows, the Keychain on a Mac). It never goes to our server.
+This is a "public client" for Microsoft: a sign-in without a secret. What we may read: to-dos and calendars.
+We never ask for the text of the events (EVENT).
 """
 from __future__ import annotations
 
-import gzip
 import html
-import json
 import os
 import re
-import secrets
-import threading
-import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import webbrowser
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from . import outside
-from .crypto import _protect, _unprotect
-from .login import LoginError, _json, pkce_pair, wait_for_code
+from .accounts import Kept, SignIn, ask, from_browser
+from .login import LoginError, _json
 
 # The app's public id at Microsoft (Entra admin center > App registrations). Not a secret. Empty: the
 # app doesn't offer Microsoft.
@@ -33,90 +24,39 @@ AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/"
 GRAPH = "https://graph.microsoft.com/v1.0"
 # Not Calendars.ReadBasic: the documentation says it's enough, but personal accounts get a 401 with it
 SCOPES = "offline_access Tasks.Read Calendars.Read"
-TOKEN_FILE = "microsoft_refresh.dpapi"       # {"id": the connection it belongs to, "token"}
+KEPT = Kept("microsoft")                     # {"token"}
 PAGES = 300                                  # of one list, at most
 NEAR = (30, 90)                              # days back and ahead that every update reads. All of outside.SPAN: once a day
 WINDOW = 120                                 # days of a calendar in one question. Outlook may give up on a long one (503)
 EVENT = "subject,start,end,isAllDay,isCancelled,responseStatus,location,webLink,seriesMasterId"
 CLOSED = (401, 403, 404)                     # not yours to read (with a token from just now), or an account without a mailbox
+forget = KEPT.forget
 
 
-class SignIn(Exception):
-    """The permission ran out or was taken back: sign in again."""
-
-
-# ---- the token on this computer ------------------------------------------------------------------
-def _save(data_dir, conn: str, token: str) -> None:
-    path = Path(data_dir) / TOKEN_FILE
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(_protect(json.dumps({"id": conn, "token": token}).encode()))
-    tmp.replace(path)
-
-
-def _load(data_dir, conn: str) -> str:
-    """Only for the connection it was made for: never another person's calendar in this memory."""
-    try:
-        kept = json.loads(_unprotect((Path(data_dir) / TOKEN_FILE).read_bytes()))
-    except (OSError, ValueError):
-        raise SignIn from None
-    if kept.get("id") != conn or not kept.get("token"):
-        raise SignIn
-    return kept["token"]
-
-
-def forget(data_dir, conn: str = "") -> None:
-    """conn: only the token of that connection, not one that replaced it."""
-    try:
-        if conn:
-            _load(data_dir, conn)
-        (Path(data_dir) / TOKEN_FILE).unlink(missing_ok=True)
-    except SignIn:
-        pass
-
-
-# ---- signing in ------------------------------------------------------------------------------------
 def sign_in(data_dir, conn: str, open_browser=webbrowser.open) -> None:
-    verifier, challenge = pkce_pair()
-    state = secrets.token_urlsafe(16)
-    port: list = []
-    back: dict = {}
-
-    def waiter():
-        try:
-            back["code"] = wait_for_code(port, state)
-        except LoginError as e:
-            back["error"] = e
-    thread = threading.Thread(target=waiter, daemon=True)
-    thread.start()
-    while not port:
-        if not thread.is_alive():
-            raise LoginError("couldn't wait for the browser")
-        threading.Event().wait(0.01)
-    redirect = f"http://localhost:{port[0]}"           # Microsoft ignores the port, for "localhost" only
-    open_browser(AUTH + "authorize?" + urllib.parse.urlencode({
-        "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "response_mode": "query",
-        "scope": SCOPES, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
-        "prompt": "select_account"}))
-    thread.join()
-    if "error" in back:
-        raise back["error"]
-    token = _json(AUTH + "token", {"client_id": CLIENT_ID, "grant_type": "authorization_code", "code": back["code"],
+    def page(redirect: str, challenge: str, state: str) -> str:        # Microsoft ignores the port, for "localhost" only
+        return AUTH + "authorize?" + urllib.parse.urlencode({
+            "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "response_mode": "query",
+            "scope": SCOPES, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
+            "prompt": "select_account"})
+    code, redirect, verifier = from_browser(page, open_browser)
+    token = _json(AUTH + "token", {"client_id": CLIENT_ID, "grant_type": "authorization_code", "code": code,
                                    "redirect_uri": redirect, "code_verifier": verifier, "scope": SCOPES})
     if not token.get("refresh_token"):
         raise LoginError("Microsoft gave no long-lived permission")
-    _save(data_dir, conn, token["refresh_token"])
+    KEPT.save(data_dir, conn, {"token": token["refresh_token"]})
 
 
 def _access(data_dir, conn: str) -> str:
     try:
         token = _json(AUTH + "token", {"client_id": CLIENT_ID, "grant_type": "refresh_token",
-                                       "refresh_token": _load(data_dir, conn), "scope": SCOPES})
+                                       "refresh_token": KEPT.load(data_dir, conn)["token"], "scope": SCOPES})
     except LoginError as e:
         if e.status in (400, 401) and re.search("invalid_grant|interaction_required|consent_required", str(e)):
             raise SignIn from None
         raise
     if token.get("refresh_token"):                     # each one replaces the one before
-        _save(data_dir, conn, token["refresh_token"])
+        KEPT.save(data_dir, conn, {"token": token["refresh_token"]})
     return token["access_token"]
 
 
@@ -124,18 +64,7 @@ def _access(data_dir, conn: str) -> str:
 def _get(url: str, token: str) -> dict:
     if not url.startswith(GRAPH + "/"):
         raise ValueError("not Microsoft Graph")
-    for turn in range(3):
-        try:
-            ask = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept-Encoding": "gzip"})
-            with urllib.request.urlopen(ask, timeout=60) as r:
-                raw = r.read()
-                return json.loads(gzip.decompress(raw) if r.headers.get("Content-Encoding") == "gzip" else raw)
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 503, 504) or turn == 2:
-                raise
-            wait = e.headers.get("Retry-After") or ""
-            time.sleep(min(20, int(wait) if wait.isdigit() else 2 * (turn + 1)))
-    raise AssertionError
+    return ask(url, token)
 
 
 def _all(path: str, token: str, **query) -> list[dict]:

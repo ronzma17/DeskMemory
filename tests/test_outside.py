@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from deskmemory import diary, mac_eventkit, memories, merge, microsoft, outside, web
+from deskmemory import accounts, diary, mac_eventkit, memories, merge, microsoft, outside, web
 from deskmemory.login import LoginError
 from deskmemory.store import Store
 
@@ -524,7 +524,7 @@ def test_answers_come_compressed_and_a_busy_server_is_asked_again(monkeypatch):
         answer = io.BytesIO(gzip.compress(b'{"value": [1]}') if packed else b'{"value": [2]}')
         answer.headers = {"Content-Encoding": "gzip"} if packed else {}
         return answer
-    monkeypatch.setattr(microsoft.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(accounts.urllib.request, "urlopen", urlopen)
     assert [microsoft._get(microsoft.GRAPH + "/me", "t")["value"] for _ in range(2)] == [[1], [2]] and seen == ["gzip"] * 3
 
 
@@ -559,7 +559,7 @@ def test_microsoft_token_belongs_to_one_connection(monkeypatch, tmp_path):
     answers = [{"access_token": "a", "refresh_token": "second"}, {"access_token": "b"}]
     sent = []
     monkeypatch.setattr(microsoft, "_json", lambda url, data: (sent.append(data), answers.pop(0))[1])
-    microsoft._save(tmp_path, "ab", "first")
+    microsoft.KEPT.save(tmp_path, "ab", {"token": "first"})
     assert [microsoft._access(tmp_path, "ab"), microsoft._access(tmp_path, "ab")] == ["a", "b"]
     assert [x["refresh_token"] for x in sent] == ["first", "second"]
     assert microsoft.read(tmp_path, "cd", {}) == {"state": "signin"}
@@ -569,7 +569,7 @@ def test_microsoft_token_belongs_to_one_connection(monkeypatch, tmp_path):
     monkeypatch.setattr(microsoft, "_json", refused)
     assert microsoft.read(tmp_path, "ab", {}) == {"state": "signin"}
     microsoft.forget(tmp_path, "cd")                                                  # not that connection's
-    assert microsoft._load(tmp_path, "ab")
+    assert microsoft.KEPT.load(tmp_path, "ab")
     microsoft.forget(tmp_path, "ab")
     assert microsoft.read(tmp_path, "ab", {}) == {"state": "signin"} and not list(tmp_path.glob("microsoft*"))
 
@@ -580,7 +580,7 @@ def test_disconnecting_while_reading_leaves_no_token(store, monkeypatch, tmp_pat
     def read(data_dir, conn, waiting, full):
         outside.stop(store, "microsoft")                                              # the person disconnects meanwhile
         microsoft.forget(tmp_path)
-        microsoft._save(tmp_path, conn, "a newer one")
+        microsoft.KEPT.save(tmp_path, conn, {"token": "a newer one"})
         return {"state": "ok", "lists": [], "events": [event()]}
     monkeypatch.setattr(microsoft, "read", read)
     assert outside.refresh(store, tmp_path, "microsoft") == {"state": "off", "changed": False}
@@ -606,6 +606,6 @@ def test_signing_in_to_microsoft(monkeypatch, tmp_path):
     monkeypatch.setattr(microsoft, "_json", lambda url, data: (seen.update(sent=data), {"access_token": "a", "refresh_token": "long"})[1])
     microsoft.sign_in(tmp_path, "ab", browser)
     assert seen["sent"]["code"] == "xyz" and seen["sent"]["redirect_uri"] == seen["redirect_uri"] and "client_secret" not in seen["sent"]
-    assert microsoft._load(tmp_path, "ab") == "long"
+    assert microsoft.KEPT.load(tmp_path, "ab")["token"] == "long"
     api_scopes = set(seen["scope"].split())
     assert api_scopes == {"offline_access", "Tasks.Read", "Calendars.Read"}                  # nothing that can write
