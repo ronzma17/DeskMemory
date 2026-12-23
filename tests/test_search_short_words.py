@@ -115,6 +115,13 @@ def test_words_only_seen_long_ago_are_reached_through_their_links(history, monke
     assert view(walked) == view(hits)
 
 
+def test_a_word_that_is_on_every_line_twice_is_still_found_everywhere(history, monkeypatch):
+    monkeypatch.setattr(store_module, "_MANY_LINES", 300)
+    ids = [shot(history, i * 1200, f"发票号{i}，对应发票号{i + 1}") for i in range(900)]
+    hits = history.search("发票", limit=1000)
+    assert [h.id for h in hits] == ids[::-1]
+
+
 @pytest.mark.parametrize("query", ["发票", "po", "票", "invoice"])
 def test_one_day_is_answered_from_that_day(history, query):
     for day in range(4):

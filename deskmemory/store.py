@@ -751,8 +751,10 @@ class Store:
                 " ORDER BY ts DESC, id DESC", (*matched, lo, hi))))
         near = (_DIRECT, (like,)) if like else (_MEMBER.format(source), args)
         if indexed:
-            lids = {x for (x,) in self.conn.execute(f"SELECT lid FROM ({source}) LIMIT {_MANY_LINES}", args)}
+            lids = self.conn.execute(f"SELECT lid FROM ({source}) LIMIT {_MANY_LINES}", args).fetchall()
             if len(lids) < _MANY_LINES:  # that is all of them: never gather them again
+                # Counted before this: a word that is on a line twice comes twice.
+                lids = {x for (x,) in lids}
                 source, args = _LISTED, (json.dumps(sorted(lids)),)
                 if self._links(*args, _FEW_LINKS + 1) <= _FEW_LINKS:
                     return answer(self._linked(*args, lo, hi))
