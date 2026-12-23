@@ -514,7 +514,7 @@ def test(args) -> int:
         "3. 照常玩大约 5 分钟。觉得画面跳了一下，就按一下 F8，没感觉就不用按。",
         "4. 听到「嘀嘀嘀」就测完了，回到这个窗口。", "")
     while any((p.info["name"] or "").lower() == "deskmemory.exe" for p in psutil.process_iter(["name"])):
-        say("请先退出 DeskMemory：右键点任务栏右下角它的图标，选「退出」。退出后这里会自动继续。")
+        say("请先退出 DeskMemory：右键点任务栏右下角它的图标（可能收在「^」里），选「Quit DeskMemory」。退出后这里会自动继续。")
         time.sleep(5)
     say("正在准备……")
     worker, keys, spans = Worker(), Keys(), []
