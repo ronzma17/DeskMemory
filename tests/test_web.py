@@ -402,6 +402,17 @@ def test_diary_choice_is_separate_sorted_and_plan_bound(data, monkeypatch):
     assert api.set_settings({"diary_model": ""})["diary_model"] == ""
     assert api._diary_provider("week")[0].diary_task == "week"
     assert api.set_settings({"diary_model": "sonnet"})["diary_model"] == "sonnet"
+    # The server moves a model on to a newer version: choices stay, the newer one is shown and asked.
+    info.update(newer_models={"sonnet": "sonnet-2"}, auto_model="haiku", assistant_model="sonnet-2")
+    me = api._me_real()
+    assert [(m["id"], m.get("name")) for m in me["models"]] == [("haiku", None), ("sonnet", "sonnet-2"), ("opus", None)]
+    assert me["auto_model"] == "sonnet-2" and me.get("chat") is None
+    assert api._diary_provider()[0].model == "sonnet-2" and api._settings().diary_model == "sonnet"
+    seen.clear()
+    api.ask("hello", "chat1", "sonnet")
+    assert seen == ["sonnet-2"]
+    for key in ("newer_models", "assistant_model"):
+        del info[key]
     info.update(plan="welcome", auto_model="haiku")
     assert api.me()["auto_model"] == "haiku"
     assert [m["id"] for m in api.me()["models"] if not m["locked"]] == ["haiku", "sonnet"]

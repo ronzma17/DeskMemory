@@ -316,7 +316,9 @@ def _preview_me(state: str, base: dict) -> dict:
     if state not in states:
         return base
     plan = states[state]["plan"]
-    primary = {"welcome": "claude-haiku-5-5", "pro": "gemini-3.8-flash", "max": "gemini-4-carbon"}.get(plan, "")
+    newer = any(m.get("name") for m in base.get("models") or [])       # the server has the stronger models
+    primary = {"welcome": "claude-haiku-5-5", "pro": "claude-sonnet-5-5" if newer else "gemini-3.8-flash",
+               "max": "claude-opus-5-5" if newer else "gemini-4-carbon"}.get(plan, "")
     models = []
     for m in base.get("models") or []:
         allowed = plan == "max" or (plan == "pro" and m.get("needs") != "max") or (
@@ -1080,8 +1082,11 @@ class Api:
         ordered = sorted(everything, key=price)
         if info.get("plan") not in ("welcome", "pro", "max"):
             allowed = [m for m in ordered if m in allowed][:1]
-        models = [{"id": m, "locked": m not in allowed,
-                   "needs": (everything[m] or {}).get("plan") or "pro"} for m in ordered]
+        # Plans and saved choices keep a model's id when the server moves it on to a newer version. That one
+        # is asked, and shown.
+        newer = info.get("newer_models") if isinstance(info.get("newer_models"), dict) else {}
+        models = [{"id": m, "locked": m not in allowed, "needs": (everything[m] or {}).get("plan") or "pro",
+                   **({"name": newer[m]} if isinstance(newer.get(m), str) else {})} for m in ordered]
         admin = bool(info.get("admin"))
         with self.store.lock:                     # remembered, so View as stays while previewing "signed out"
             if (self.store.get_meta("dev:admin") == "1") != admin:
@@ -1107,9 +1112,15 @@ class Api:
                 "welcome": info.get("welcome") or {"pending": False},
                 "diary_limit": info.get("diary_limit"),
                 "diary_budget_reached": info.get("diary_budget_reached") is True,
-                "per": info.get("per"), "models": models, "auto_model": info.get("auto_model", ""),
+                "per": info.get("per"), "models": models,
+                "auto_model": info.get("assistant_model") or info.get("auto_model", ""),
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
+
+    @staticmethod
+    def _version_of(account: dict, model: str) -> str:
+        """The version the server offers now for a model the user picked."""
+        return next((m["name"] for m in account.get("models") or [] if m.get("id") == model and m.get("name")), model)
 
     # ---- Local usage toward the welcome gift includes time before sign-in. ----
     WELCOME_GAP = 120   # a gap between screenshots counts as use up to this many seconds
@@ -3723,7 +3734,7 @@ class Api:
         t0 = time.perf_counter()
         if model and model != "auto":
             asker.auto = None
-            asker.provider.model = model
+            asker.provider.model = self._version_of(account, model)
         asker.lang = cfg.ui_lang
         provider = asker.provider
         # Only a server that knows the new policy may be asked for it. A saved question
@@ -4656,7 +4667,7 @@ class Api:
                 return None, "gift_pending"
             if cfg.diary_model and account.get("plan") in ("pro", "max") and any(
                     m["id"] == cfg.diary_model and not m.get("locked") for m in account.get("models", [])):
-                choice = cfg.diary_model
+                choice = self._version_of(account, cfg.diary_model)
         asker, why = make_asker(Config(data_dir=self.data_dir), self.store, relay_model=choice)
         if not asker:
             return None, self._no_ai(why)

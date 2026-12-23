@@ -13219,7 +13219,8 @@ function diaryChoices(models, chosen, canChoose) {
   }).join("");
   return `<div class="dmPicker" role="radiogroup" aria-label="${t("diaryModel")}">${auto ? option(auto) : ""}${rows}</div>`;
 }
-const modelName = id => id === "auto" ? t("auto") : short(id);
+// The id of a choice stays when the server moves the model on to a newer version: show that one.
+const modelName = id => id === "auto" ? t("auto") : short(me?.models?.find(m => m.id === id)?.name || id);
 function modelLabel(m) {
   const hint = modelHint(m.id);
   return modelName(m.id) + (m.locked ? (m.needs === "max" ? " (Max)" : t("locked")) : "") + (hint ? " · " + hint : "");
