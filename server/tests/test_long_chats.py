@@ -32,7 +32,7 @@ def test_the_plan_decides_who_answers(paid):  # noqa: F811
     r, c = paid
     assert step(c).json()["model"] == SONNET
     options = r.test.calls[-1][1]["options"]
-    assert options == {"effort": "medium", "keep": 300, "wait": r.ANSWER_WAIT}
+    assert options == {"effort": "medium", "keep": 300, "wait": r.ANSWER_WAIT, "cut": None}
     assert r.test.calls[-1][1]["generationConfig"]["maxOutputTokens"] == r.ASSISTANT_OUTPUT
     r.usage.set_account(USER, {"plan": "max", "why": "paid", "until": time.time() + 9e6})
     assert step(c).json()["model"] == OPUS
@@ -158,7 +158,7 @@ def test_claude_answers_without_the_extras_when_it_refuses_them(monkeypatch, cap
     assert status == 200 and data["candidates"][0]["content"]["parts"] == [{"text": "Hi"}]
     assert data["usageMetadata"]["cacheHourTokenCount"] == 40
     (first, headers, wait), (second, plain, _) = seen
-    assert wait == 240 and set(headers["Anthropic-beta"].split(",")) == set(anthropic.BETAS.values())
+    assert wait == 240 and set(headers["Anthropic-beta"].split(",")) == set(anthropic.BETAS)
     assert "Anthropic-beta" not in plain and not {"thinking", "fallbacks", "output_config"} & set(second)
     assert second["system"] == "SYSTEM" and second["max_tokens"] == 20000
     log = capsys.readouterr().out
@@ -336,10 +336,10 @@ def test_nobody_pays_for_an_answer_that_nobody_got(paid, monkeypatch):  # noqa: 
     r, c = paid
     monkeypatch.setattr(r, "LOST_DAILY", 1)
     plan = r.plan_of(USER, r.account(USER))
-    period, gone = r._points_period(plan), threading.Event()
+    period, gone = r._points_period(plan), anthropic.Cut()
 
     def answer():
-        upstream = {"contents": [msg("user", "Hi")]}
+        upstream = {"contents": [msg("user", "Hi")], "options": {}}
         return r._answer(USER, SONNET, upstream, plan, period, False, False, r.period_key("day"), None,
                          scope.inspect_turn(upstream["contents"], assistant=True), False, None, 0,
                          {"contents": upstream["contents"], "lengths": [{}], "sent": {}, "cached": False}, gone)

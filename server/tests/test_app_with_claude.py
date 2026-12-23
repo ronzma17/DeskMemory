@@ -13,11 +13,13 @@ import pytest
 from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
+from server.tests.claude_stream import lines, streamed
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
 
 OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
-FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks"}
+FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks",
+          "stream"}
 WECHAT, FOUND = "https://mp.weixin.qq.com/s/Ab3dEfGh1jKlMn0pQrStUv", "https://news.example.com/a"
 
 
@@ -167,20 +169,22 @@ def gemini(body):
 
 
 def online(body, log):
-    """Claude's web search, and its web fetch as a stream. It opens only what stands in the message."""
+    """Claude's web search and its web fetch. It opens only what stands in the message."""
     tool, said = body["tools"][0], body["messages"][0]["content"]
     log.append((tool["name"], said))
     if tool["name"] == "web_search":
         cite = [{"type": "web_search_result_location", "url": u, "title": "搜到的"} for u in (FOUND, WECHAT)]
-        return json.dumps({"content": [{"type": "text", "text": "搜到两篇。", "citations": cite}], "usage": {
-            "input_tokens": 9000, "output_tokens": 300, "server_tool_use": {"web_search_requests": 1}}}).encode()
+        return streamed({"content": [{"type": "text", "text": "搜到两篇。", "citations": cite}], "usage": {
+            "input_tokens": 9000, "output_tokens": 300, "server_tool_use": {"web_search_requests": 1}}})
     url = re.search(r"https?://\S+", said)[0]
     events = [{"type": "message_start", "message": {"usage": {"input_tokens": 700, "output_tokens": 1}}},
               {"type": "content_block_start", "content_block": {"type": "web_fetch_tool_result", "content": {
                   "type": "web_fetch_result", "url": url, "content": {"type": "document", "title": "网页标题"}}}},
+              {"type": "content_block_start", "content_block": {"type": "text", "text": ""}},
               {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "网页说九点开始。"}},
-              {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": 9000, "output_tokens": 200}}]
-    return b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events)
+              {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"input_tokens": 9000, "output_tokens": 200}},
+              {"type": "message_stop"}]
+    return lines(*events)
 
 
 class Clock:
@@ -219,8 +223,9 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
             return reply(req, 200, online(json.loads(req.data), web_log))
         if claude.down and claude.down.pop(0):
             return reply(req, 529, b'{"error": {"message": "overloaded"}}')
-        status, data = claude(json.loads(req.data), {k.lower(): v for k, v in req.header_items()})
-        return reply(req, status, json.dumps(data).encode())
+        body = json.loads(req.data)
+        status, data = claude(body, {k.lower(): v for k, v in req.header_items()})
+        return reply(req, status, streamed(data) if status == 200 and body.get("stream") else json.dumps(data).encode())
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(time, "time", lambda: clock.now)
     monkeypatch.setattr(ask, "load_ai_key", lambda *a: token)

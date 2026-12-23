@@ -6,6 +6,7 @@ import pytest
 
 from server import anthropic
 from server import memory_scope as scope
+from server.tests.claude_stream import lines
 from server.tests.test_assistant import USER, msg, paid  # noqa: F401
 from server.tests.test_relay import auth, relay  # noqa: F401
 
@@ -23,8 +24,8 @@ def pages(paid, monkeypatch):  # noqa: F811
     asked, page = [], {"text": "It opens at nine.", "sources": [{"title": "Report", "url": ADDRESS}],
                        "searches": 0, "usage": used()}
 
-    def read(model, url, question, key, timeout=90, today=""):
-        assert today.startswith("20")
+    def read(model, url, question, key, timeout=90, today="", cut=None):
+        assert today.startswith("20") and not cut
         asked.append((model, url, question))
         return 200, dict(page)
     monkeypatch.setattr(r._anthropic(), "read_page", read)
@@ -120,18 +121,18 @@ def test_lookups_leave_the_answers_their_places(paid):  # noqa: F811
 
 # ---- Claude's streamed reply ----
 
-def stream(*events):
-    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in events)
-
-
 def start(block):
     return {"type": "content_block_start", "index": 1, "content_block": block}
+
+
+WRITES = start({"type": "text", "text": ""})
 
 
 def said(text):
     return {"type": "content_block_delta", "index": 2, "delta": {"type": "text_delta", "text": text}}
 
 
+STOP = {"type": "message_stop"}
 BEGIN = {"type": "message_start", "message": {"id": "m", "usage": {"input_tokens": 700, "output_tokens": 1}}}
 
 
@@ -154,7 +155,7 @@ def claude(monkeypatch):
     def reply(*events):
         def urlopen(req, timeout):
             sent.append(json.loads(req.data))
-            return io.BytesIO(stream(*events))
+            return io.BytesIO(lines(*events))
         monkeypatch.setattr(anthropic.urllib.request, "urlopen", urlopen)
         return anthropic.read_page("claude-haiku-5-5", ADDRESS, "opening hours", "key", today="2026-12-23 Wednesday")
     return reply, sent
@@ -162,8 +163,8 @@ def claude(monkeypatch):
 
 def test_what_is_sent_and_read_for_a_page(claude):
     reply, sent = claude
-    status, d = reply(BEGIN, said("I'll open the page."), fetched("Open from nine."), said("It opens "), said("at nine."),
-                      end(9_100, 42), {"type": "message_stop"})
+    status, d = reply(BEGIN, WRITES, said("I'll open the page."), fetched("Open from nine."), WRITES, said("It opens "),
+                      said("at nine."), end(9_100, 42), STOP)
     assert (status, d["text"], d["searches"]) == (200, "It opens at nine.", 0)
     assert d["sources"] == [{"title": "Annual report", "url": ADDRESS}]
     assert d["usage"]["promptTokenCount"] == 9_100 and d["usage"]["candidatesTokenCount"] == 42
@@ -175,8 +176,9 @@ def test_what_is_sent_and_read_for_a_page(claude):
 
 def test_a_large_pdf_is_never_held_in_memory(claude, monkeypatch):
     reply, _ = claude
-    monkeypatch.setattr(anthropic, "PAGE_LINE", 5_000)
-    status, d = reply(BEGIN, fetched("JVBERi0x" * 50_000, "application/pdf", "base64"), said("Revenue grew."), end(150_000, 60))
+    monkeypatch.setattr(anthropic, "LONG_LINE", 5_000)
+    status, d = reply(BEGIN, fetched("JVBERi0x" * 50_000, "application/pdf", "base64"), WRITES, said("Revenue grew."),
+                      end(150_000, 60), STOP)
     assert (status, d["text"]) == (200, "Revenue grew.") and d["usage"]["promptTokenCount"] == 150_000
     assert d["sources"] == [{"title": "example.org", "url": ADDRESS}]
 
@@ -187,18 +189,20 @@ def failed(code):
 
 
 @pytest.mark.parametrize("events", [
-    (failed("url_not_accessible"), said("I could not open it, but it probably says nine.")),
-    (said("It probably opens at nine."),),                                  # never opened it
-    (fetched("Please enable JavaScript"), said("UNREADABLE")),
-    (fetched("Open from nine."), said("It op"), "refusal")])
+    (failed("url_not_accessible"), WRITES, said("I could not open it, but it probably says nine.")),
+    (WRITES, said("It probably opens at nine.")),                                  # never opened it
+    (fetched("Please enable JavaScript"), WRITES, said("UNREADABLE")),
+    (fetched("Open from nine."), WRITES, said("It op"), "refusal")])
 def test_no_answer_is_made_up_for_a_page_that_was_not_read(claude, events):
     reply, _ = claude
     reason = events[-1] if events[-1] == "refusal" else "end_turn"
-    status, d = reply(BEGIN, *(e for e in events if e != "refusal"), end(800, 20, reason))
+    status, d = reply(BEGIN, *(e for e in events if e != "refusal"), end(800, 20, reason), STOP)
     assert (status, d["text"]) == (200, "") and d["usage"]["promptTokenCount"] == 800
 
 
 def test_an_error_in_the_middle_is_a_failure(claude):
     reply, _ = claude
     assert reply(BEGIN, {"type": "error", "error": {"type": "overloaded_error"}})[0] == 503
-    assert reply(BEGIN, {"type": "error", "error": {"type": "api_error"}})[0] == 502
+    assert reply(BEGIN, {"type": "error", "error": {"type": "api_error"}})[0] == 503
+    assert reply(BEGIN, {"type": "error", "error": {"type": "something_new"}})[0] == 502
+    assert reply(BEGIN, fetched("Open from nine."), WRITES, said("It op"))[0] == 504              # the line went dead

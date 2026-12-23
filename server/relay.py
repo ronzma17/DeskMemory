@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import copy
 import hashlib
 import math
@@ -353,15 +354,18 @@ def selectable(plan: dict) -> list[str]:
 
 def _asked(body):
     """The question itself: no attachment, and nothing the app adds to it. In lower case."""
-    contents = body.get("contents")
+    contents, added = body.get("contents"), ""
     for msg in reversed(contents if isinstance(contents, list) else []):
         if not isinstance(msg, dict) or msg.get("role") != "user" or not isinstance(msg.get("parts"), list):
             continue
-        q = " ".join(p["text"] for p in msg["parts"] if isinstance(p, dict) and isinstance(p.get("text"), str)
-                     and not p["text"].startswith((scope.MEMORIES, scope.EARLIER)))
-        if q := q.split("[Attached file:", 1)[0].strip().lower():
-            return q
-    return ""
+        texts = [p["text"] for p in msg["parts"] if isinstance(p, dict) and isinstance(p.get("text"), str)
+                 and not p["text"].startswith((scope.MEMORIES, scope.EARLIER))]
+        q = " ".join(texts).split("[Attached file:", 1)[0].strip()
+        if q.startswith(scope.ADDED):              # said while the question was being answered: part of it
+            added = q.removeprefix(scope.ADDED) + " " + added
+        elif q:
+            return (q + " " + added).strip().lower()
+    return added.strip().lower()
 
 
 _NOTE = re.compile(
@@ -818,7 +822,15 @@ def _diary_reserve(quote, used):
     return {"micros": estimate(low), "max_output": low}
 
 
-def _lease_change(active, ticket, reservation, read, diary=None, member_only=False, web=False):
+def _note_stop(leases, name):
+    """Mark the answer the app calls `name`. False when none is running under that name."""
+    mine = [v for v in leases.values() if v.get("name") == name]
+    for v in mine:
+        v["stop"] = True
+    return bool(mine)
+
+
+def _lease_change(active, ticket, reservation, read, diary=None, member_only=False, web=False, name=""):
     # Leases expire if a worker dies. Never store prompts or AI responses here.
     now = time.time()
     live = {k: v for k, v in active.items() if v["expires"] > now and k != ticket}
@@ -843,7 +855,8 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
         # Preserve the last-answer policy, but that answer must run alone.
         if held and held + cost > balance:
             raise busy
-    hold = {"expires": now + 330, "cost": cost, **({"web": True} if web else {})}      # longer than any answer may take
+    hold = {"expires": now + 330, "cost": cost,                      # longer than any answer may take
+            **({"web": True} if web else {}), **({"name": name} if name else {})}
     if diary:
         # Hold capacity only while the provider is running. A failed request
         # releases its own ticket, and a stopped worker's ticket expires.
@@ -991,12 +1004,26 @@ class Usage:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
             return result
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False):
+    def stop(self, user, name):
+        """Leave a note for the machine that writes this answer. False: it isn't running."""
+        key = _hashed("inflight", user)
+        with self.lock, self.db:
+            live = self.get_account(key) or {}
+            if found := _note_stop(live, name):
+                self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
+            return found
+
+    def stopped(self, user, name):
+        live = self.get_account(_hashed("inflight", user)) or {}
+        return any(v.get("name") == name and v.get("stop") for v in live.values())
+
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name=""):
         key = _hashed("inflight", user)
         with self.lock, self.db:
             # Take the SQLite writer lock before reading balances.
             self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
-            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only, web)
+            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only,
+                                 web, name)
             if live:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
             else:
@@ -1337,7 +1364,23 @@ class FirestoreUsage:
             return result
         return update(self.db.transaction())
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False):
+    def stop(self, user, name):
+        from google.cloud import firestore
+        ref = self._ref(user, "inflight")
+
+        @firestore.transactional
+        def mark(tx):
+            live = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
+            if found := _note_stop(live, name):
+                tx.set(ref, {"user": user, "day": "inflight", "leases": live})
+            return found
+        return mark(self.db.transaction())
+
+    def stopped(self, user, name):
+        live = (self._ref(user, "inflight").get().to_dict() or {}).get("leases", {})
+        return any(v.get("name") == name and v.get("stop") for v in live.values())
+
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name=""):
         from google.cloud import firestore
         ref = self._ref(user, "inflight")
 
@@ -1349,7 +1392,7 @@ class FirestoreUsage:
                     return sum(_live_rewards(data.get("lots", {})).values())
                 return data.get("n", 0)
             active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
-            live = _lease_change(active, ticket, reservation, read, diary, member_only, web)
+            live = _lease_change(active, ticket, reservation, read, diary, member_only, web, name)
             tx.set(ref, {"user": user, "day": "inflight", "leases": live})
             return live.get(ticket, {}).get("max_output")
         return change(self.db.transaction())
@@ -1618,7 +1661,7 @@ def forward(model: str, body: dict) -> tuple[int, dict]:
     if model.startswith("claude-"):
         if not env("ANTHROPIC_API_KEY"):
             return 503, {"error": {"code": 503, "message": "Claude isn't set up on this server yet"}}
-        return _anthropic().forward(model, body, env("ANTHROPIC_API_KEY"), options.get("wait", 90))
+        return _anthropic().forward(model, body, env("ANTHROPIC_API_KEY"), options.get("wait", 90), options.get("cut"))
     body = {k: v for k, v in body.items() if k != "options"}
     req = urllib.request.Request(
         f"{GEMINI}/models/{model}:generateContent", data=json.dumps(body).encode(),
@@ -5121,7 +5164,7 @@ WEB_QUERY_POINTS = 20
 LEGACY_WEB_SURCHARGE = 14
 
 
-EMPTY_SEARCHES_DAILY = 30     # searches without sources are nearly free to the user, not to us
+EMPTY_SEARCHES_DAILY = 30     # searches without an answer are nearly free to the user, not to us
 CLAUDE_SEARCH_USD = 0.01      # per search, on top of tokens (platform.claude.com, 2026-12)
 WEB_PAGE_POINTS = 5           # opening a page costs us only tokens. A long PDF costs more, and is charged as such
 WEB_LOOKUPS = {"max": 10}     # searches for one question, and as many pages. The other plans: 5
@@ -5139,11 +5182,12 @@ def _claude_search():
 
 def _features(plan):
     """What this server offers the app for this plan. Older servers send nothing.
+    stop: /v1/stop ends an answer, and the user may add something to a question that is being answered.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
     past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
-    return (["assistant"] + (["auto_web"] if _claude_search() else []) + ["memory"]
+    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory"]
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
 
@@ -5417,20 +5461,68 @@ def _resume_answer(user, plan, online, token, tz):
 
 ANSWER_WAIT = 240          # seconds for Claude or Gemini to answer. Cloud Run ends a request after 300
 STAND_IN_WAIT = 100
-LOST_DAILY = 10            # answers nobody was there to receive any more: not charged, up to this many a day
+LOST_DAILY = 10            # answers whose app was gone before they were done: not charged, up to this many a day
 _answer_threads = anyio.CapacityLimiter(80)     # their own, so that sign-ins don't have to wait for somebody's long answer
 _answering = set()
 
 
-async def _kept_alive(work):
+STOP_LOOKS = 2             # seconds between two looks for a stop that arrived at another machine
+_running = {}              # {(user, the name their app gave it): Cut}, the answers of this machine
+
+
+def _name(body):
+    name = body.get("id")
+    return name if isinstance(name, str) and re.fullmatch(r"[0-9a-f]{32}", name) else ""
+
+
+@contextlib.asynccontextmanager
+async def _stoppable(user, name, cut):
+    """While this runs, /v1/stop can end it. Cloud Run may hand the stop to another machine, which leaves a note."""
+    async def look():
+        while not cut:
+            await asyncio.sleep(STOP_LOOKS)
+            try:
+                if await run_in_threadpool(get_usage().stopped, user, name):
+                    cut.set(by_user=True)
+            except Exception:
+                traceback.print_exc()          # the next look may work
+    if not name:
+        yield
+        return
+    _running[user, name] = cut
+    looking = asyncio.create_task(look())
+    try:
+        yield
+    finally:
+        looking.cancel()
+        _running.pop((user, name), None)
+
+
+@app.post("/v1/stop")
+async def stop(request: Request, authorization: str | None = Header(None)):
+    """The user pressed stop: end the answer, the search or the page their app calls `id`. What it has used until
+    then is charged with its own reply. "ok": False means that nothing is running under that name (yet)."""
+    user = user_of(authorization)
+    name = _name(await _body(request))
+    if not name:
+        raise HTTPException(400, "Send the id of a running answer")
+    if cut := _running.get((user, name)):
+        cut.set(by_user=True)
+        return {"ok": True}
+    return {"ok": await run_in_threadpool(get_usage().stop, user, name)}
+
+
+async def _kept_alive(work, user, name):
     """For an app that waits as long as it takes (keep_alive): a space every few seconds, then the reply.
     So no proxy on the way thinks the connection is dead, and spaces before JSON mean nothing.
-    The status line is gone by then: an error says {"status": 503, ...} in the reply itself."""
-    gone = threading.Event()
+    The status line is gone by then: an error says {"status": 503, ...} in the reply itself.
+    work(cut) can be ended early: by /v1/stop, or because the app is gone."""
+    cut = _anthropic().Cut()
 
     async def run():
         try:
-            reply = await anyio.to_thread.run_sync(work, gone, limiter=_answer_threads)
+            async with _stoppable(user, name, cut):
+                reply = await anyio.to_thread.run_sync(work, cut, limiter=_answer_threads)
         except HTTPException as e:
             return {"status": e.status_code, "detail": e.detail}
         except Exception:
@@ -5439,7 +5531,7 @@ async def _kept_alive(work):
         return {"status": reply.status_code, **json.loads(reply.body)} if isinstance(reply, JSONResponse) else reply
 
     task = asyncio.create_task(run())
-    _answering.add(task)                       # goes on, and settles, when the app is gone
+    _answering.add(task)                       # settles, also when the app is gone
     task.add_done_callback(_answering.discard)
 
     async def body():
@@ -5448,7 +5540,7 @@ async def _kept_alive(work):
                 yield b" "
             yield json.dumps(task.result()).encode()
         finally:
-            gone.set()
+            cut.set()
     return StreamingResponse(body(), media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
@@ -5580,15 +5672,17 @@ async def step(request: Request, authorization: str | None = Header(None),
     # more expensive fallback here could deny even a tiny final summary.
     diary_routes = [model] if model == HAIKU and prompt < LONG_PROMPT[HAIKU][0] * 0.8 else routes
     quote = (*diary_hold, (_diary_cap(plan), diary_routes, prompt, output)) if diary_hold else None
-    allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote)
+    alive = assistant and body.get("keep_alive") is True
+    name = _name(body) if alive else ""
+    allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote, name=name)
     if diary_hold:
         upstream["generationConfig"]["maxOutputTokens"] = allowed
 
-    def work(gone=None):
+    def work(cut=None):
         held = ticket
         try:
             result = _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
-                             dynamic_web, diary_hold, floor, chat, gone)
+                             dynamic_web, diary_hold, floor, chat, cut)
             # _answer returns JSONResponse on provider errors, a dict on success.
             # Only successful generations consume a slot and start the cooldown.
             if diary_hold and isinstance(result, dict):
@@ -5600,7 +5694,7 @@ async def step(request: Request, authorization: str | None = Header(None),
         finally:
             if held:
                 usage.lease(user, held)
-    return await (_kept_alive(work) if assistant and body.get("keep_alive") is True else run_in_threadpool(work))
+    return await (_kept_alive(work, user, name) if alive else run_in_threadpool(work))
 
 
 @app.post("/v1/public-search")
@@ -5620,11 +5714,13 @@ async def look_online(request: Request, authorization: str | None = Header(None)
     plan = plan_of(user, account(user))
     if "auto_web" not in _features(plan):
         raise HTTPException(402, "Web search is not available for this account")
-    return await anyio.to_thread.run_sync(_look_online, user, plan, " ".join(words.split()), url if page else "",
-                                          tz_of(x_tz_offset), limiter=_answer_threads)
+    name, cut = _name(body), _anthropic().Cut()
+    async with _stoppable(user, name, cut):
+        return await anyio.to_thread.run_sync(_look_online, user, plan, " ".join(words.split()), url if page else "",
+                                              tz_of(x_tz_offset), name, cut, limiter=_answer_threads)
 
 
-def _look_online(user, plan, words, url, tz):
+def _look_online(user, plan, words, url, tz, name, cut):
     """Search the web for the words, or read the page at `url` with them in mind, and charge for it."""
     usage, period, day = get_usage(), _points_period(plan), period_key("day")
     price = WEB_PAGE_POINTS if url else WEB_QUERY_POINTS
@@ -5638,21 +5734,24 @@ def _look_online(user, plan, words, url, tz):
     if free and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
         raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow, or go Pro.")
     ticket = os.urandom(16).hex()
-    usage.lease(user, ticket, (period, plan["points"], price), web=True)
+    usage.lease(user, ticket, (period, plan["points"], price), web=True, name=name)
     try:
         today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
         key, ai = env("ANTHROPIC_API_KEY"), _anthropic()
-        status, found = (ai.read_page(HAIKU, url, words, key, today=today) if url else
-                         ai.web_search(HAIKU, words, key, today=today))
+        status, found = (ai.read_page(HAIKU, url, words, key, today=today, cut=cut) if url else
+                         ai.web_search(HAIKU, words, key, today=today, cut=cut))
         if status != 200:                  # never pass on our own key's 401 as the user's
             print(f"[web] {'page' if url else 'search'} failed ({status})", flush=True)
             raise HTTPException(status if status in (429, 503, 504) else 502, "web search failed")
         meta = found["usage"]
         usd, points = request_cost(HAIKU, meta)
         usd += CLAUDE_SEARCH_USD * found["searches"]
-        sourced = bool(found["text"] and found["sources"])
-        if sourced:
-            points = max(price, math.ceil(usd / point_usd() - 1e-9))       # never less than it cost: a long PDF
+        cost = math.ceil(usd / point_usd() - 1e-9)
+        stopped, answered = bool(found.get("cut")), bool(found["text"] and found["sources"])
+        if stopped:
+            points = cost                  # what it used until then. Nothing if it hadn't begun
+        elif answered:                     # never less than it cost: a long PDF. A search that doesn't say which
+            points = max(price if found.get("cited", True) else 0, cost)    # page its facts are from: just that
         elif not url:
             usage.charge(user, 1, "web-empty-" + day)
         charged, from_pack = usage.settle_answer(user, period, plan["points"], points, breakdown=True)
@@ -5664,7 +5763,10 @@ def _look_online(user, plan, words, url, tz):
                              int(meta["cachedContentTokenCount"]), usd)
         except Exception:
             pass   # the statistics must never break an answer
-        return {"text": found["text"] if sourced else "", "sources": found["sources"] if sourced else [],
+        # The pages of a search that found no answer go along, too: the AI may open one of them.
+        return {"text": found["text"] if answered and not stopped else "",
+                "sources": found["sources"] if answered or not url else [], "cited": found.get("cited", True),
+                **({"stopped": True} if stopped else {}),
                 **_status(user, plan, tz), "points": charged, "credits_spent": from_pack, "usd": round(usd, 5)}
     finally:
         usage.lease(user, ticket)
@@ -5735,8 +5837,8 @@ def _remember(user, plan, body, system, message, most):
 
 
 def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
-            dynamic_web, diary_hold, floor=0, chat=None, gone=None):
-    """chat: what _fit_chat found out. gone: set once nobody waits for the answer any more."""
+            dynamic_web, diary_hold, floor=0, chat=None, cut=None):
+    """chat: what _fit_chat found out. cut: set once nobody needs the rest of the answer (anthropic.Cut)."""
     began = time.time()
     requested = model
     model = route_input(requested, upstream, plan)
@@ -5750,14 +5852,16 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             query = scope.news_query(turn.question, today, retry=retry)
             return dict(upstream, contents=[{"role": "user", "parts": [{"text": query}]}])
 
+    if chat:
+        upstream["options"]["cut"] = cut
     status, data = forward(model, dated(False) if news else upstream)
     other = STAND_IN.get(model)
-    if chat and status not in (200, 413) and other in plan["models"] and time.time() - began < 150:
+    if chat and status not in (200, 413) and not cut and other in plan["models"] and time.time() - began < 150:
         # Claude is down or busy. The other one starts with nothing in its cache, so it reads the short chat.
         lengths = chat["lengths"]
         contents = copy.deepcopy(scope.shortened(chat["contents"], lengths[-1]))
         _for_gemini(contents, moved=True)
-        second = dict(upstream, contents=contents, options={"wait": STAND_IN_WAIT})
+        second = dict(upstream, contents=contents, options={"wait": STAND_IN_WAIT, "cut": cut})
         code, reply = forward(other, second)
         if code == 200:
             status, data, model, upstream = code, reply, other, second
@@ -5781,7 +5885,12 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         return JSONResponse({"error": {"code": status, "message": msg}}, status_code=status)
     online = upstream.get("tools") == [{"google_search": {}}]
     chat_stats = {} if turn and not online and not diary and _beta_service() else None
-    issue = "" if online else scope.reply_issue(data)
+    stopped = bool(data.get("cut"))                  # it ends in the middle. What was written of the answer is kept
+    if stopped:
+        data = dict(_plain_response(_visible(data)), usageMetadata=data.get("usageMetadata"))
+        if not int(data["usageMetadata"]["promptTokenCount"]):
+            chat["sent"]["keep"] = 0                 # it was stopped before Claude had read anything
+    issue = "" if online or stopped else scope.reply_issue(data)
     if issue == "truncated" and chat and (long := _visible(data)):
         data = dict(_plain_response(scope.cut_off(long, turn.question)), usageMetadata=data.get("usageMetadata"))
         issue = ""
@@ -5823,7 +5932,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
         # calls. Older clients still receive a readable, localized message.
         message = scope.incomplete(turn.question if turn else "", issue)
         data = dict(_plain_response(message), incomplete=issue)
-    elif turn:
+    elif turn and not stopped:
         data = _filter_reply(data, turn, upstream.get("tools"), chat_stats)
     if news:
         if news_stats is not None:
@@ -5841,11 +5950,13 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
             points = WEB_QUERY_POINTS * billable if dynamic_web else points + LEGACY_WEB_SURCHARGE
     from_pack = 0
     held = False
-    if gone and gone.is_set() and get_usage().used(user, "lost-" + day) < LOST_DAILY:
+    if cut and not cut.by_user and get_usage().used(user, "lost-" + day) < LOST_DAILY:
         get_usage().charge(user, 1, "lost-" + day)
         points = 0                                   # nobody got this answer, so nobody pays for it
     elif diary or issue:
         points = 0                                   # tokens still counted below
+    elif stopped:                                    # what it has used until then, as far as the balance goes
+        points, from_pack = get_usage().settle_answer(user, period, plan["points"], points if usd else 0, breakdown=True)
     else:                                            # plan/gift, expiring tutorial rewards, then packs
         hold = ("resume-" + os.urandom(16).hex(), _pause_floor(online, period), floor)
         charged, from_pack = get_usage().settle_answer(user, period, plan["points"], points,
@@ -5871,7 +5982,7 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
     if issue and diary:
         # Fail without consuming an organization slot or starting its cooldown.
         return JSONResponse({"error": {"code": 502, "message": message}}, status_code=502)
-    result = {"model": model, "response": data, **({"sent": chat["sent"]} if chat else {}),
+    result = {"model": model, "response": data, **({"sent": chat["sent"]} if chat else {}), **({"stopped": True} if stopped else {}),
               **({"web_queries": billable, "pricing": "per_query_v1" if dynamic_web else "legacy"} if online else {}),
               **({"chat_diagnostics": chat_stats} if chat_stats else {}),
               **({"news_diagnostics": news_stats} if news_stats is not None else {})}

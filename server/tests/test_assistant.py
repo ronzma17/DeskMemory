@@ -5,6 +5,7 @@ import json
 import pytest
 
 from server import anthropic, memory_scope as scope
+from server.tests.claude_stream import streamed
 from server.tests.test_relay import auth, relay  # noqa: F401
 
 USER = "a@example.com"
@@ -29,8 +30,8 @@ def paid(relay, monkeypatch):
         calls.append((model, body))
         return 200, {"candidates": [{"content": {"role": "model", "parts": [dict(reply)]}}]}
 
-    def search(model, query, key, timeout=40, today=""):
-        assert today.startswith("20")
+    def search(model, query, key, timeout=40, today="", cut=None):
+        assert today.startswith("20") and not cut
         searches.append((model, query))
         return 200, dict(found)
 
@@ -74,14 +75,14 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 200
     sent = r.test.calls[-1][1]
     assert scope.WEB_TOOL in str(sent["tools"]) and "Public web: call" in str(sent["systemInstruction"])
-    assert c.get("/v1/me").json()["features"] == ["assistant", "auto_web", "memory"]
+    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "auto_web", "memory"]
     offline = dict(body, tools=[{"functionDeclarations": scope.TOOLS}], assistant=True)
     for request, words in ((offline, True), (dict(body, tools=[], assistant=True), False)):
         assert c.post("/v1/step", json=request).status_code == 200
         system = str(r.test.calls[-1][1]["systemInstruction"])
         assert ("cannot look things up online" in system) is words and "Public web: call" not in system
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    assert c.get("/v1/me").json()["features"] == ["assistant", "memory"]
+    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "memory"]
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 200       # left out, not refused
     assert scope.WEB_TOOL not in str(r.test.calls[-1][1]["tools"])
 
@@ -94,6 +95,17 @@ def test_search_charges_twenty_credits_and_covers_its_cost(paid):
     assert d["points"] == 20 and d["points_used"] == before + 20
     assert 0.01 < d["usd"] < 20 * r.point_usd()
     assert r.test.searches == [(r.HAIKU, "example hours")]
+
+
+def test_an_answer_that_names_no_page_costs_what_it_cost_us(paid):
+    r, c = paid
+    r.test.found.update(cited=False)
+    d = c.post("/v1/public-search", json={"query": "x"}).json()
+    assert d["text"] == "Open until 21:30." and d["cited"] is False and d["sources"]
+    assert d["points"] == 11 and d["usd"] == pytest.approx(.01095)           # with the fee for the search
+    r.test.found.update(text="")                                             # nothing about it, but pages to open
+    d = c.post("/v1/public-search", json={"query": "x"}).json()
+    assert (d["text"], d["points"]) == ("", 1) and d["sources"]
 
 
 def test_search_without_sources_is_cheap_but_limited(paid, monkeypatch):
@@ -125,24 +137,59 @@ def test_provider_failure_costs_nothing(paid, monkeypatch):
     assert c.get("/v1/me").json()["points_used"] == 0
 
 
-def test_claude_reply_keeps_only_cited_https_pages(monkeypatch):
-    cite = lambda url: {"type": "web_search_result_location", "url": url, "title": "T"}  # noqa: E731
-    reply = {"content": [
-        {"type": "text", "text": "I'll search."},
-        {"type": "server_tool_use", "name": "web_search", "input": {"query": "x"}},
-        {"type": "web_search_tool_result", "content": [{"url": "https://uncited.example"}]},
-        {"type": "text", "text": "Open "},
-        {"type": "text", "text": "until 9.", "citations": [cite("https://a.example/1"), cite("https://a.example/1"),
-                                                             cite("http://b.example"), cite("javascript:x")]}],
-        "usage": {"input_tokens": 9, "output_tokens": 2, "server_tool_use": {"web_search_requests": 1}}}
+def cite(url):
+    return {"type": "web_search_result_location", "url": url, "title": "T"}
+
+
+FOUND = [{"type": "web_search_result", "url": f"https://{i}.example", "title": f"Page {i}"} for i in range(7)]
+
+
+@pytest.fixture
+def claude_search(monkeypatch):
+    """Claude's web search with the pages it finds and what it writes about them."""
     sent = []
 
-    def urlopen(req, timeout):
-        sent.append(json.loads(req.data))
-        return io.BytesIO(json.dumps(reply).encode())
-    monkeypatch.setattr(anthropic.urllib.request, "urlopen", urlopen)
-    status, d = anthropic.web_search("claude-haiku-5-5", "x", "key", today="2026-12-23 Wednesday")
-    assert (status, d["text"], d["searches"]) == (200, "Open until 9.", 1)
+    def search(pages, *said):
+        reply = {"content": [
+            {"type": "text", "text": "I'll search."},
+            {"type": "server_tool_use", "id": "s", "name": "web_search", "input": {"query": "x"}},
+            {"type": "web_search_tool_result", "tool_use_id": "s", "content": pages}, *said],
+            "usage": {"input_tokens": 9, "output_tokens": 2, "server_tool_use": {"web_search_requests": 1}}}
+
+        def urlopen(req, timeout):
+            sent.append(json.loads(req.data))
+            return io.BytesIO(streamed(reply))
+        monkeypatch.setattr(anthropic.urllib.request, "urlopen", urlopen)
+        return anthropic.web_search("claude-haiku-5-5", "x", "key", today="2026-12-23 Wednesday")
+    return search, sent
+
+
+def test_claude_reply_keeps_only_cited_https_pages(claude_search):
+    search, sent = claude_search
+    status, d = search(FOUND, {"type": "text", "text": "Open "}, {"type": "text", "text": "until 9.", "citations": [
+        cite("https://a.example/1"), cite("https://a.example/1"), cite("http://b.example"), cite("javascript:x")]})
+    assert (status, d["text"], d["searches"], d["cited"]) == (200, "Open until 9.", 1, True)
     assert d["sources"] == [{"title": "T", "url": "https://a.example/1"}]
     assert sent[0]["messages"] == [{"role": "user", "content": "x"}] and sent[0]["tools"][0]["max_uses"] == 1
-    assert "Today is 2026-12-23 Wednesday." in sent[0]["system"]
+    assert "Today is 2026-12-23 Wednesday." in sent[0]["system"] and sent[0]["stream"] is True
+
+
+def test_an_answer_that_names_no_page_comes_with_those_it_was_made_from(claude_search, capsys):
+    search, _ = claude_search
+    status, d = search(FOUND, {"type": "text", "text": "Rain on Friday."})
+    assert (status, d["text"], d["cited"]) == (200, "Rain on Friday.", False)
+    assert d["sources"] == [{"title": f"Page {i}", "url": f"https://{i}.example"} for i in range(5)]
+    assert capsys.readouterr().out == "[web] search: 7 pages, 0 cited\n"
+    # Nothing about it: no text that could pass for an answer, but the pages are there to be opened.
+    status, d = search(FOUND, {"type": "text", "text": "NOTHING FOUND."})
+    assert (status, d["text"], len(d["sources"]), d["searches"]) == (200, "", 5, 1)
+    assert capsys.readouterr().out == "[web] search: 7 pages, 0 cited, no answer\n"
+    assert search([], {"type": "text", "text": "Nothing."})[1]["sources"] == []
+
+
+def test_a_search_that_did_not_work_is_a_failure(claude_search, capsys):
+    search, _ = claude_search
+    for code, status in (("too_many_requests", 429), ("unavailable", 503)):
+        broken = {"type": "web_search_tool_result_error", "error_code": code}
+        assert search(broken, {"type": "text", "text": "I can't search now, but it probably rains."}) == (status, {})
+        assert code in capsys.readouterr().out

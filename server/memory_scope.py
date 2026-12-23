@@ -248,6 +248,10 @@ CHAT_TOOLS = [
 ]
 MEMORY_NAMES = frozenset(t["name"] for t in MEMORY_TOOLS)
 
+# What the user adds while the AI is working on a question goes to it as a message of its own, which starts
+# with this line. It belongs to the same question.
+ADDED = "[The user added this while you were working on it:]\n"
+
 # A long chat goes along word for word up to a point (conversation.py). What came before that is a
 # summary, which stands in front of the first message, and can still be read on the user's computer.
 EARLIER = "[Earlier in this conversation]\n"
@@ -314,8 +318,9 @@ searches that don't depend on each other in the same round, they run at the same
 the date or month in the query when they matter. The query leaves this computer, so never put record
 contents, names of private people, addresses, numbers or credentials in it. A city or a public company is
 fine when needed. Mention the source site by name for facts that came from the web. The app lists the
-pages under the answer, so write out an address only if the user wants it. If a search fails, answer from
-what you know and say that it may be out of date.
+pages under the answer, so write out an address only if the user wants it. When a search finds nothing,
+one try with other words is enough. If it lists pages that could have it, open one of them instead of
+searching again. If that fails, too, answer from what you know and say that it may be out of date.
 """
 
 _ASSISTANT_PAGES = """
@@ -870,9 +875,12 @@ def inspect_turn(contents, *, assistant=False) -> Turn:
         if len(texts) > 1 and texts[0].startswith(EARLIER):
             del texts[0]                       # a summary, not what the user asks here
         if texts and texts != [FINAL_ROUND]:
-            q, sep, attachment = texts[0].partition("\n\n[Attached file:")
-            turn = Turn(question=q, previous=turn.question, has_history=bool(turn.question),
-                        prior_record=bool(turn.evidence) or previous_record, prior_answer=previous_answer)
+            q, sep, attachment = texts[0].removeprefix(ADDED).partition("\n\n[Attached file:")
+            if texts[0].startswith(ADDED):
+                turn.question = (turn.question + "\n" + q).strip()
+            else:
+                turn = Turn(question=q, previous=turn.question, has_history=bool(turn.question),
+                            prior_record=bool(turn.evidence) or previous_record, prior_answer=previous_answer)
             previous_answer = ""
             previous_record = False
             if sep:
