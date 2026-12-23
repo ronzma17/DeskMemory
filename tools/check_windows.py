@@ -137,6 +137,9 @@ def run(scratch, current=False, beta=False, full=False):
 
 
 def main():
+    once = ROOT / "tools/ci_once.py"        # temporary, on this branch only
+    if once.exists():
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", str(once)], cwd=ROOT).returncode)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--current", action="store_true",
                         help="Use the active interpreter, with requirements already installed.")
