@@ -1,6 +1,6 @@
 """To-dos and calendar events copied from other apps, and kept up to date (Apple's Reminders and
-Calendar on a Mac or an iPhone, Microsoft To Do and Outlook, TickTick, Todoist). One way only: nothing is ever
-written back there.
+Calendar on a Mac or an iPhone, Microsoft To Do and Outlook, Google Tasks and Calendar, TickTick, Todoist). One way
+only: nothing is ever written back there.
 
 outside_events  a read-only copy of the calendars, a year back and a year ahead
 outside_todos   which of our to-dos is which reminder over there. The to-do itself lives with all the
@@ -63,15 +63,16 @@ CREATE TABLE IF NOT EXISTS outside_todos (
 );
 """
 EVENT = ("id", "source", "item", "calendar", "color", "title", "place", "url", "all_day", "start", "until", "day", "last_day")
-SOURCES = ("apple", "microsoft", "iphone", "dida", "ticktick", "todoist")
-ACCOUNTS = ("microsoft", "dida", "ticktick", "todoist")          # you sign in to these in the browser
+SOURCES = ("apple", "microsoft", "google", "iphone", "dida", "ticktick", "todoist")
+ACCOUNTS = ("microsoft", "google", "dida", "ticktick", "todoist")          # you sign in to these in the browser
 CONNECTED = "outside"        # meta: {source: {"id", "since", "at", "full", "state", "denied", "lists": [the lists made for it]}}
 PHONE = "outside_iphone"     # meta: {"id": the connection the iPhone made last, "ask": new when the phone should show its Import page}
 SPAN = 365                   # days of calendar kept up to date, back and ahead
 MAX_EVENTS = 20_000
 PER_DAY = 300                # a day keeps 500 at most (diary.set_loops): leave room for what you add yourself
 DONE_BACK = 30 * 86400       # look this far back for reminders finished on another device
-FRESH = {"apple": (60, 600), **dict.fromkeys(ACCOUNTS, (300, 1800))}      # read again after ... seconds: To-dos opened, in the background
+# read again after ... seconds: To-dos opened, in the background. Google Tasks answers 50,000 questions a day, from all of us
+FRESH = {"apple": (60, 600), **dict.fromkeys(ACCOUNTS, (300, 1800)), "google": (900, 3600)}
 _ONE = threading.Lock()      # one update at a time
 
 
@@ -107,8 +108,9 @@ def summary(store) -> dict:
 
 def account(source: str):
     """What signs in there, reads it and forgets the permission."""
-    from . import microsoft, ticktick, todoist
-    return {"microsoft": microsoft, "dida": ticktick.CHINA, "ticktick": ticktick.INTERNATIONAL, "todoist": todoist.ACCOUNT}[source]
+    from . import google, microsoft, ticktick, todoist
+    return {"microsoft": microsoft, "google": google, "dida": ticktick.CHINA, "ticktick": ticktick.INTERNATIONAL,
+            "todoist": todoist.ACCOUNT}[source]
 
 
 def refresh(store, data_dir, source: str, lang: str = "en", *, connect: str = "") -> dict:

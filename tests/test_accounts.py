@@ -1,6 +1,7 @@
-"""To-dos from Todoist and TickTick: signing in once, what is read, what is ticked. Made-up content, a server of our own."""
+"""Todoist, TickTick and Google: signing in once, what is read, what is ticked. Made-up content, a server of our own."""
 import base64
 import hashlib
+import io
 import json
 import threading
 import urllib.error
@@ -11,7 +12,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from deskmemory import accounts, ticktick, todoist
+from deskmemory import accounts, google, ticktick, todoist
+from deskmemory.login import LoginError
 from test_outside import NOW, home, new_york, reminder, store, sync, todos  # noqa: F401
 
 SINCE = datetime(2026, 11, 20, tzinfo=timezone.utc).timestamp()
@@ -136,10 +138,10 @@ def server(monkeypatch, pages):
 
     def ask(url, token="", *, form=None, body=None):
         asked.append((url.split("/v1/")[-1], form or body))
-        got = next(v for k, v in pages.items() if url.split("?")[0].endswith(k))
+        got = next(v for k, v in pages.items() if urllib.parse.unquote(url.split("?")[0]).endswith(k))
         got = got(url, body) if callable(got) else got
         if isinstance(got, int):
-            raise urllib.error.HTTPError(url, got, "", {}, None)
+            raise urllib.error.HTTPError(url, got, "", {}, io.BytesIO(b'{"error": {"errors": [{"reason": "%s"}]}}' % pages.get("why", b"forbidden")))
         return got
     monkeypatch.setattr(accounts, "ask", ask)
     monkeypatch.setattr(accounts.Open, "_access", lambda self, data_dir, conn, again=False: "access")
@@ -223,7 +225,7 @@ def test_reading_ticktick(monkeypatch, tmp_path):
             {"id": "6786a1b2c3d4e5f600000001", "title": "Milk", "status": 0}, {"id": "6786a1b2c3d4e5f600000002", "title": "Eggs", "status": 1}])]},
         "/p1/data": {"tasks": [task("b", priority=1), task("n", kind="NOTE"), task("c", title="", content="First line\nand the rest", priority=3)]}, "/p4/data": 403,
         "/task/completed": [{"id": "ticked", "status": 2}, {"id": "dropped", "status": -1}, {"id": "not ours", "status": 2}],
-        "/task/old%20one": {"id": "old one", "status": 2}, "/task/dropped": {"id": "dropped", "status": -1}, "/task/deleted": 404})
+        "/task/old one": {"id": "old one", "status": 2}, "/task/dropped": {"id": "dropped", "status": -1}, "/task/deleted": 404})
     waiting = {"a": "inbox123", "ticked": "p1", "dropped": "p1", "old one": "inbox123", "deleted": "p1", "far": "p4"}
     r = ticktick.INTERNATIONAL.read(tmp_path, "ab", waiting, True, SINCE)
     assert (r["state"], r["events"], r["done"]) == ("ok", None, {"ticked", "old one"})
@@ -259,3 +261,77 @@ def test_labels_and_steps_come_along(store):  # noqa: F811
         marks = json.loads(store.conn.execute("SELECT marks FROM outside_todos WHERE item = 'a'").fetchone()[0])
         store.conn.execute("UPDATE outside_todos SET marks = ? WHERE item = 'a'", (json.dumps({k: v for k, v in marks.items() if k not in ("tags", "steps")}),))
     assert sync(store, home(reminder("a", tags=["new"]), reminder("b", "Call")), now=NOW) == (0, False)
+
+
+# ---- Google --------------------------------------------------------------------------------------------------------
+def allowed(monkeypatch, *scopes):
+    monkeypatch.setattr(google, "refresh_access", lambda client, secret, refresh: {"access_token": "access", "scope": " ".join(scopes)})
+
+
+def google_pages():
+    at = lambda day, clock: {"dateTime": f"2026-12-{day}T{clock}:00-05:00", "timeZone": "America/New_York"}  # noqa: E731
+    declined = [{"self": True, "responseStatus": "declined"}]
+    return {
+        "/users/@me/lists": {"items": [{"id": "T1", "title": "My Tasks"}, {"id": "T2", "title": "Home"}]},
+        "/lists/T1/tasks": lambda url, body: {"items": [{"id": "done", "status": "completed"}, {"id": "again", "status": "needsAction"}]} if "showCompleted=true" in url
+        else {"items": [{"id": "a", "title": "Send the form", "notes": "by email", "status": "needsAction", "due": "2026-12-24T00:00:00.000Z",
+                         "links": [{"type": "email", "link": "https://mail.google.com/x"}]}], **({} if "pageToken" in url else {"nextPageToken": "more"})}
+        if "pageToken" not in url else {"items": [{"id": "b", "title": "Call", "status": "needsAction"}]},
+        "/lists/T2/tasks": {},
+        "/users/me/calendarList": {"items": [
+            {"id": "me@example.com", "summary": "me@example.com", "summaryOverride": "Mine", "backgroundColor": "#0088aa", "selected": True},
+            {"id": "off", "summary": "Switched off"}, {"id": "theirs", "summary": "Theirs", "selected": True}]},
+        "/calendars/me@example.com/events": {"items": [
+            {"id": "s_1", "recurringEventId": "s", "summary": "Standup", "start": at(24, "09:00"), "end": at(24, "09:30"), "location": "Room 5", "htmlLink": "https://www.google.com/calendar/x"},
+            {"id": "h", "summary": "Trip", "start": {"date": "2026-12-24"}, "end": {"date": "2026-12-27"}},
+            {"id": "n", "summary": "No thanks", "start": at(24, "10:00"), "end": at(24, "11:00"), "attendees": declined},
+            {"id": "w", "summary": "Office", "eventType": "workingLocation", "start": {"date": "2026-12-24"}, "end": {"date": "2026-12-25"}},
+            {"id": "c", "status": "cancelled", "start": at(24, "10:00"), "end": at(24, "11:00")}]},
+        "/calendars/theirs/events": 404}
+
+
+def test_reading_google(monkeypatch, tmp_path, new_york):  # noqa: F811
+    allowed(monkeypatch, google.TASKS, google.CALENDARS, google.EVENTS)
+    asked = server(monkeypatch, google_pages())
+    google.KEPT.save(tmp_path, "ab", {"client": "c", "secret": "s", "refresh": "r", "scope": ""})
+    r = google.read(tmp_path, "ab", {"a": "T1", "done": "T1", "again": "T1", "far": "T9"}, True, SINCE)
+    assert (r["state"], r["denied"], r["done"]) == ("ok", [], {"done"})
+    assert [(x["id"], x["name"], x["default"], [t["id"] for t in x["items"]]) for x in r["lists"]] == [("T1", "My Tasks", True, ["a", "b"]), ("T2", "Home", False, [])]
+    assert r["lists"][0]["items"][0] == {"id": "a", "title": "Send the form", "notes": "by email", "due": "2026-12-24", "url": "https://mail.google.com/x"}
+    assert [(e["title"], e["item"], e["calendar"], e["color"], e["place"], e["day"], e["last_day"]) for e in r["events"]] == [
+        ("Standup", "s", "Mine", "#0088aa", "Room 5", "", ""), ("Trip", "h", "Mine", "#0088aa", "", "2026-12-24", "2026-12-26")]
+    assert datetime.fromtimestamp(r["events"][0]["start"]).strftime("%d %H:%M") == "24 09:00"
+    questions = [urllib.parse.unquote(url) for url, _ in asked]
+    assert not any("description" in x or "/off/" in x for x in questions) and sum("completedMin=2026-11-20T00:00:00Z" in x for x in questions) == 1
+    assert google.read(tmp_path, "another", {}, True, SINCE) == {"state": "signin"}
+
+
+def test_google_lets_you_leave_out_a_part(monkeypatch, tmp_path):
+    google.KEPT.save(tmp_path, "ab", {"client": "c", "secret": "s", "refresh": "r", "scope": ""})
+    pages = google_pages()
+    read = lambda: google.read(tmp_path, "ab", {}, False, SINCE)  # noqa: E731
+    for scopes, denied, state in (((google.TASKS,), ["calendar"], "ok"), ((google.CALENDARS, google.EVENTS), ["reminders"], "ok"), ((), ["reminders", "calendar"], "denied")):
+        allowed(monkeypatch, *scopes)
+        server(monkeypatch, pages)
+        r = read()
+        assert (r["state"], r["denied"]) == (state, denied)
+    allowed(monkeypatch, google.TASKS, google.CALENDARS, google.EVENTS)
+    server(monkeypatch, {**pages, "/users/@me/lists": 403, "why": b"rateLimitExceeded"})                  # too many questions: it comes later
+    assert (read()["state"], read()["denied"], read()["lists"]) == ("ok", [], None)
+    server(monkeypatch, {**pages, "/users/me/calendarList": {}})
+    assert read()["events"] is None
+
+    def refused(*a):
+        raise LoginError('oauth2.googleapis.com said 400: {"error": "invalid_grant"}', status=400)
+    monkeypatch.setattr(google, "refresh_access", refused)
+    assert read() == {"state": "signin"}
+
+
+def test_signing_in_to_google(monkeypatch, tmp_path):
+    asked = {}
+    monkeypatch.setattr(google, "_json", lambda url: asked.update(url=url) or {"google_client_id": "id", "google_client_secret": "not secret"})
+    monkeypatch.setattr(google, "google_tokens", lambda client, secret, scopes, browser: asked.update(client=client, scopes=scopes) or {"refresh_token": "long", "scope": "openid"})
+    google.sign_in(tmp_path, "ab", print)
+    assert asked["url"].endswith("/v1/config") and asked["client"] == "id" and google.KEPT.load(tmp_path, "ab")["refresh"] == "long"
+    assert all(x == "openid" or x.endswith(".readonly") for x in asked["scopes"]) and len(asked["scopes"]) == 4
+    assert [x.name for x in tmp_path.glob("*.dpapi")] == ["import_google.dpapi"]                          # not the one the backups use
