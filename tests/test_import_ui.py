@@ -321,6 +321,17 @@ def test_events_are_in_the_month_the_day_and_the_search(page):  # noqa: F811
     assert page.evaluate("dueDay('2026-12-24')") in page.locator(".evrow").nth(1).inner_text() and page.evaluate("document.activeElement.id") == "tdQ"
 
 
+def test_it_only_names_what_this_computer_can_bring_in(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    page.evaluate("document.body.insertAdjacentHTML('beforeend', '<p id=says></p>')")
+    for offer, what in (([], "Memories from other AIs"), (["todoist"], "To-dos and memories from other AIs"),
+                        (["microsoft"], "To-dos, calendar, and memories from other AIs"), (["apple"], "Reminders, calendar, and memories from other AIs")):
+        state(page, offer=offer)
+        page.evaluate("importHub(); imSayWhat('says')")
+        page.wait_for_function("what => $('says').textContent === what", arg=what)
+        assert page.inner_text("#modalBody .meta") == page.evaluate("k => t(k)", "imPick" if offer else "imSafe")
+
+
 def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();

@@ -4787,6 +4787,7 @@ const IMPORT_TEXT = {
     imEvents: "Events",
     imAllDay: "All day",
     imItems: "{0} item(s)",
+    imSafe: "The originals aren’t changed, and you can undo an import.",
     imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
   },
   "zh-Hans": {
@@ -4878,6 +4879,7 @@ const IMPORT_TEXT = {
     imEvents: "日程",
     imAllDay: "全天",
     imItems: "{0} 项",
+    imSafe: "原来的内容不会改动，导入后也能撤销。",
     imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
   },
   "zh-Hant": {
@@ -4969,6 +4971,7 @@ const IMPORT_TEXT = {
     imEvents: "行程",
     imAllDay: "整天",
     imItems: "{0} 項",
+    imSafe: "原來的內容不會更動，匯入後也能復原。",
     imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
   },
 };
@@ -7168,7 +7171,9 @@ function imTrouble(source) {
 const imMac = () => IS_MAC || imState.offer.includes("apple");
 // Until the iPhone app is in the App Store, only people who have it see the iPhone here.
 const imPhone = () => imState.scan || imState.offer.includes("iphone") || !!imState.connected.iphone;
-const imWhat = () => t("imCard" + (imMac() ? "Mac" : ["microsoft", "google"].some(x => imState.offer.includes(x)) || imPhone() ? "Cal" : ""));
+const imWhat = () => t(imMac() ? "imCardMac" : ["microsoft", "google"].some(x => imState.offer.includes(x)) || imPhone() ? "imCardCal"
+  : imSources().length ? "imCard" : "imAI");
+const imSayWhat = (id, say = (what) => what) => imLoad().then(() => { if ($(id)) $(id).textContent = say(imWhat()); });
 const IM_DO = { connect: importConnect, undo: importUndo, ai: () => importAI(), phone: () => { importClose(); phonePage.open(); },
   allow: (what) => api("/api/system/open", { what:"mac_" + what }).catch(showErr),
   stop: (source) => imSend("stop", source).then(() => { toast(t("imStopped")); imPaint(); }).catch(() => toast(t("imFail"))) };
@@ -7238,12 +7243,13 @@ function importStep(html) {
 }
 const importOpen = (run) => run === imRun && $("modal").classList.contains("on") && !!$("modalBody").querySelector(".imbox");
 const importClose = () => { clearTimeout(imTimer); ++imRun; $("modal").classList.remove("on", "top"); };
+const imSources = () => Object.keys(IM_FROM).filter(x => imState.connected[x] || x === "apple" && IS_MAC || x === "iphone" && imPhone()
+  || imState.offer.includes(x) && (x !== "dida" || LANG === "zh-Hans"));                     // 滴答清单 = TickTick in mainland China
 function importHub() { imLoad().then(imPaint); drawImportHub(); }
 function drawImportHub() {
   const row = (icon, title, note, buttons) => `<div class="imsrc">${icon}<div><b>${esc(title)}</b><span>${esc(note)}</span></div><span class="imdo">${buttons}</span></div>`;
   const button = ([label, does, what = ""]) => `<button class="btn sm${["connect", "ai", "phone"].includes(does) ? " dark" : ""}" data-do="${does}" data-what="${what}">${t(label)}</button>`;
-  const sources = Object.keys(IM_FROM).filter(x => imState.connected[x] || x === "apple" && IS_MAC || x === "iphone" && imPhone()
-    || imState.offer.includes(x) && (x !== "dida" || LANG === "zh-Hans")).map(x => {               // 滴答清单 = TickTick in mainland China
+  const sources = imSources().map(x => {
     // here = this computer can read it, or that iPhone is paired. What came from a Mac or a phone is also in a backup.
     const c = imState.connected[x], here = imState.offer.includes(x), bad = here && imTrouble(x), phone = x === "iphone";
     const [icon, title, note, wait, waitNote, start] = IM_FROM[x], scan = phone && !here && ["imScan", "phone"];
@@ -7252,7 +7258,7 @@ function drawImportHub() {
     return imState.job.running && imState.job.source === x ? row(icon, t(title), t(start === "imLogin" ? wait : waitNote), loading(""))
       : row(icon, t(title), bad ? bad[0] : got || t(note), does.filter(Boolean).map(button).join(""));
   }).join("");
-  importStep(`<h1>${t("imT")}</h1><p class="meta">${t("imPick")}</p>
+  importStep(`<h1>${t("imT")}</h1><p class="meta">${t(sources ? "imPick" : "imSafe")}</p>
     ${sources}
     ${row(IM_CHAT, t("imAI"), t("imAINote"), button(["imStart", "ai"]))}
     <div class="imfoot" id="imHub"><span></span><button class="btn" id="imClose">${t("close")}</button></div>`);
@@ -12860,7 +12866,7 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
-      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${imWhat()}</div>
+      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta" id="imSetWhat">${imWhat()}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="imOpen">${t("imGo")}…</button></div></div>
       <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="nvOpen">${t("nvArrange")}…</button></div></div>
@@ -12904,6 +12910,7 @@ function showSettings(msg) {
   wireAutomaticSummaries();
   $("nvOpen").onclick = navArrange;
   $("imOpen").onclick = importHub;
+  imSayWhat("imSetWhat");
   $("pcOpen").onclick = () => paceBox().then(() => { if ($("pcCount")) $("pcCount").textContent = paceCustomCount() ? t("pcCustom", paceCustomCount()) : t("pcAllRec"); });
 }
 
