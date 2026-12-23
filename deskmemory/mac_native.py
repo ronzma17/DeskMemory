@@ -301,7 +301,7 @@ def accessibility_trusted() -> bool:
     return bool(ax.AXIsProcessTrusted())
 
 
-PRIVACY_PANES = {"screen": "Privacy_ScreenCapture", "accessibility": "Privacy_Accessibility"}
+PRIVACY_PANES = {"reminders": "Privacy_Reminders", "screen": "Privacy_ScreenCapture", "accessibility": "Privacy_Accessibility"}
 
 
 def open_privacy(which: str) -> None:

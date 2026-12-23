@@ -487,6 +487,35 @@ class Api:
         finally:
             self._history_import.release()
 
+    def import_data(self, body: dict) -> dict:
+        """Bring in reminders (Mac) and what another AI remembers. The page shows it before it's saved."""
+        from . import importing
+        action = body.get("action")
+        if action == "clipboard":
+            return importing.from_clipboard(self.store)
+        if action == "text":
+            return importing.preview(self.store, str(body.get("text") or ""))
+        if action == "memories":
+            return importing.save_memories(self.store, body.get("items"), str(body.get("source")),
+                                           str(body.get("import_id") or ""))
+        if action == "undo":
+            return importing.undo(self.store, str(body.get("import_id")))
+        if action in ("reminders", "save_reminders"):
+            if sys.platform != "darwin":
+                return {"state": "unavailable", "lists": []}
+            from . import mac_reminders
+            found = mac_reminders.read()
+            if found["state"] != "ok":
+                return found
+            if action == "reminders":
+                return {"state": "ok", "lists": importing.reminder_lists(self.store, found["lists"])}
+            chosen = body.get("lists")
+            if not isinstance(chosen, list):
+                raise ValueError("lists must be a list")
+            return {"state": "ok", **importing.save_reminders(self.store, found["lists"], set(map(str, chosen)),
+                                                             self._settings().ui_lang or "en")}
+        raise ValueError("unknown action")
+
     def settings(self) -> dict:
         from .tray import offer_mac_login
         s = self._settings()
@@ -698,7 +727,7 @@ class Api:
         path = {"folder": Path(self.data_dir), "log": Path(self.data_dir) / "deskmemory.log"}.get(what)
         if what in ("phoneSync", "phoneSyncReceived"):
             path = self.phone().open_folder(what)
-        if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility"):
+        if sys.platform == "darwin" and what in ("mac_screen", "mac_accessibility", "mac_reminders"):
             from . import mac_native                # 12-14: the System Settings pane to allow it
             if what == "mac_screen" and not mac_native.screen_access():
                 mac_native.screen_access(ask=True)   # macOS's own prompt adds us to the list
@@ -4835,6 +4864,8 @@ def make_handler(api: Api, token: str, port: int):
                                               cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":
                     return self._json(api.set_capture(body))
+                if url.path == "/api/import":
+                    return self._json(api.import_data(body))
                 if url.path == "/api/history/import-past":
                     return self._json(api.import_past(body))
                 if url.path == "/api/error/preview":

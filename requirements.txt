@@ -33,3 +33,4 @@ pyobjc-framework-Quartz>=10.1; sys_platform == "darwin"
 pywebview>=6.0; sys_platform == "darwin"     # 12-13: the app window (WKWebView)
 pyobjc-framework-WebKit>=10.1; sys_platform == "darwin"
 pyobjc-framework-Cocoa>=10.1; sys_platform == "darwin"
+pyobjc-framework-EventKit>=10.1; sys_platform == "darwin"     # import from Reminders
