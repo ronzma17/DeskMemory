@@ -172,7 +172,7 @@ BEGIN
 WORDS = ("CREATE VIRTUAL TABLE IF NOT EXISTS {} USING fts5(text, content = 'lines', content_rowid = 'id',"
          " tokenize = 'trigram', columnsize = 0, detail = none)")
 
-# Histories from before 12-22: a row for "line 42 was on screenshot
+# Histories from before 12-22, until slim.py has converted them: a row for "line 42 was on screenshot
 # 16", in both orders, and a word index with places.
 OLDER = """
 CREATE TABLE IF NOT EXISTS capture_lines (
@@ -1111,8 +1111,10 @@ class Store:
     def delete_everything(self) -> list[str]:
         """Every recording (screens, text, files, browser history, day notes, chats).
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
+        from . import slim
         with self.conn:
             self.retire_ids("captures")
+            slim.drop(self.conn)
             self.links.clear()
             if self.conn.execute("PRAGMA table_info(cloud_files)").fetchone():
                 self.conn.execute("DELETE FROM cloud_files")
@@ -1298,7 +1300,9 @@ class Store:
         """Re-normalize every line (run after changing textnorm.py)."""
         ids = [cid for (cid,) in self.conn.execute("SELECT id FROM captures ORDER BY id")]
         texts = [(cid, self.capture_text(cid)) for cid in ids]
+        from . import slim
         with self.conn:
+            slim.drop(self.conn)
             self.links.clear()
             self.conn.execute("DELETE FROM lines")
             self.conn.execute("INSERT INTO lines_fts (lines_fts) VALUES ('delete-all')")

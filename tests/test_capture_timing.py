@@ -205,6 +205,32 @@ def test_smaller_pictures_only_if_chosen_and_not_in_the_way(tmp_path, monkeypatc
     assert ran == ([expected] if expected else [])
 
 
+@pytest.mark.parametrize("battery, converted", [((90, True), True), ((30, False), False)])
+def test_an_older_history_is_converted_while_recording(tmp_path, monkeypatch, capsys, battery, converted):
+    from contextlib import closing
+    from deskmemory import busy, retention, slim
+    from deskmemory.crypto import load_key
+    from older_history import older
+    with closing(older(Config(data_dir=tmp_path).db_path, load_key(tmp_path))) as store:
+        for i in range(300):
+            store.add(ts=1_700_000_000 + i, image_path="", dhash="0", app="Mail", window_title="", size=(1, 1), text=f"发票 {i}\nmenu")
+    monkeypatch.setattr(recorder, "CLEANUP_FIRST_SEC", 0)
+    monkeypatch.setattr(retention, "auto_due", lambda store: False)
+    monkeypatch.setattr(busy, "busy", lambda: "")
+
+    def script(t):
+        for th in threading.enumerate():        # real work meets a clock that runs much faster: give it the time
+            if th.name == "upkeep":
+                th.join(20)
+        return "EXCEL.EXE", "Book1", int(t)
+    run(tmp_path, monkeypatch, 5, script, 20, sensors=lambda t: (0.0, battery, False))
+    out = capsys.readouterr().out
+    assert ("[slim] text database: " in out) is converted and "couldn't save" not in out and "will go on later" not in out
+    with closing(recorder.Store(Config(data_dir=tmp_path).db_path)) as store:
+        assert slim.due(store) is not converted and store.get_meta(slim.PACKED) is None
+        assert sum(h.frames for h in store.search("menu", 99)) == 300 and store.search("发票 7", 99) and store.search("text")
+
+
 def test_every_screenshot_is_saved_with_the_language_plan(tmp_path, monkeypatch, capsys):
     run(tmp_path, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 21)
     out = capsys.readouterr().out

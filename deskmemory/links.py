@@ -16,7 +16,7 @@ written down about it.
 Meta 'links_from' says where the packed ones end. "30720 5f0c9a1e": every screenshot below 30720 is
 packed. The second word changes whenever a pack does, so a connection knows whether the packs it has
 open are still right. Histories from before 12-22 don't have it. They have the table capture_lines
-instead.
+instead, and slim.py converts them.
 """
 from __future__ import annotations
 

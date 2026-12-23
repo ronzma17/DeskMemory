@@ -738,7 +738,6 @@ def _remove_empty_day_folders(shots: Path) -> None:
 def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=None) -> dict:
     """Plan + apply + old events, and compact if text was deleted.
     quiet (12-10): a context manager held around the compaction (the recorder pauses)."""
-    import contextlib
     from . import jobs
     with jobs.heavy("upkeep"):
         plan = make_plan(store, data_dir, s, now)
@@ -746,24 +745,34 @@ def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=No
         if guard:
             guard()
         result["events_deleted"] = delete_old_events(store, s, now)
-        owed = store.get_meta(COMPACT_OWED) == "1"
-        if result["captures_deleted"] or result["events_deleted"] or owed:
-            # 12-11: compacting writes a whole new copy of the database first: not on a full disk
-            db = Path(data_dir) / "screenmemory.db"
-            free = jobs.free_bytes(data_dir)
-            if free is not None and db.exists() and free < db.stat().st_size + COMPACT_SPARE:
-                store.set_meta(COMPACT_OWED, "1")
-                print("[keep] not enough free space to compact the database: next time")
-            else:
-                with (quiet() if quiet else contextlib.nullcontext()):
-                    store.compact()  # deleted text must really leave the file (see the 11-12 bug)
-                if owed:
-                    store.set_meta(COMPACT_OWED, "")
+        if result["captures_deleted"] or result["events_deleted"] or store.get_meta(COMPACT_OWED) == "1":
+            compact_if_room(store, data_dir, quiet)   # deleted text must really leave the file (see the 11-12 bug)
     return result
 
 
 COMPACT_OWED = "retention_compact_owed"
 COMPACT_SPARE = 512 * 1024 * 1024
+
+
+def compact_if_room(store, data_dir: Path, quiet=None) -> bool:
+    """12-11: compacting writes a whole new copy of what is in the database first, and holds one in
+    memory (SQLCipher never puts temporary tables on the disk). Without room for that it stays owed,
+    and the next clean-up tries again."""
+    import contextlib
+    import psutil
+    from . import jobs
+    page, pages, unused = (int(store.conn.execute(f"PRAGMA {x}").fetchone()[0]) for x in ("page_size", "page_count", "freelist_count"))
+    copy, free = page * (pages - unused), jobs.free_bytes(data_dir)
+    if free is not None and free < copy + COMPACT_SPARE or psutil.virtual_memory().available < copy + COMPACT_SPARE / 4:
+        store.set_meta(COMPACT_OWED, "1")
+        print("[keep] not enough free space or memory to compact the database: next time")
+        return False
+    with (quiet() if quiet else contextlib.nullcontext()):
+        store.compact()
+    if store.get_meta(COMPACT_OWED) == "1":
+        store.set_meta(COMPACT_OWED, "")
+    return True
+
 
 ASK_GAP = 14 * DAY          # "clean up daily?" when the user picked otherwise / it's off: this rarely
 
