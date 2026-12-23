@@ -4831,6 +4831,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "admin": admin,      # sees problem reports in a window of their own
             "models": choices,
             "auto_model": auto_model(plan, {}, choices),
+            "features": _features(plan),
             "ai": bool(plan["models"]),            # False: the free plan (no AI features)
             "point_usd": point_usd(),
             "all_models": {m: model_info(m) for m in allowed_models()},
@@ -5058,6 +5059,26 @@ WEB_QUERY_POINTS = 20
 LEGACY_WEB_SURCHARGE = 14
 
 
+EMPTY_SEARCHES_DAILY = 30     # searches without sources are nearly free to the user, not to us
+CLAUDE_SEARCH_USD = 0.01      # per search, on top of tokens (platform.claude.com, 2026-12)
+
+
+def _assistant_on():
+    """RELAY_ASSISTANT=0 returns every app to the record-only policy without a release."""
+    return env("RELAY_ASSISTANT", "1") != "0"
+
+
+def _claude_search():
+    return bool(env("ANTHROPIC_API_KEY")) and HAIKU in allowed_models()
+
+
+def _features(plan):
+    """What this server offers the app for this plan. Older servers send nothing."""
+    if not plan["models"] or not _assistant_on():
+        return []
+    return ["assistant"] + (["auto_web"] if _claude_search() else [])
+
+
 def _web_queries(grounding):
     # A product-side estimate, not a provider invoice. Count the final response
     # only. A citation without query strings implies one lookup.
@@ -5115,7 +5136,7 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz):
+def _memory_request(upstream, tz, assistant=False):
     """Build Ask/Chat instructions and function definitions here, including for old clients."""
     contents = upstream.get("contents", [])
     if not isinstance(contents, list) or any(
@@ -5133,12 +5154,12 @@ def _memory_request(upstream, tz):
         if (i + 2 < len(contents) and row["role"] == "user" and contents[i + 1]["role"] == "model"
                 and all("text" in part for message in contents[i:i + 2] for part in message["parts"])):
             q, a = (" ".join(p["text"] for p in message["parts"]) for message in contents[i:i + 2])
-            if not scope.keep_history(q, a):
+            if not scope.keep_history(q, a, assistant=assistant):
                 i += 2
                 continue
         clean.append(row)
         i += 1
-    turn = scope.inspect_turn(clean)
+    turn = scope.inspect_turn(clean, assistant=assistant)
     if len(clean) != len(contents):
         # "Continue" after a blocked request must not refer to a different, older topic.
         previous = scope.inspect_turn(contents).previous
@@ -5150,20 +5171,25 @@ def _memory_request(upstream, tz):
     if tools:
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
+        known = scope.TOOLS + (scope.WEB_TOOLS if assistant and _claude_search() else [])
+        known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
             if not isinstance(declarations, list):
                 raise HTTPException(400, "Invalid memory tools")
             for declaration in declarations:
-                if not isinstance(declaration, dict) or str(declaration.get("name")) not in scope.TOOL_NAMES:
+                if not isinstance(declaration, dict) or str(declaration.get("name")) not in known_names:
                     raise HTTPException(400, "Unknown memory tool")
                 names.add(declaration["name"])
         if not names:
             raise HTTPException(400, "Missing memory tools")
-        upstream["tools"] = [{"functionDeclarations": [t for t in scope.TOOLS if t["name"] in names]}]
+        upstream["tools"] = [{"functionDeclarations": [t for t in known if t["name"] in names]}]
     today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
     system = (scope.SYSTEM.format(today=today) if tools or turn.searched
               else scope.NO_TOOLS + f"\nToday is {today}.")
+    if assistant:
+        system = scope.assistant_system(today, records=bool(tools or turn.searched),
+                                        web=bool(tools) and scope.WEB_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
@@ -5324,9 +5350,10 @@ async def step(request: Request, authorization: str | None = Header(None),
             "Include the full ID#tag if supplied. Never substitute a peak or current rank for rank at match time. "
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
-        turn = _memory_request(upstream, tz_of(x_tz_offset))
+        turn = _memory_request(upstream, tz_of(x_tz_offset), body.get("assistant") is True and _assistant_on())
     if turn:
-        notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online)
+        notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
+                                 assistant=turn.assistant)
         if notice:
             # No provider I/O, lease, token counts, reward use or pack settlement.
             return {"model": model, **_status(user, plan, tz_of(x_tz_offset)), "points": 0,
@@ -5384,6 +5411,62 @@ async def step(request: Request, authorization: str | None = Header(None),
     finally:
         if ticket:
             usage.lease(user, ticket)
+
+
+@app.post("/v1/public-search")
+async def public_search(request: Request, authorization: str | None = Header(None),
+                        x_tz_offset: str | None = Header(None)):
+    """One web search the assistant asked for. Receives the query only, never the chat."""
+    if notice := await run_in_threadpool(_paused, "ai"):
+        return notice
+    user = user_of(authorization)
+    query = (await _body(request)).get("query")
+    if not isinstance(query, str) or not 0 < len(query.strip()) <= 300:
+        raise HTTPException(400, "Send a short search query")
+    plan = plan_of(user, account(user))
+    if "auto_web" not in _features(plan):
+        raise HTTPException(402, "Web search is not available for this account")
+    return await run_in_threadpool(_public_search, user, plan, " ".join(query.split()), tz_of(x_tz_offset))
+
+
+def _public_search(user, plan, query, tz):
+    usage, period, day = get_usage(), _points_period(plan), period_key("day")
+    used = usage.used(user, period)
+    balance = max(0, plan["points"] - used) + usage.used(user, "lesson-left") + credits_left(user)
+    if balance < WEB_QUERY_POINTS:
+        return _insufficient(True, WEB_QUERY_POINTS)
+    if usage.used(user, "web-empty-" + day) >= EMPTY_SEARCHES_DAILY:
+        raise HTTPException(429, "Too many web searches without results today")
+    free = plan["name"] not in PAID and used < plan["points"]
+    if free and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
+        raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow, or go Pro.")
+    ticket = os.urandom(16).hex()
+    usage.lease(user, ticket, (period, plan["points"], WEB_QUERY_POINTS))
+    try:
+        status, found = _anthropic().web_search(HAIKU, query, env("ANTHROPIC_API_KEY"))
+        if status != 200:                  # never pass on our own key's 401 as the user's
+            raise HTTPException(status if status in (429, 503, 504) else 502, "web search failed")
+        meta = found["usage"]
+        usd, points = request_cost(HAIKU, meta)
+        usd += CLAUDE_SEARCH_USD * found["searches"]
+        sourced = bool(found["text"] and found["sources"])
+        if sourced:
+            points = WEB_QUERY_POINTS
+        else:
+            usage.charge(user, 1, "web-empty-" + day)
+        charged, from_pack = usage.settle_answer(user, period, plan["points"], points, breakdown=True)
+        _record_member_cost(usage, user, plan, period, usd, charged, from_pack)
+        if free:
+            usage.charge("_free_usd", round(usd * 1e6), "usd-" + day)
+        try:
+            usage.add_tokens(user, HAIKU, int(meta["promptTokenCount"]), int(meta["candidatesTokenCount"]),
+                             int(meta["cachedContentTokenCount"]), usd)
+        except Exception:
+            pass   # the statistics must never break an answer
+        return {"text": found["text"] if sourced else "", "sources": found["sources"] if sourced else [],
+                **_status(user, plan, tz), "points": charged, "credits_spent": from_pack, "usd": round(usd, 5)}
+    finally:
+        usage.lease(user, ticket)
 
 
 def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
