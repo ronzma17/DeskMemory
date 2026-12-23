@@ -39,11 +39,12 @@ class MacLogin(unittest.TestCase):
     def test_welcome_choice(self):
         page = (Path(__file__).resolve().parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
         pos = page.index('say2.classList.add("choosing")')
-        block = page[pos:page.index("no.focus();", pos)]
+        block = page[pos:page.index("yes.focus();", pos) + len("yes.focus();")]
         script = r"""
 const assert = require('node:assert/strict');
 async function run(offer, consent, uncheck, failure, localOnly=false) {
-  const settings={offer_mac_login:offer}, fields={welNext:{},welNo:{},welLocal:{},welErr:{}};
+  let focused=false;
+  const settings={offer_mac_login:offer}, fields={welNext:{focus(){focused=true}},welNo:{},welLocal:{},welErr:{}};
   const $=id=>fields[id], t=x=>x, esc=t, legalLinks=t, dmIcon=t;
   let done=false, notices=[], calls=[];
   const res=()=>done=true, toast=x=>notices.push(x);
@@ -56,6 +57,8 @@ async function run(offer, consent, uncheck, failure, localOnly=false) {
   }};
 """ + block + r"""
   assert.equal(!!fields.welLogin,offer);
+  assert.ok(focused);
+  assert.deepEqual(grants,[]);
   if(offer) assert.ok(fields.welLogin.checked);
   if(uncheck) fields.welLogin.checked=false;
   await (localOnly?local:consent?yes:no).onclick();

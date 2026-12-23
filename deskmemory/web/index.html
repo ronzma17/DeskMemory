@@ -2896,7 +2896,7 @@
   .privacyChoice .row, .say.side .choices { justify-content:flex-end; flex-wrap:wrap; gap:10px; margin-top:12px }
   .say.side.choosing .choices { gap:6px }
   .say.side.choosing .choices .btn { flex:auto; padding:8px; font-size:13px }
-  .say.side.choosing { width:420px; max-width:calc(100vw - 32px); max-height:75vh; overflow:auto }
+  .say.side.choosing { width:540px; max-width:calc(100vw - 32px); max-height:calc(85vh - 16px); overflow:auto }
   .pvcard #pastImport { margin-top:12px }
   .pvcard #pastImport[hidden], .privacyChoice pre[hidden] { display:none }
   .say.side::before { content: ""; position: absolute; left: -9px; bottom: 26px; width: 14px; height: 14px; background: var(--panel);
@@ -4618,11 +4618,10 @@ const PRIVACY_TEXT = {
     "decline": "Keep off",
     "autoAI": "Automatic AI summaries and tasks",
     "autoAIBody": "AI uses your activity to write daily summaries and weekly reports. It can also spot to-dos, like an email you still need to answer. Relevant text is sent to AI providers.",
-    "privacyAI": "Background AI access",
-    "privacyAIBody": "With an eligible plan or gift, DeskMemory sends relevant text to AI providers for daily summaries, weekly reports and to-dos. During your gift or if you turn on paid suggestions, it may also send activity topics up to twice daily. Some sensitive details may remain in the text.",
-    "aiAccept": "Allow access",
+    "privacyAIBody": "AI can spot follow-ups and write daily summaries and weekly reports. With an eligible plan or gift, DeskMemory sends relevant text to AI providers. Some sensitive details may remain. During your gift or with paid suggestions enabled, it also shares activity topics up to twice a day. Turn this off in Settings → General.",
+    "aiAccept": "Turn on AI summaries and tasks",
     "aiOff": "Sign in to use Ask. You can turn on automatic AI summaries and tasks in Settings → General.",
-    "welOrganize": "Record with AI",
+    "welOrganize": "Record and organize with AI",
     "welLocalOnly": "Record locally only",
     "askSharing": "Sending a question shares it, relevant records and selected attachment text with AI providers.",
     "pvT": "Privacy",
@@ -4647,11 +4646,10 @@ const PRIVACY_TEXT = {
     "decline": "暂不开启",
     "autoAI": "AI 自动整理",
     "autoAIBody": "AI 会根据你的电脑记录写每日小结和周报，也能帮你找出待办，比如还没回复的邮件。相关文字会发给 AI 服务商。",
-    "privacyAI": "后台 AI 数据权限",
-    "privacyAIBody": "如果套餐或礼包支持，DeskMemory 会把相关文字发给 AI 服务商，帮你写每日小结和周报、整理待办。礼包期内或你开启付费推荐后，还会发送活动主题来生成推荐，每天最多两次。部分敏感信息可能未被遮盖。",
-    "aiAccept": "允许访问",
+    "privacyAIBody": "AI 帮你找出待办、写每日小结和周报。开启后，若套餐或礼包支持，DeskMemory 会把相关文字发给 AI 服务商，部分敏感信息可能未被遮盖。礼包期内或开启付费推荐后，还会发送活动主题来生成推荐，每天最多两次。可随时在「设置 → 通用」关闭。",
+    "aiAccept": "开启自动整理",
     "aiOff": "登录后即可使用「问 AI」。可在「设置 → 通用」里开启「AI 自动整理」。",
-    "welOrganize": "同意记录并自动整理",
+    "welOrganize": "开启记录和 AI 自动整理",
     "welLocalOnly": "仅本机记录",
     "askSharing": "发送时会向 AI 服务商提供问题、相关记录和所选附件中的文字。",
     "pvT": "隐私",
@@ -4676,11 +4674,10 @@ const PRIVACY_TEXT = {
     "decline": "暫不開啟",
     "autoAI": "AI 自動整理",
     "autoAIBody": "AI 會根據你的電腦記錄寫每日摘要和週報，也能幫你找出待辦事項，例如還沒回覆的郵件。相關文字會傳給 AI 服務商。",
-    "privacyAI": "背景 AI 資料權限",
-    "privacyAIBody": "如果方案或禮包支援，DeskMemory 會把相關文字傳給 AI 服務商，幫你寫每日摘要和週報、整理待辦。禮包期間或你開啟付費推薦後，還會傳送活動主題來產生推薦，每天最多兩次。部分敏感資訊可能未被遮蔽。",
-    "aiAccept": "允許存取",
+    "privacyAIBody": "AI 幫你找出待辦事項、寫每日摘要和週報。開啟後，若方案或禮包支援，DeskMemory 會把相關文字傳給 AI 服務商，部分敏感資訊可能未被遮蔽。禮包期間或開啟付費推薦後，還會傳送活動主題來產生推薦，每天最多兩次。可隨時在「設定 → 一般」關閉。",
+    "aiAccept": "開啟自動整理",
     "aiOff": "登入後即可使用「問 AI」。可在「設定 → 一般」裡開啟「AI 自動整理」。",
-    "welOrganize": "同意記錄並自動整理",
+    "welOrganize": "開啟記錄和 AI 自動整理",
     "welLocalOnly": "僅在本機記錄",
     "askSharing": "傳送時會向 AI 服務商提供問題、相關記錄和所選附件中的文字。",
     "pvT": "隱私",
@@ -17378,7 +17375,7 @@ async function confirmOnlineAI() {
   if (requestingAI) return false;
   requestingAI = true;
   try {
-    if (!await privacyChoice(t("privacyAI"), t("privacyAIBody"), t("aiAccept"), t("cancel"))) return false;
+    if (!await privacyChoice(t("autoAI"), t("privacyAIBody"), t("aiAccept"), t("cancel"))) return false;
     await setOnlineAI(true);
     return true;
   } catch { toast(t("saveChoiceError")); return false; }
@@ -17471,11 +17468,6 @@ async function showPrivacy(note) {
       <div class="pvhead"><h2>${localPrice("Local recording","本机记录","本機記錄")}</h2>
       <div class="row" style="align-items:center;gap:14px"><span id="permissionState" class="meta">${recordPermission()}</span>
       <button type="button" class="btn sm" id="manageRecord" aria-haspopup="dialog">${localPrice("Manage","管理")}</button></div></div></div>` : ""}
-    <div class="card pvcard"><div class="pvhead"><h2>${t("privacyAI")}</h2>
-      <button type="button" class="btn sm" id="manageAI">${settings.ai_enabled ? localPrice("Revoke access","撤回授权","撤回授權") : t("aiAccept")}</button></div>
-      <div class="meta">${settings.ai_enabled
-        ? localPrice("Allowed. Relevant text can be sent to AI providers in the background.","已允许在后台向 AI 服务商发送相关文字。","已允許在背景向 AI 服務商傳送相關文字。")
-        : localPrice("Off. You can still use Ask and Chat.","未授权。仍可手动使用「问 AI」和聊天。","未授權。仍可手動使用「問 AI」和聊天。")}</div></div>
     <div class="card pvcard"><div class="pvhead"><h2 id="autoDiagTitle">${t("diagTitle")}</h2>
       <label class="tg"><input id="autoDiag" type="checkbox" aria-labelledby="autoDiagTitle" disabled>${TG}</label></div>
       ${diagDetails()}<div class="small err" role="alert" id="autoDiagErr"></div></div>
@@ -17496,16 +17488,6 @@ async function showPrivacy(note) {
     <div class="small" style="color:var(--muted)">${t("pvBuiltIn")}</div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
   if ($("manageRecord")) $("manageRecord").onclick = manageRecording;
-  $("manageAI").onclick = async event => {
-    const btn = event.currentTarget;
-    btn.disabled = true;
-    try {
-      if (settings.ai_enabled) await setOnlineAI(false);
-      else if (!await confirmOnlineAI()) return;
-      if (btn.isConnected) await showPrivacy(t("saved"));
-    } catch { toast(t("saveChoiceError")); }
-    finally { btn.disabled = false; }
-  };
   wireDiagnostics();
   wirePrivAdd(showPrivacy);
   document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
@@ -21689,8 +21671,8 @@ async function playWelcome() {
   if (stop()) return;
   if (settings.capture_supported && settings.capture_enabled === null) await new Promise(res => {
     say2.classList.add("choosing");
-    say2.style.left = Math.max(16, Math.min(pr.right + 10, innerWidth - 436)) + "px";
-    say2.style.bottom = Math.min(innerHeight * .18, innerHeight - pr.top - 30) + "px";
+    say2.style.left = `clamp(16px, ${pr.right + 10}px, 100vw - 556px)`;
+    say2.style.bottom = `clamp(16px, ${innerHeight - pr.top - 30}px, 15vh)`;
     say2.insertAdjacentHTML("beforeend", `<div class="consent"><span aria-hidden="true">${dmIcon("lock")}</span><span>${esc(t("consent"))}<br><br>${esc(t("privacyAIBody"))}<br><span class="small">${legalLinks()}</span></span></div>
       ${settings.offer_mac_login ? `<label class="opt small"><input id="welLogin" type="checkbox" checked>${esc(t("welLogin"))}</label>` : ""}
       <div class="small err" role="alert" id="welErr"></div>
@@ -21722,7 +21704,8 @@ async function playWelcome() {
     yes.onclick = () => choose(true, true);
     local.onclick = () => choose(true, false);
     no.onclick = () => choose(false, false);
-    no.focus();
+    // The primary action needs a click or keypress before we save either choice.
+    yes.focus();
   });
   if (stop()) return;
   say2.remove();
