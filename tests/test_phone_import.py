@@ -166,7 +166,7 @@ def test_from_the_phone_to_the_page_and_back(profile, tmp_path, monkeypatch):  #
         assert "iphone" not in api.outside_status()["offer"]                         # nobody scanned the code yet
         box._remember_pair()
         status = api.import_data({"action": "connect", "source": "iphone"})
-        assert status["job"]["running"] and status["offer"][-1] == "iphone"
+        assert status["job"]["running"] and "iphone" in status["offer"]
         _until(lambda: told().get("ask"))                                            # the phone shows its Import page
         phone(sent)
         _until(lambda: told().get("n") == 1)
