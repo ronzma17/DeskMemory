@@ -625,6 +625,7 @@ class Api:
         from .diary import LANGS
         from .privacy import save_settings
         s = self._settings()
+        lang = s.ui_lang
         if body.get("lang") in LANGS:
             s.ui_lang = body["lang"]
         if isinstance(body.get("diary_model"), str):
@@ -695,6 +696,8 @@ class Api:
         clips = self.clips
         if before != s.shortcuts and clips:
             clips.update_shortcuts(s.shortcuts)
+        if lang != s.ui_lang and self.recorder:
+            self.recorder.language_changed()       # the tray's right-click menu
         self._me = None
         return self.settings()
 
