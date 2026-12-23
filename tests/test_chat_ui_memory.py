@@ -153,3 +153,50 @@ def test_an_answer_that_takes_longer_than_the_browser_waits(browser, tmp_path, m
         page.click("#cSend")
         playwright.expect(page.locator("#chatScroll .chatWait")).to_have_count(0)
         assert page.evaluate("thread.at(-1).error")
+
+
+def test_a_chat_is_listed_under_what_it_is_about(browser, tmp_path, monkeypatch):
+    """12-23: the AI's title takes the place of the user's own words, in old chats and in a new one."""
+    ready, named, asked = Event(), Event(), []
+
+    class Helper:
+        def remember(self, body):
+            asked.append(body["chats"])
+            assert "parking" in str(body) or named.wait(20)
+            return {"titles": ["Parking costs" if "parking" in chat[0] else "Three mailboxes" for chat in body["chats"]]}
+
+    def make_asker(cfg, store, relay_model, *, interactive=False):
+        def step(system, contents, tools, **kwargs):
+            assert ready.wait(20)
+            return {"role": "model", "parts": [{"text": "All three are at harbor.example."}]}
+        return Asker(store, SimpleNamespace(model="demo", step=step, spent=1)), ""
+
+    monkeypatch.setattr(cli, "make_asker", make_asker)
+    with _desktop(browser, tmp_path) as (page, api):
+        real = api._settings()
+        real.ai_provider = "relay"
+        monkeypatch.setattr(api, "_settings", lambda: real)
+        monkeypatch.setattr(api, "_me_real", lambda **kw: {"signed_in": True, "plan": "pro", "features": ["assistant"]})
+        api.memory.connect = lambda asked: (Helper(), ["assistant"])
+        api._save_turn("old", "how much was the parking in may", {"q": "how much was the parking in may", "ts": 1, "answer": "$40"})
+        api._save_turn("mine", "rent", {"q": "rent", "ts": 1, "answer": "$1"})
+        api.chat_rename({"id": "mine", "title": "Do not touch"})
+        api.chat_pin({"id": "old"})
+        api.memory._plain = None                                   # as if the app had just been started
+        page.click("#nToday"), page.click("#nChats")
+        names = page.locator(".chi b.ellip")
+        playwright.expect(names).to_have_text(["Parking costs", "Do not touch"])
+        assert page.locator(".chi .pin").count() == 1
+
+        page.fill("#cIn", "mia, north07 and leo, these three mailboxes")
+        page.click("#cSend")
+        playwright.expect(names).to_have_text(["Parking costs", "mia, north07 and leo, these three mailboxes", "Do not touch"])
+        page.fill("#cIn", "a draft")
+        named.set()
+        playwright.expect(names).to_have_text(["Parking costs", "Three mailboxes", "Do not touch"])
+        assert page.locator("#chatScroll .chatWait").count() == 1               # the answer is still on its way
+        assert page.input_value("#cIn") == "a draft"
+        ready.set()
+        playwright.expect(page.locator("#ans0")).to_contain_text("harbor.example")
+        playwright.expect(names).to_have_text(["Parking costs", "Three mailboxes", "Do not touch"])
+        assert len(asked) == 2

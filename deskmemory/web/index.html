@@ -6558,6 +6558,27 @@ window.addEventListener("langchange", paintWebButtons);
 $("webBtn").onclick = toggleWebSearch;
 $("attachBtn").onclick = () => $("file").click();
 $("modelBtn").onclick = () => modelMenu($("modelBtn"));
+// The AI gives a chat its title, a moment after the first question. Until then its own words stand there.
+let titleWatch = 0;
+function watchTitles(cid) {
+  const watch = ++titleWatch;
+  let left = 40;
+  const look = async () => {
+    if (watch !== titleWatch || page !== "chats") return;
+    const l = await api("/api/chats").catch(() => null);
+    if (watch !== titleWatch || !Array.isArray(l?.chats)) return;
+    const titles = new Map(l.chats.map(c => [c.id, c.title]));
+    for (const c of chatList) {
+      if (!titles.get(c.id) || titles.get(c.id) === c.title) continue;
+      c.title = titles.get(c.id);
+      const shown = document.querySelector(`.chi[data-id="${CSS.escape(c.id)}"] b.ellip`);
+      if (shown?.lastChild) shown.lastChild.nodeValue = c.title;       // in place: you may be typing below
+    }
+    // Right after sending, the question may not have arrived yet.
+    if (--left && (l.naming || asking[cid] && left > 34)) setTimeout(look, 1500);
+  };
+  setTimeout(look, 1500);
+}
 let chatLoadSeq = 0;
 async function showChats(id) {
   const seq = ++chatLoadSeq;
@@ -6582,6 +6603,7 @@ async function showChats(id) {
   }
   delete unseen[chatId]; markChatsNav();
   renderChat();
+  if (l.naming) watchTitles(chatId);
 }
 // 12-11: a screenshot whose own picture clean-up removed (text only) is shown with the closest
 // picture still kept of the same window (the server's "near"), blurred a little and marked
@@ -7383,9 +7405,10 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   }
   const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
   mine.push(wait);
-  if (!chatList.some(c => c.id === cid)) chatList.unshift({ id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true });
+  if (!chatList.some(c => c.id === cid)) chatList.splice(chatList.filter(c => c.pinned).length, 0, { id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true });
   markChatsNav();
   renderChat();
+  watchTitles(cid);
   let turn;
   try {
     const r = await api("/api/ask", { q, c: cid, online, web, interactive: true, model: $("model").value || "auto", attach: att || undefined });

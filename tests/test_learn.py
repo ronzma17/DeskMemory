@@ -422,3 +422,101 @@ def test_a_new_question_comes_before_the_next_part(store, monkeypatch):
     learner.close()
     asked = [b["task"] for b in ai.asked]
     assert asked.count("chats") == 30 and asked.index("chat") == 4
+
+
+# ---- what a chat is listed under
+def chat(store, id, *questions, title=None, updated=None, **turn):
+    now = time.time()
+    turns = [{"q": q, "ts": now + i, **turn} for i, q in enumerate(questions)]
+    with store.lock, store.conn:
+        store.conn.execute("INSERT OR REPLACE INTO chats VALUES (?, ?, ?, ?, ?)", (
+            id, questions[0].strip()[:80] if title is None else title, now, updated or now, json.dumps(turns, ensure_ascii=False)))
+
+
+def titles(store):
+    return dict(store.conn.execute("SELECT id, title FROM chats"))
+
+
+def test_a_new_chat_gets_a_title_from_what_was_asked(store, ai, learner):
+    learner.may.clear(), learner.may.add("assistant")          # on every plan with AI, not only Max
+    chat(store, "c1", "mia、north07、leo这三个邮箱，卡号 4111 1111 1111 1111")
+    learner.name("c1")
+    assert learner.listed()                                    # the list looks again in a moment
+    ai.replies = [{"1": "「Mia 等三人的邮箱」"}]
+    before = store.conn.execute("SELECT updated FROM chats").fetchone()
+    assert learner.titles() is None
+    assert ai.asked == [{"task": "titles", "chats": [["mia、north07、leo这三个邮箱，卡号 [CARD]"]]}]
+    assert titles(store) == {"c1": "Mia 等三人的邮箱"} and store.conn.execute("SELECT updated FROM chats").fetchone() == before
+    learner.name("c1")                                         # the next question: it has a title already
+    assert learner.titles() is None and len(ai.asked) == 1
+
+
+def test_a_greeting_waits_for_a_subject(store, ai, learner):
+    learner.may.add("assistant")
+    chat(store, "c1", "你好")
+    learner.name("c1")
+    ai.replies = [{"1": ""}, {"1": "电费金额"}]
+    learner.titles()
+    assert titles(store) == {"c1": "你好"}
+    learner._plain = None                                      # the app starts again: not asked about for nothing
+    assert learner.titles() is None and len(ai.asked) == 1
+    chat(store, "c1", "你好", "电费多少？", att="账单.txt")
+    learner.name("c1")
+    learner.titles()
+    assert ai.asked[-1]["chats"] == [["你好 (账单.txt)", "电费多少？ (账单.txt)"]] and titles(store) == {"c1": "电费金额"}
+
+
+def test_older_chats_get_titles_too_but_never_one_the_user_renamed(store, ai, learner, monkeypatch):
+    learner.may.add("assistant")
+    monkeypatch.setattr("deskmemory.busy.busy", lambda: False)
+    for i in range(23):
+        chat(store, f"c{i}", f"question number {i}", updated=1000 + i)
+    chat(store, "mine", "how much is it", title="Rent")
+    ai.replies = [{str(i): f"Title {i}" for i in range(1, 21)}, {"1": "One", "2": "", "3": "question number 0"}]
+    assert learner.titles() == 0                               # the latest ones first, 20 at a time
+    assert ai.asked[0]["chats"][0] == ["question number 22"] and len(ai.asked[0]["chats"]) == 20
+    assert learner.titles() is None and titles(store) == {
+        "mine": "Rent", **{f"c{22 - i}": f"Title {i + 1}" for i in range(20)},
+        "c2": "One", "c1": "question number 1", "c0": "question number 0"}
+    learner._plain = None
+    assert learner.titles() is None and len(ai.asked) == 2     # the two without a better title are left alone
+
+
+def test_a_chat_renamed_while_the_title_is_on_its_way_keeps_the_users_name(store, ai, learner):
+    learner.may.add("assistant")
+    chat(store, "c1", "how much was the parking")
+    chat(store, "c2", "what is the weather")
+
+    def rename(body):
+        store.conn.execute("UPDATE chats SET title = 'Garage' WHERE id = 'c1'")
+        store.conn.execute("DELETE FROM chats WHERE id = 'c2'")
+        return {"titles": ["Parking costs", "Weather"]}
+    ai.remember = rename
+    learner.name("c1"), learner.name("c2")
+    learner.titles()
+    assert titles(store) == {"c1": "Garage"}
+
+
+@pytest.mark.parametrize("why", ["off", "plan", "busy", "network", "limit"])
+def test_titles_wait_or_stay_away(store, ai, learner, monkeypatch, why):
+    learner.may.add("assistant")
+    monkeypatch.setattr("deskmemory.busy.busy", lambda: why == "busy")
+    chat(store, "old", "what was the parking garage called")
+    chat(store, "new", "你好")
+    if why == "off":                                           # automatic AI is off: only what the user just asked
+        learner.connect = lambda asked: (ai if asked else None, learner.may)
+        learner.name("new")
+    if why == "plan":
+        learner.may.discard("assistant")
+        learner.name("new")
+    if why == "network":
+        ai.error = ProviderError("no connection", 503)
+    if why == "limit":
+        ai.error = ProviderError("memory limit reached", 429)
+    assert learner.titles() == {"busy": learn.RETRY, "network": learn.RETRY}.get(why)
+    assert [x["chats"] for x in ai.asked] == {"off": [[["你好"]]], "network": [[["你好"], ["what was the parking garage called"]]],
+                                              "limit": [[["你好"], ["what was the parking garage called"]]]}.get(why, [])
+    assert titles(store) == {"old": "what was the parking garage called", "new": "你好"}
+    if why == "network":                                       # it comes back
+        ai.error, ai.replies = None, [{"1": "", "2": "Parking garage name"}]
+        assert learner.titles() is None and titles(store)["old"] == "Parking garage name"

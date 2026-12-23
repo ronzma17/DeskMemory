@@ -3724,6 +3724,7 @@ class Api:
         from .ask import ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
+        from .learn import FIRST
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -3832,6 +3833,8 @@ class Api:
                 # 12-09: the question is saved the moment you send it (the chat shows up in the list
                 # right away, "answering…"), so leaving the page and coming back never loses it
                 self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
+                if asker.assistant and explicit and number <= FIRST:
+                    self.memory.name(chat)     # what the list of chats calls it
 
             def stage(code):
                 with self._progress_lock:
@@ -5385,7 +5388,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/rating":
                     return self._json(api.rating_status())
                 if url.path == "/api/chats":
-                    return self._json(api.chat_list())
+                    return self._json({**api.chat_list(), "naming": api.memory.listed()})
                 if url.path == "/api/flag":
                     return self._json(api.flag(qs.get("name", [""])[0]))
                 if url.path == "/api/memories":

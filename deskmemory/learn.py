@@ -9,8 +9,9 @@ The first time, it also goes through what the user said in the chats there were 
 The same thread asks once for the cues of memories that were added by hand or imported (recall.py).
 What still has to be done is kept in the database, so closing the app loses nothing.
 
-It also keeps the summary of a long chat up to date (conversation.py). That is on every plan with AI, and
-has nothing to do with the memories: it stays in the chat it is about.
+It also keeps the summary of a long chat up to date (conversation.py), and gives every chat a title that
+says what it is about, instead of the user's first sentence. Both are on every plan with AI, and have
+nothing to do with the memories.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from server import memory_scope as scope
 
 from . import conversation, memories, recall
+from .addresses import hide
 from .notebook import change, keep
 from .redact import redact_for_ai
 
@@ -34,6 +36,8 @@ KEPT = 7 * 86400            # a chat waits this long for a connection, then it i
 RETRY = 600
 BACK = 7                    # daily summaries: this many days back
 KNOWN = 30                  # memories that go along, so that the AI sees what is new or changed
+NAMELESS = "chat_titles"    # chats without a subject, like a greeting: they keep the user's own words
+FIRST = 3                   # questions that say what a chat is about
 
 # What only an explicit "remember this" may save without asking. The AI marks it too; this is for when it doesn't.
 _PRIVATE = re.compile(
@@ -89,6 +93,9 @@ class Learner:
         self._thread = None
         self._asked = self._closed = False
         self._long: dict[str, int] = {}        # chats whose summary may be behind, and conversation.py's `short`
+        self._names: dict[str, bool] = {}      # chats that need a title now, in order
+        self._plain: list | None = None        # older ones listed under the user's first words. None: not looked yet
+        self._naming = False
         self._old: list | None = None          # what is left of the chats from before
         self._look = 0.0                       # when to see again whether the account includes that
         self._failed = 0
@@ -124,6 +131,19 @@ class Learner:
             self._long[chat] = short
         self.wake(asked=True)
 
+    def name(self, chat: str) -> None:
+        """Give this chat a title, now: the user just wrote one of its first questions."""
+        with self._guard:
+            self._names[chat] = True
+        self.wake(asked=True)
+
+    def listed(self) -> bool:
+        """The list of chats is being shown. Is a title on its way? Then it is worth another look in a moment."""
+        if self._plain is None and not self._naming and not self._closed:      # the first time since the app started
+            self._naming = True
+            self.wake()
+        return self._naming or bool(self._names)
+
     # ---- the background thread
     def wake(self, *, asked: bool = False) -> None:
         with self._guard:
@@ -152,6 +172,11 @@ class Learner:
                 return
             asked, self._asked = self._asked, False
             try:
+                more = self.titles()
+            except Exception:                  # they stay listed under the user's own words
+                more, self._plain = None, []
+            self._naming = more == 0
+            try:
                 self.summaries()
             except Exception:                  # the chat goes along without a summary, or with an older one
                 pass
@@ -161,6 +186,8 @@ class Learner:
                     later = self.old_chats(asked)
             except Exception:                  # the database was closed, or a surprise: never disturb the app
                 later = RETRY
+            if more is not None:
+                later = more if later is None else min(more, later)
 
     def round(self, asked: bool = True) -> bool:
         """Do what is waiting. False: something didn't work and should be tried again later."""
@@ -199,6 +226,84 @@ class Learner:
             return False
         self.full = datetime.now(timezone.utc).strftime("%Y-%m")
         return True
+
+    # ---- what a chat is listed under
+    def titles(self) -> float | None:
+        """The chats the user is asking in, and one part of the older ones. Returns when to go on with those:
+        at once, later, or None when nothing is left or it isn't possible now."""
+        from . import busy
+        from .ask import ProviderError
+        with self._guard:
+            now, self._names = list(self._names), {}
+        try:
+            if now and self.full != datetime.now(timezone.utc).strftime("%Y-%m"):
+                self._entitle(now[-scope.MAX_TITLED:], self.connect(True))
+        except ProviderError as e:
+            self._limit(e)
+            self._plain = None                 # look for it again later
+        if self._plain is None:
+            self._plain = self._untitled()
+        if not self._plain or self._closed or self.full == datetime.now(timezone.utc).strftime("%Y-%m"):
+            return None
+        ai = self.connect(False)               # nothing of older chats is sent with automatic AI turned off
+        if not hasattr(ai[0], "remember") or "assistant" not in ai[1]:
+            return None
+        if busy.busy():
+            return RETRY
+        part = self._plain[:scope.MAX_TITLED]
+        try:
+            self._entitle(part, ai)
+        except ProviderError as e:
+            if self._limit(e) or e.code == 402:
+                return None
+            if e.code != 400:
+                return RETRY                   # no connection, or the server is busy
+        del self._plain[:len(part)]
+        return 0 if self._plain else None
+
+    def _untitled(self) -> list[str]:
+        """Chats still listed under the user's first words, latest first."""
+        with self.store.lock:
+            chats = [id for (id,) in self.store.conn.execute("SELECT id FROM chats ORDER BY updated DESC")]
+            known = set(json.loads(self.store.get_meta(NAMELESS) or "[]"))
+        out = []
+        for chat in chats:
+            if self._closed:
+                raise RuntimeError("closed")
+            if chat not in known and self._own_words(chat):
+                out.append(chat)
+            time.sleep(.001)                   # there can be thousands, and whatever the user does comes first
+        return out
+
+    def _own_words(self, chat: str) -> list[str]:
+        """The first questions of a chat that is still listed under the first of them. [] for one that has a title."""
+        with self.store.lock:
+            row = self.store.conn.execute("SELECT title, turns FROM chats WHERE id = ?", (chat,)).fetchone()
+        turns = json.loads(row[1] or "[]") if row else []
+        if not turns or row[0] != str(turns[0].get("q") or "").strip()[:80]:
+            return []
+        asked = (str(t.get("q") or "")[:2000] + (f" ({t['att']})" if t.get("att") else "") for t in turns[:FIRST])
+        return [words for q in asked if (words := redact_for_ai(hide(q)).strip()[:400])]
+
+    def _entitle(self, chats: list[str], ai) -> None:
+        provider, may = ai
+        if provider is None or hasattr(provider, "remember") and "assistant" not in may:
+            return
+        asked = {chat: words for chat in chats if (words := self._own_words(chat))}
+        if not asked:
+            return
+        found = self._ask(provider, {"task": "titles", "chats": list(asked.values())}).get("titles") or []
+        nameless = []
+        for chat, title in zip(asked, found):
+            with self.store.lock, self.store.conn:
+                if title and self._own_words(chat):             # not when the user renamed it in the meantime
+                    self.store.conn.execute("UPDATE chats SET title = ? WHERE id = ?", (title, chat))
+            if self._own_words(chat):
+                nameless.append(chat)
+        if nameless:
+            with self.store.lock:
+                known = [x for x in json.loads(self.store.get_meta(NAMELESS) or "[]") if x not in nameless]
+                self.store.set_meta(NAMELESS, json.dumps((known + nameless)[-2000:]))
 
     # ---- the summary of a long chat
     def summaries(self) -> None:

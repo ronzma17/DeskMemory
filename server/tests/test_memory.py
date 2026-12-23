@@ -111,6 +111,20 @@ def test_remember_belongs_to_max_and_cues_to_every_plan_with_ai(paid):  # noqa: 
     assert len(r.test.calls) == 1
 
 
+def test_titles_come_with_every_plan_with_ai_and_cost_the_member_nothing(paid):  # noqa: F811
+    r, c = paid
+    body = {"task": "titles", "chats": [["mia、north07、leo这三个邮箱"], ["hi", "what do I still have to pack?"], ["你好"]]}
+    reply(r, {"1": "“Mia 等三人的邮箱”", "2": "Packing [CARD] list.", "3": "", "4": "one too many"})
+    assert c.post("/v1/remember", json=body).json() == {"titles": ["Mia 等三人的邮箱", "Packing list", ""]}
+    model, sent = r.test.calls[-1]
+    assert model == r.HAIKU and sent["systemInstruction"]["parts"][0]["text"] == scope.TITLES and "tools" not in sent
+    assert json.loads(sent["contents"][0]["parts"][0]["text"])["2"] == ["hi", "what do I still have to pack?"]
+    assert c.get("/v1/me").json()["points_used"] == 0
+    reply(r, "Sorry, I can't do that.")
+    assert c.post("/v1/remember", json=body).json() == {"titles": ["", "", ""]}
+    assert c.post("/v1/remember", json=body, headers=auth(r, "free@example.com")).status_code == 402
+
+
 def test_remember_stops_at_the_monthly_limit(maxed, monkeypatch):
     r, c = maxed
     usage = {"promptTokenCount": 1000, "candidatesTokenCount": 100}
@@ -144,6 +158,8 @@ def test_a_failed_request_holds_nothing(maxed, monkeypatch):
     {}, {"task": "chat"}, {"task": "chat", "said": " ", "today": "x"}, {"task": "other", "said": "x", "today": "x"},
     {"task": "chat", "said": "x", "today": "x", "known": "x"}, {"task": "chat", "said": "x", "today": "x", "known": ["x"]},
     {"task": "cues", "memories": []}, {"task": "cues", "memories": ["x"] * 31}, {"task": "cues", "memories": [1]},
+    {"task": "titles"}, {"task": "titles", "chats": []}, {"task": "titles", "chats": ["x"]}, {"task": "titles", "chats": [[]]},
+    {"task": "titles", "chats": [["x"]] * 21}, {"task": "titles", "chats": [["x"] * 5]}, {"task": "titles", "chats": [[" "]]},
     {"task": "chats", "said": "x", "today": "x"}, {"task": "chats", "said": [], "today": "x"}, {"task": "chats", "said": ["x"], "today": "x"},
     {"task": "chats", "said": [{"day": "2026-01-02", "text": "x"}] * 41, "today": "x"}, {"task": "chats", "said": [{"text": "x"}], "today": "x"}])
 def test_remember_refuses_what_it_does_not_know(maxed, body):

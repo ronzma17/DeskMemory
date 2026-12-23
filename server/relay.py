@@ -5678,14 +5678,14 @@ def _memory_cap(plan):
 
 @app.post("/v1/remember")
 async def remember(request: Request, authorization: str | None = Header(None)):
-    """What is worth remembering in the user's own words, or in which questions a memory matters.
-    It costs the user nothing, and nothing of it is stored here."""
+    """What is worth remembering in the user's own words, in which questions a memory matters, the summary of
+    a long chat, or titles for chats. It costs the user nothing, and nothing of it is stored here."""
     if notice := await run_in_threadpool(_paused, "ai"):
         return notice
     user = user_of(authorization)
     body = await _body(request)
     plan = plan_of(user, account(user))
-    if {"cues": "memory", "recap": "assistant"}.get(body.get("task"), "auto_memory") not in _features(plan):
+    if {"cues": "memory", "recap": "assistant", "titles": "assistant"}.get(body.get("task"), "auto_memory") not in _features(plan):
         raise HTTPException(402, "Not included in this plan")
     try:
         system, message, most = scope.learning(body)
