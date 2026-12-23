@@ -21,15 +21,12 @@ say() { printf '\n%s\n' "$*"; }
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || die '请使用 Apple 芯片 Mac 的原生终端。'
 os=$(sw_vers -productVersion)
 [[ "${os%%.*}" -ge 14 ]] || die '需要 macOS 14 或更高版本。'
-command -v gh >/dev/null || die '缺少 GitHub CLI。请先安装 brew install gh'
-command -v python3.12 >/dev/null || die '缺少 Python 3.12。请先安装 brew install python@3.12'
-gh auth status -h github.com >/dev/null 2>&1 || gh auth login --hostname github.com --web </dev/tty
-[[ "$(gh api "repos/$repo" --jq .permissions.push)" == true ]] || die '当前 GitHub 账号没有发布权限。'
 mkdir -p -m 700 "$root"
 cd "$root"
 work=$(mktemp -d "$root/check.XXXXXX")
 stage="$work/upload"
 cleanup() {
+    rm -f "$work/gh" "$work/gh.zip"
     if [[ -f "$stage/.git" ]]; then
         git -C "$stage" restore --worktree -- site/config.js || return 1
         git -C "$code" worktree remove "$stage" || return 1
@@ -38,6 +35,39 @@ cleanup() {
     rmdir "$work" 2>/dev/null || true
 }
 trap cleanup EXIT
+# Use only this process's PATH. Nothing in the shared Homebrew tree is changed.
+export HOMEBREW_NO_AUTO_UPDATE=1
+if ! command -v python3.12 >/dev/null; then
+    for dir in /opt/homebrew/opt/python@3.12/bin /Library/Frameworks/Python.framework/Versions/3.12/bin "$HOME/DeskMemory/.venv/bin"; do
+        if [[ -x "$dir/python3.12" ]]; then
+            export PATH="$dir:$PATH"
+            break
+        fi
+    done
+fi
+command -v python3.12 >/dev/null || die '未找到 Python 3.12，请检查之前打包时使用的 Python 路径。'
+if ! command -v gh >/dev/null; then
+    say '本机未找到 gh，临时下载 GitHub 官方 Apple 芯片版并校验。'
+    curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+        'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip' -o "$work/gh.zip"
+    python3.12 -I - "$work" <<'PY'
+import hashlib, os, sys, zipfile
+from pathlib import Path, PurePosixPath
+folder = Path(sys.argv[1])
+archive = folder / "gh.zip"
+if hashlib.sha256(archive.read_bytes()).hexdigest() != "1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509":
+    raise SystemExit("GitHub CLI 下载校验失败，未运行。")
+with zipfile.ZipFile(archive) as z:
+    binary, = (p for p in z.namelist() if PurePosixPath(p).parts[-2:] == ("bin", "gh"))
+    with (folder / "gh").open("xb") as f:
+        f.write(z.read(binary))
+    os.chmod(folder / "gh", 0o700)
+PY
+    export PATH="$work:$PATH"
+    gh --version
+fi
+gh auth status -h github.com >/dev/null 2>&1 || gh auth login --hostname github.com --web </dev/tty
+[[ "$(gh api "repos/$repo" --jq .permissions.push)" == true ]] || die '当前 GitHub 账号没有发布权限。'
 public_state() {
     [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" == "$sha" ]] || die '正式版本标签和已核对的提交不一致。'
     [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]] || die '最新正式版已变化，已停止。'
