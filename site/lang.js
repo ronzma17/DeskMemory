@@ -1,9 +1,9 @@
-// Shared by the three home pages and the document views.
+// One button for the other language. Keep direct links to the older zh-Hant pages working.
 (function () {
   const LANGS = [
     { id: 'en', name: 'English', html: 'en', path: '/', label: 'Language' },
-    { id: 'zhs', name: '简体中文', html: 'zh-Hans', path: '/zh/', label: '语言' },
-    { id: 'zht', name: '繁體中文', html: 'zh-Hant', path: '/zh-hant/', label: '語言' },
+    { id: 'zhs', name: '中文', html: 'zh-Hans', path: '/zh/', label: '语言' },
+    { id: 'zht', html: 'zh-Hant', path: '/zh-hant/', label: '語言' },
   ];
   const KEY = 'deskmemory-lang';
   const byId = id => LANGS.find(l => l.id === id);
@@ -12,11 +12,10 @@
   function guess() {
     try {
       const saved = byId(localStorage.getItem(KEY));
-      if (saved) return saved;
+      if (saved) return saved.id === 'zht' ? byId('zhs') : saved;
     } catch (_) { /* storage may be blocked */ }
     const first = navigator.languages?.[0] || navigator.language || 'en';
-    if (!/^zh(?:-|$)/i.test(first)) return byId('en');
-    return byId(/^zh-(?:Hant|TW|HK|MO)(?:-|$)/i.test(first) ? 'zht' : 'zhs');
+    return byId(/^zh(?:-|$)/i.test(first) ? 'zhs' : 'en');
   }
   function save(lang) {
     try { localStorage.setItem(KEY, lang.id); return true; } catch (_) { return false; }
@@ -28,16 +27,12 @@
     // Direct visits to the Chinese editions take precedence over prior choices.
     let lang = requested || (fixed && fixed.id !== 'en' ? fixed : guess());
     const box = document.getElementById('langs');
-    const picker = document.createElement('select');
+    const picker = document.createElement('button');
     if (box) {
-      for (const l of LANGS) {
-        const option = new Option(l.name, l.id);
-        option.lang = l.html;
-        picker.add(option);
-      }
+      picker.type = 'button';
       box.replaceChildren(picker);
-      picker.addEventListener('change', () => {
-        lang = byId(picker.value);
+      picker.addEventListener('click', () => {
+        lang = byId(picker.dataset.l);
         apply(true);
       });
     }
@@ -58,8 +53,10 @@
       const t = T[lang.id] || T.en;
       document.documentElement.lang = lang.html;
       document.documentElement.dataset.lang = lang.id;
-      picker.value = lang.id;
-      picker.setAttribute('aria-label', lang.label);
+      const other = byId(lang.id === 'en' ? 'zhs' : 'en');
+      picker.dataset.l = other.id;
+      picker.lang = other.html;
+      picker.textContent = other.name;
       box?.setAttribute('aria-label', lang.label);
       document.querySelectorAll('[data-t]').forEach(el => {
         const v = t[el.dataset.t]; if (typeof v === 'string') el.textContent = v;
@@ -77,6 +74,13 @@
       });
     }
     apply(false);
+    // The navigation wraps on phones. Keep anchor links below its actual height.
+    const header = document.querySelector('header');
+    if (header) {
+      const measure = () => document.documentElement.style.setProperty('--header-height', header.offsetHeight + 'px');
+      measure();
+      if (window.ResizeObserver) new ResizeObserver(measure).observe(header);
+    }
   }
   window.DM = { start, esc, home: id => byId(id).path };
 })();

@@ -641,7 +641,7 @@ def test_web_intent_and_player_disambiguation():
     if not shutil.which("node"):
         pytest.skip("node unavailable")
     page = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
-    js = page[page.index("const rankQuery ="):page.index("function webQueryDialog(")]
+    js = page[page.index("const rankQuery ="):page.index("function checkWebQuery(")]
     subprocess.run(["node"], input=js + """
 const check = require('node:assert/strict');
 check(wantsWeb("帮我搜上把这个人的段位"));

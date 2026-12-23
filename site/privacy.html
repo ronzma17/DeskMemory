@@ -22,18 +22,18 @@
 <script>
 // Each section: [heading, [paragraphs or lists]]. A list is an array inside the array.
 const T = {
-  en: { back: '← Back to home', title: 'Privacy policy · DeskMemory', home: 'Home', terms: 'Terms', h: 'Privacy policy', upd: 'Last updated: December 21, 2026',
+  en: { back: '← Back to home', title: 'Privacy policy · DeskMemory', home: 'Home', terms: 'Terms', h: 'Privacy policy', upd: 'Last updated: December 23, 2026',
     box: 'Automatic recording starts with your permission. DeskMemory encrypts saved screen history on your computer. You choose when to send a question. Separate settings control automatic AI summaries, Google Drive backup, iPhone sync and automatic error reports.',
     s: [
       ['What DeskMemory records, and where it stays', [
         'While recording, DeskMemory takes screenshots, reads visible text on your computer and saves app names and window titles. It can also index file names, paths and activity in watched folders.',
         'DeskMemory reads temporary local copies of supported browsers’ history databases and removes the copies after import. By default it saves visits and downloads from the time you agree to recording. You can import earlier browser history and downloads in Settings.',
-        'DeskMemory encrypts its local history database with SQLCipher and screenshots with AES-GCM. Optional clipboard history uses a separate encrypted database and stays out of backups.',
+        'DeskMemory encrypts its local history database with SQLCipher and screenshots with AES-GCM. Clipboard history uses a separate encrypted database and stays out of backups. Starting in desktop version 1.0.5, the first time you open Clipboard, it saves new copies while recording is active, even after you close the panel. You can turn off history in Clipboard settings.',
         'A website exclusion filters imported visits and downloads. The page may still appear in screenshots, recognized text and window titles. Folder and file name rules filter file activity and download destinations. They do not hide files visible on screen. To avoid capturing a sensitive window, pause recording or exclude the whole app, including the browser if needed.',
         'Safe mode tries to skip private browser windows and password managers and mask sensitive content such as passwords, card numbers, keys and one-time codes in screenshots, recognized text and window titles. Detection can miss details.']],
       ['What DeskMemory sends and why', [[
-        'On desktop, Ask and Chats can send your question, earlier messages, names and text of selected attachments and matching records through our server to Anthropic Claude or Google Gemini. Clipboard text requires separate permission. Anthropic may count the input for long Haiku requests that Google then answers. We try to mask sensitive text before sending it, but detection can miss details.',
-        'For Online searches on desktop, DeskMemory sends the query you confirm through our server to Gemini. Gemini may generate several queries for Google Search. We do not attach your screen history, chats or files to that request. Check the search text for personal details before confirming.',
+        'On desktop, Ask and Chats can send your question, earlier messages, names and text of selected attachments and matching records through our server to Anthropic Claude or Google Gemini. Starting in version 1.0.5, opening Clipboard for the first time also enables AI lookup. When you ask about copied items, matching text may be sent to the model. You can turn off AI lookup in Clipboard settings. Earlier versions require a separate opt-in. Anthropic may count the input for long Haiku requests that Google then answers. We try to mask sensitive text before sending it, but detection can miss details.',
+        'Ask and Chat on desktop remember your Online setting. With Online on, press Send to submit just the question you typed to Gemini through our server. There is no second confirmation. Check your question and remove personal details before sending. Gemini may generate several queries for Google Search. We do not attach your screen history, earlier messages or files to the search.',
         'If you enable automatic AI in General, background summaries and to-do updates can send relevant record text for AI processing. For suggested questions, DeskMemory sends your language and broad topics selected on your computer to Gemini. Paid refreshes require a separate opt-in.',
         'On iPhone, you confirm before the first AI request in a chat, when the model changes and when you attach files. DeskMemory and the model provider receive your question, excerpts from up to eight recent turns in this chat and up to five matching excerpts from synced records. These can include text from your screen or browsing history. Clipboard entries and other chats are excluded. Requests can include the names and text of attached documents. Photos you attach may be sent to Gemini.',
         'On versions that support pausing, your computer saves progress in an encrypted local file. The file can include the question, prior messages, attachment text, record excerpts, work so far and an encrypted result returned by our server. You have up to 35 days to resume. Expired files may remain until the app checks them again. Choosing Continue can send the saved request or result back to our server. Signing out or deleting the chat clears its progress. Progress files stay out of backups and phone sync. The chat itself can still be backed up. On iPhone, progress lasts only for the current chat session.',
@@ -53,18 +53,18 @@ const T = {
       ['Children', ['DeskMemory is not meant for children under 13, and we don’t knowingly collect information from them.']],
       ['Changes and contact', ['If this policy changes, we’ll update this page and the date above, and mention it in the app’s update log. Questions: email {mail} or open an issue at {gh}.']],
     ] },
-  zhs: { back: '← 返回首页', title: '隐私政策 · DeskMemory', home: '首页', terms: '使用条款', h: '隐私政策', upd: '最后更新：2026 年 12 月 21 日',
+  zhs: { back: '← 返回首页', title: '隐私政策 · DeskMemory', home: '首页', terms: '使用条款', h: '隐私政策', upd: '最后更新：2026 年 12 月 23 日',
     box: '你同意后，DeskMemory 才会开始自动录制。屏幕记录在本机加密保存。AI 自动整理、Google Drive 备份、iPhone 同步和自动错误报告都可以单独选择。',
     s: [
       ['DeskMemory 记录什么，存在哪里', [
         '录制期间，DeskMemory 会截取屏幕，在本机识别画面文字，并保存应用名称和窗口标题。它还可以为监控文件夹中的文件名、路径和文件活动建立索引。',
         'DeskMemory 会在本机临时复制支持的浏览器历史数据库，读取后删除临时副本。默认只保存你同意录制后的访问和下载记录。你可以在设置里单独导入更早的浏览和下载记录。',
-        '本机历史数据库使用 SQLCipher 加密，截图使用 AES-GCM 加密。剪贴板历史需要单独开启，保存在独立的加密数据库里，不包含在备份中。',
+        '本机历史数据库使用 SQLCipher 加密，截图使用 AES-GCM 加密。剪贴板历史保存在独立的加密数据库里，不包含在备份中。从桌面版 1.0.5 起，首次打开剪贴板后，录制期间新复制的内容会自动保存，关闭面板后仍会记录。可在剪贴板设置里关闭记录。',
         '排除网站只会过滤导入的访问和下载记录。网页内容仍可能出现在截图、识别文字和窗口标题中。文件夹和文件名规则会过滤文件活动和下载目标，屏幕上可见的文件内容仍可能被截取。查看敏感信息前请暂停录制，或排除对应的整个应用，例如浏览器。',
         '安全模式会尝试跳过无痕窗口和密码管理器，并在截图、识别文字和窗口标题中遮挡密码、银行卡号、密钥和一次性验证码等敏感信息。自动识别可能遗漏。']],
       ['发送的数据和用途', [[
-        '在桌面端发送 AI 提问时，问题、过往对话、所选附件的文件名和文字、匹配的记录可能经我们的服务器发送给 Anthropic Claude 或 Google Gemini。使用剪贴板文字需要单独授权。Haiku 输入较长时，可能由 Anthropic 计算输入长度，再由 Google 生成回答。发送前会尝试遮挡敏感文字，但可能遗漏。',
-        '桌面端使用 Online 联网搜索时，你确认的搜索词会经我们的服务器发送给 Gemini。Gemini 可能生成多个搜索词用于 Google 搜索。请求不会附带屏幕记录、对话或文件。请在确认前检查搜索词中是否含有隐私信息。',
+        '在桌面端发送 AI 提问时，问题、过往对话、所选附件的文件名和文字、匹配的记录可能经我们的服务器发送给 Anthropic Claude 或 Google Gemini。从 1.0.5 起，首次打开剪贴板时默认开启 AI 检索。向 AI 询问复制内容时，匹配的文字可能会发送给模型。可在剪贴板设置里关闭 AI 检索。旧版需要单独授权。Haiku 输入较长时，可能由 Anthropic 计算输入长度，再由 Google 生成回答。发送前会尝试遮挡敏感文字，但可能遗漏。',
+        '桌面端的「问 AI」和「对话」会记住你的 Online 设置。开启后，点击「发送」就会将你输入的问题经我们的服务器发给 Gemini，无需再次确认。请在发送前检查问题，删去隐私信息。Gemini 可能生成多个搜索词用于 Google 搜索。联网搜索只发送这次的问题，不附带屏幕记录、过往对话或文件。',
         '在「通用」中开启 AI 自动整理后，后台生成小结、更新待办时可能发送相关记录文字供 AI 处理。生成推荐问题时，会将你的语言和电脑在本地选出的概括性主题发送给 Gemini。使用会员点数刷新推荐需要另行开启。',
         '在 iPhone 上，每段对话首次提问、模型变化或添加附件时，App 会请你确认后再发送。DeskMemory 和模型服务商会收到你的问题、本次对话最近最多 8 轮的节选，以及从同步记录中自动选取的最多 5 条相关摘录。摘录可能包含屏幕文字或浏览记录。摘录不包括剪贴板记录和其他聊天。请求还可能包含所附文档的文件名和文字。你主动附加的图片可能会发送给 Gemini。',
         '在支持暂停的版本中，电脑会在本机加密保存进度，恢复有效期最长 35 天。过期文件可能保留到应用下次检查时才清理。内容可能包括问题、过往消息、附件文字、记录片段、已完成的步骤及服务器返回的加密结果。点击「继续」时可能将保存的请求或结果发回服务器。退出账号或删除对话会清除相应进度。进度文件不参与备份和手机同步，对话本身仍可能被备份。iPhone 仅在本次聊天期间保留进度。',
@@ -84,18 +84,18 @@ const T = {
       ['儿童', ['DeskMemory 不面向 13 岁以下的儿童，我们也不会有意收集他们的信息。']],
       ['政策变更和联系方式', ['如果这份政策有变化，我们会更新这个页面和上面的日期，并写进软件的更新日志。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
     ] },
-  zht: { back: '← 返回首頁', title: '隱私權政策 · DeskMemory', home: '首頁', terms: '使用條款', h: '隱私權政策', upd: '最後更新：2026 年 12 月 21 日',
+  zht: { back: '← 返回首頁', title: '隱私權政策 · DeskMemory', home: '首頁', terms: '使用條款', h: '隱私權政策', upd: '最後更新：2026 年 12 月 23 日',
     box: '你同意後，DeskMemory 才會開始自動錄製。螢幕紀錄在本機加密儲存。AI 自動整理、Google Drive 備份、iPhone 同步和自動錯誤報告都可以單獨選擇。',
     s: [
       ['DeskMemory 記錄什麼，存在哪裡', [
         '錄製期間，DeskMemory 會擷取畫面，在本機辨識文字，並儲存應用程式名稱和視窗標題。它也可以為監控資料夾中的檔名、路徑和檔案活動建立索引。',
         'DeskMemory 會在本機暫時複製支援的瀏覽器歷史資料庫，讀取後刪除暫存副本。預設只儲存你同意錄製後的造訪和下載紀錄。你可以在設定裡單獨匯入更早的瀏覽和下載紀錄。',
-        '本機歷史資料庫使用 SQLCipher 加密，截圖使用 AES-GCM 加密。剪貼簿歷史需要單獨開啟，儲存在獨立的加密資料庫裡，不包含在備份中。',
+        '本機歷史資料庫使用 SQLCipher 加密，截圖使用 AES-GCM 加密。剪貼簿歷史儲存在獨立的加密資料庫裡，不包含在備份中。從桌面版 1.0.5 起，首次開啟剪貼簿後，錄製期間新複製的內容會自動儲存，關閉面板後仍會記錄。可在剪貼簿設定裡關閉記錄。',
         '排除網站只會篩選匯入的造訪和下載紀錄。網頁內容仍可能出現在截圖、辨識文字和視窗標題中。資料夾和檔名規則會篩選檔案活動和下載目標，畫面上可見的檔案內容仍可能被擷取。查看敏感資訊前請暫停錄製，或排除對應的整個應用程式，例如瀏覽器。',
         '安全模式會嘗試略過無痕視窗和密碼管理員，並在截圖、辨識文字和視窗標題中遮蔽密碼、信用卡號、金鑰和一次性驗證碼等敏感資訊。自動辨識可能遺漏。']],
       ['傳送的資料和用途', [[
-        '在桌面版傳送 AI 提問時，問題、過往對話、所選附件的檔名和文字、符合的紀錄可能透過我們的伺服器傳送給 Anthropic Claude 或 Google Gemini。使用剪貼簿文字需要單獨授權。Haiku 輸入較長時，可能由 Anthropic 計算輸入長度，再由 Google 生成回答。傳送前會嘗試遮蔽敏感文字，但可能遺漏。',
-        '桌面版使用 Online 連網搜尋時，你確認的搜尋詞會透過我們的伺服器傳送給 Gemini。Gemini 可能產生多個搜尋詞用於 Google 搜尋。請求不會附帶螢幕紀錄、對話或檔案。請在確認前檢查搜尋詞中是否含有私人資訊。',
+        '在桌面版傳送 AI 提問時，問題、過往對話、所選附件的檔名和文字、符合的紀錄可能透過我們的伺服器傳送給 Anthropic Claude 或 Google Gemini。從 1.0.5 起，首次開啟剪貼簿時預設啟用 AI 檢索。向 AI 詢問複製內容時，相符的文字可能會傳送給模型。可在剪貼簿設定裡關閉 AI 檢索。舊版需另行授權。Haiku 輸入較長時，可能由 Anthropic 計算輸入長度，再由 Google 生成回答。傳送前會嘗試遮蔽敏感文字，但可能遺漏。',
+        '桌面版的「問 AI」和「對話」會記住你的 Online 設定。開啟後，點選「傳送」就會將你輸入的問題透過我們的伺服器傳給 Gemini，無須再次確認。請在傳送前檢查問題，刪除私人資訊。Gemini 可能產生多個搜尋詞用於 Google 搜尋。連網搜尋只傳送這次的問題，不附帶螢幕紀錄、過往對話或檔案。',
         '在「通用」中開啟 AI 自動整理後，背景產生摘要、更新待辦時可能傳送相關紀錄文字供 AI 處理。產生推薦問題時，會將你的語言和電腦在本機選出的概略主題傳送給 Gemini。使用會員點數更新推薦需要另行開啟。',
         '在 iPhone 上，每段對話首次提問、模型變更或加入附件時，App 會請你確認後再傳送。DeskMemory 和模型服務商會收到你的問題、本次對話最近最多 8 輪的節錄，以及從同步紀錄中自動選取的最多 5 則相關摘錄。摘錄可能包含螢幕文字或瀏覽紀錄。摘錄不包括剪貼簿紀錄和其他聊天。請求還可能包含所附文件的檔名和文字。你主動附加的圖片可能會傳送給 Gemini。',
         '在支援暫停的版本中，電腦會在本機加密儲存進度，恢復有效期最長 35 天。過期檔案可能保留到應用程式下次檢查時才清理。內容可能包括問題、過往訊息、附件文字、紀錄片段、已完成的步驟及伺服器傳回的加密結果。點選「繼續」時可能將儲存的請求或結果傳回伺服器。登出帳號或刪除對話會清除相應進度。進度檔案不參與備份和手機同步，對話本身仍可能被備份。iPhone 僅在本次聊天期間保留進度。',

@@ -7,7 +7,7 @@ from deskmemory.tray import pause_text
 
 def test_parse_combos():
     norep = hotkey.MOD_NOREPEAT
-    assert hotkey.parse(hotkey.DEFAULT) == (hotkey.MOD_ALT | hotkey.MOD_SHIFT | norep, ord("P"))
+    assert hotkey.parse(hotkey.DEFAULT) == (hotkey.MOD_ALT | norep, ord("P"))
     assert hotkey.parse("Ctrl+Alt+P") == (hotkey.MOD_CONTROL | hotkey.MOD_ALT | norep, ord("P"))
     assert hotkey.parse("Ctrl+Shift+9") == (hotkey.MOD_CONTROL | hotkey.MOD_SHIFT | norep, ord("9"))
     assert hotkey.parse("Alt+F9") == (hotkey.MOD_ALT | norep, 0x78)
@@ -21,12 +21,12 @@ def test_parse_combos():
 
 
 def test_combo_from_settings():
-    assert hotkey.combo_of("") == hotkey.DEFAULT == "Alt+Shift+P"
-    assert hotkey.combo_of(json.dumps({"palette": "Ctrl+J"})) == "Alt+Shift+P"
+    assert hotkey.combo_of("") == hotkey.DEFAULT == "Alt+P"
+    assert hotkey.combo_of(json.dumps({"palette": "Ctrl+J"})) == "Alt+P"
     assert hotkey.combo_of(json.dumps({"pause": "Ctrl+Alt+P"})) == "Ctrl+Alt+P"
     assert hotkey.combo_of(json.dumps({"pause": "Alt+F9"})) == "Alt+F9"
     assert hotkey.combo_of(json.dumps({"pause": ""})) == ""          # turned off in Settings
-    assert hotkey.combo_of("not json") == "Alt+Shift+P"
+    assert hotkey.combo_of("not json") == "Alt+P"
 
 
 def test_pause_notice_says_how_to_resume(monkeypatch):
@@ -39,7 +39,28 @@ def test_pause_notice_says_how_to_resume(monkeypatch):
 
 
 def test_pause_notice_matches_platform(monkeypatch):
-    for platform, shortcut in (("win32", "Alt+Shift+P"), ("darwin", "Option+Shift+P")):
+    for platform, shortcut in (("win32", "Alt+P"), ("darwin", "Option+P")):
         monkeypatch.setattr("sys.platform", platform)
         for language in ("en", "zh-Hans", "zh-Hant"):
             assert shortcut in pause_text(True, language, hotkey.DEFAULT)[0]
+
+
+def test_upgrade_resets_global_overrides_and_conflicts_only_once(tmp_path):
+    from deskmemory import privacy
+    old = {**dict.fromkeys(hotkey.DEFAULTS, "Ctrl+Alt+J"), "pause": "", "snip": "Alt+Shift+S",
+           "paste3": "", "palette": "Alt+v", "week": "Alt+1", "gallery": "Alt+`",
+           "search": "Ctrl+J", "newChat": ""}
+    path = privacy.settings_path(tmp_path)
+    path.write_text(json.dumps({"version": 2, "ui_lang": "zh-Hant", "shortcuts": json.dumps(old)}))
+    s = privacy.load_settings(tmp_path)
+    assert s.ui_lang == "zh-Hant" and not s.ai_enabled
+    assert json.loads(s.shortcuts) == {"search": "Ctrl+J", "newChat": ""}
+    for action, default in hotkey.DEFAULTS.items():
+        assert hotkey.combo_of(s.shortcuts, action) == default
+    for mac in (False, True):
+        assert len(hotkey.clip_bindings(s.shortcuts, mac=mac)) == 10
+    privacy.save_settings(tmp_path, s)
+    assert privacy.load_settings(tmp_path).shortcuts == s.shortcuts
+    s.shortcuts = json.dumps({"pause": "", "snip": "Alt+Shift+S", "paste2": "Alt+0"})
+    privacy.save_settings(tmp_path, s)
+    assert privacy.load_settings(tmp_path).shortcuts == s.shortcuts

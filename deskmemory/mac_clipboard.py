@@ -1,4 +1,4 @@
-"""Cocoa clipboard adapter. The opt-in history and AI permission live in clipboard.History."""
+"""Cocoa clipboard adapter. History and AI lookup preferences live in clipboard.History."""
 
 from __future__ import annotations
 
@@ -7,8 +7,9 @@ import os
 import time
 from pathlib import Path
 
-from . import hotkey, mac_native, privacy
-from .clipboard import allowed_item, allowed_source, classify, recording_session, sample_change
+from . import mac_native, privacy
+from .clipboard import (allowed_item, allowed_source, classify, excel_text, recording_session,
+                        sample_change, shortcut_request)
 from .mac_keys import Bindings
 
 PRIVATE_TYPES = {
@@ -68,7 +69,7 @@ def icon_png(pid: int, app: str) -> bytes:
         return b""
 
 
-def read(board):
+def read(board, *, excel=False):
     from AppKit import NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF
     from Foundation import NSURL
     from PIL import Image
@@ -85,6 +86,15 @@ def read(board):
         if paths and all("\n" not in p for p in paths):
             return "file", "\n".join(paths), b""
         return
+    if excel:
+        for fmt in (NSPasteboardTypeString, "public.tab-separated-values-text"):
+            if fmt in types:
+                value = str(board.stringForType_(fmt) or "")
+                if value.strip():
+                    value = excel_text(value)
+                    if len(value) > 64000:
+                        return
+                    return classify(value), value, b""
     for fmt in (NSPasteboardTypePNG, NSPasteboardTypeTIFF):
         if fmt in types:
             raw = board.dataForType_(fmt)
@@ -98,7 +108,7 @@ def read(board):
                 if buf.tell() <= LIMIT:
                     return "image", f"{img.width} × {img.height}", buf.getvalue()
             return
-    if NSPasteboardTypeString in types:
+    if not excel and NSPasteboardTypeString in types:
         value = str(board.stringForType_(NSPasteboardTypeString) or "")
         if value.strip() and len(value) <= 64000:
             return classify(value), value, b""
@@ -211,7 +221,8 @@ def capture(panel, board, seq, source, session=None):
         or recording_session(panel) != session
     ):
         return
-    item = read(board)
+    item = read(board, excel=source[1].casefold() == "com.microsoft.excel"
+                or app.casefold() in ("microsoft excel", "excel"))
     if not item or not allowed_item(item, s):
         return
     with panel.mu:
@@ -236,11 +247,11 @@ def run(panel):
     prefs = panel.history.prefs
 
     def pressed(number):
+        current = installed
         if (
-            installed != panel.clip_shortcuts
-            or not panel.api.lock.valid(panel.key)
-            or prefs.get("enabled") != "1"
-            or prefs.get("keys", "1") != "1"
+            current is None
+            or current != shortcut_request(panel, panel.api.lock.valid(panel.key))
+            or (number != 1 and not current.paste_slots)
         ):
             return
         if number == 1:
@@ -263,12 +274,11 @@ def run(panel):
                     if not valid and panel.opened():
                         panel.window.close()
                     active = valid and prefs.get("enabled") == "1"
-                    enabled = active and prefs.get("keys", "1") == "1"
-                    want = panel.clip_shortcuts if enabled else None
+                    want = shortcut_request(panel, valid)
                     if want != requested or (retry_at and time.monotonic() >= retry_at):
                         first = want != requested
                         requested, retry_at = want, None
-                        mapping = hotkey.clip_bindings(want, mac=True) if enabled else {}
+                        mapping = want.bindings(mac=True) if want else {}
 
                         def report(ok, value=want, retry=first, count=len(mapping)):
                             nonlocal installed, retry_at

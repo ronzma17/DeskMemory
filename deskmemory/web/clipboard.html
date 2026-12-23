@@ -2,7 +2,7 @@
 <title>DeskMemory</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px "Segoe UI","Microsoft YaHei",sans-serif;color:#251b35;background-color:#f2eee7;background-image:radial-gradient(#dcd6ce 1px,transparent 1px);background-size:18px 18px;display:grid;place-items:center;min-height:100vh;padding:22px 8px}main{width:min(364px,96vw)}article{border:2px solid;border-radius:16px;box-shadow:4px 5px #251b35;background:#fffdf8;overflow:hidden;position:relative}header,footer,.row,.meta,nav,.line,.center{display:flex;align-items:center}header{padding:11px 12px 9px;gap:5px}header .clipMark{flex:none;width:28px;height:28px;margin-right:3px}strong{font-size:16px}button,input,textarea{color:inherit;font:inherit}button{border:0;background:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:7px;padding:6px;gap:5px}button:hover{background:#eeeaf6}button:focus-visible{outline:2px solid #7960da}svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}i{flex:1}header button{width:30px;height:30px}button.on{background:#e3daff;color:#382568;box-shadow:inset 0 0 0 1.5px #382568}nav{margin:0 13px 12px;border:1.6px solid #251b35;border-radius:9px;box-shadow:2px 2px #251b35;height:39px;background:white;padding:0 4px 0 10px;gap:7px}input{border:0;outline:none;min-width:0;width:100%;font-size:13px}nav button{font-size:12px;background:#f2eef9;white-space:nowrap}nav button svg{width:14px}
-.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;flex:1}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:cover;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
+.row{min-height:65px;gap:10px;padding:8px 12px 8px 14px;border-top:1px solid #e6e0d8;position:relative;cursor:pointer}.row.pinned{background:#fffae8}.row:hover,.row:focus-within{background:#f0edf9}.row:hover .more,.row:focus-within .more{visibility:visible}.row.pinned:before{position:absolute;content:'';left:0;top:10px;bottom:10px;background:#eab342;width:3px}.key,kbd{font:600 13px Consolas,monospace;background:white;box-shadow:0 2px #251b35;border:1.5px solid #251b35;border-radius:5px;display:inline-grid;place-items:center;min-width:25px;height:25px}.pinned .key{background:#ffe498}.content{min-width:0;flex:1}.summary{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:21px}.meta{font-size:11.5px;color:#71677d;gap:5px;margin-bottom:3px}.meta svg{width:14px;height:14px}.meta .badge{flex:none;white-space:nowrap;font-weight:600;display:flex;align-items:center;gap:4px}.meta time{min-width:0;flex:1}.more{visibility:hidden;display:flex;margin-right:-8px}.row button,.row .mini,.row .key{flex:none}.row button{padding:5px;color:#8d8397}.row button svg{width:16px;height:16px}.pinned .pin{color:#75520e}.pinned .pin svg{fill:#ffce5e}.pin svg{transform:rotate(31deg)}.mini{width:49px;height:37px;object-fit:contain;border-radius:5px;border:1px solid #594a70}footer{border-top:1.5px solid #251b35;padding:9px 13px;gap:5px;font-size:12px;background:#f6f3ee}kbd{font-size:11px;min-width:20px;padding:0 4px;height:19px;box-shadow:0 1px}footer button{color:#594f6a;font-size:12px}footer svg{width:14px}#pop{position:absolute;right:10px;top:50px;background:#fffdf8;border:1.6px solid;border-radius:10px;box-shadow:3px 3px;padding:6px;z-index:3;min-width:145px}#pop button{width:100%;justify-content:flex-start;display:flex;font-size:13px;padding:9px;gap:10px}#pop .sel{background:#ebe5ff}#pop small{padding:7px;display:block;color:#706481}#pop[hidden],article[hidden],button[hidden]{display:none}.empty{text-align:center;color:#746d82;padding:45px 0}#msg{color:#4f3a8b;font-weight:600}aside{margin:23px 0 0;padding:0 3px;font-size:12px;color:#6a6171;line-height:1.7}textarea{background:#fffdf8;border:1px dashed #978f9d;border-radius:8px;display:block;resize:vertical;width:100%;height:64px;padding:10px;margin-top:7px;font-size:14px}#open{border:2px solid;background:#fffdf8;box-shadow:2px 2px;padding:8px 14px}.center{gap:6px}body.fixed article{position:sticky;top:10px}.row.chosen{background:#dff6ec}.row.chosen .key{background:#8ce2bf}
 #hint[hidden]{display:none}
 body,main,article{width:100%;height:100vh;padding:0;display:block}
 article{display:flex;flex-direction:column;border-radius:9px;box-shadow:none}
@@ -29,11 +29,17 @@ time{display:flex;white-space:nowrap;overflow:hidden;gap:4px}
 .appIcon{flex:none;display:grid;place-items:center;width:17px;height:17px}
 .appIcon img,.appIcon svg{width:100%;height:100%;display:block}
 .meta .badge{margin-left:auto}
+/* Long, thin images (e.g. a saved spreadsheet cell) need the text column. */
+.content .mini{display:block;width:100%;height:28px;object-fit:scale-down;object-position:left center;border:0;border-radius:0}
+.meta .summary{font:inherit;white-space:nowrap;line-height:normal;flex:none}
+.dark .meta .summary{color:#ccc4de}
+@container (max-width:222px){.meta:has(.summary) .copyTime,.meta:has(.summary) .badge span{display:none}}
 /* Preserve the source name ahead of the type label and time in a narrow panel. */
 @container (max-width:207px){.meta .badge span{display:none}}
 @container (max-width:174px){.meta{gap:4px;font-size:11px}time{gap:3px}}
 @container (max-width:162px){.copyTime{display:none}}
 .empty{padding:32px 20px;line-height:1.7}
+.empty small{display:block;font-size:12px;line-height:1.5;margin-top:10px;opacity:.86}
 #enable{margin-top:18px;background:#322647;color:white;padding:9px 20px}
 .dark article,.dark #pop{background:#201e28;color:#f4f1fe;border-color:#59536b}
 .dark nav,.dark footer,.dark .key{background:#16151d;color:#e4def8;border-color:#676174}
@@ -64,10 +70,6 @@ footer:has(#hint[hidden]):has(#msg:empty){display:none}
 #setup{padding:12px 18px 18px;line-height:1.5}
 #setup p,dialog p{margin:6px 0 14px;color:#655c74;font-size:13px}
 .dark #setup p,.dark dialog p{color:#cdc6dd}
-#setup label{display:flex;gap:9px;cursor:pointer;align-items:flex-start;padding:11px;border-radius:9px;background:#8c72cc14;border:1px solid #9182bc66}
-#setup label:has(:checked){border-color:#a483ed;background:#9175da24}
-#allow{width:16px;height:16px;flex:none;accent-color:#7652bc;margin:2px 0 0}
-#setup small{display:block;font-size:12px;margin-top:3px}
 #setup button,.primary{font-weight:600;background:#443064;color:white}
 #setup button{width:100%;margin-top:14px}
 .dark #enable,.dark .primary{background:#d6c6ff;color:#251b38}
@@ -94,8 +96,6 @@ article:after{content:"";position:absolute;pointer-events:none;bottom:4px;right:
  .row{padding-inline:9px;gap:7px}.more{margin-right:-6px}
  .summary{font-size:13px}#pop button{font-size:12px}
 }
-#setup #decline,#setup #configure{background:transparent;color:inherit;border:1px solid #9686a775;margin-top:8px}
-#setup #decline:hover,#setup #configure:hover{background:#9481b829}
 #setup.inactive{text-align:center;padding-top:40px}
 #setup.inactive button{width:auto;padding:7px 14px}
 #pop .backgroundKeys{display:grid;gap:4px;justify-content:stretch}
@@ -123,7 +123,7 @@ const $=s=>document.querySelector(s),icons={
 pin:'M7 3h10M9 3v7l-4 5h14l-4-5V3M12 15v7',settings:'M10 3h4l.7 2.4 2 .9L19 5.2l2 3.6-1.9 1.8v2.8l1.9 1.8-2 3.6-2.3-1.1-2 .9L14 21h-4l-.7-2.4-2-.9L5 18.8l-2-3.6 1.9-1.8v-2.8L3 8.8l2-3.6 2.3 1.1 2-.9ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
 x:'M6 6l12 12M18 6 6 18',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',text:'M4 7V4h16v3M12 4v16M8 20h8',link:'M9 15l6-6M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3M16 14l3-3a4.3 4.3 0 0 0-6-6l-3 3',code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',file:'M3 6V4h7l2 3h9v13H3Z',image:'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4M16 8h.2',trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',check:'M4 12l5 5L20 6',all:'M4 5h16M4 12h16M4 19h16'};const svg=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
 const strings={
- en:['Clipboard','Search clipboard','All','Pinned','Text','Links','Images','Files','Code','Pin window','Settings','Close','Pause','Resume','Paste','Copied','Unavailable','Delete','Pin','Unpin','Clear unpinned items','Background shortcuts','Allow AI lookup','No matching items','Save up to 100 recent copies plus pinned items, encrypted on this PC. Sensitive content may slip through. Recording continues when this window closes.','Enable history','Copy something to get started','When you ask about copied items, DeskMemory may send matching text to AI.','Shortcut unavailable','History paused'],
+ en:['Clipboard','Search clipboard','All','Pinned','Text','Links','Images','Files','Code','Pin window','Settings','Close','Pause','Resume','Paste','Copied','Unavailable','Delete','Pin','Unpin','Clear unpinned items','Background shortcuts','Allow AI lookup','No matching items','Up to 100 recent copies and pinned items are encrypted on this device. Recording continues after you close this panel. Sensitive items can slip through.','Enable history','Copy something to get started','When you ask about copied items, DeskMemory may send matching text to AI.','Shortcut unavailable','History paused'],
  'zh-Hans':['剪贴板','搜索剪贴板','全部','置顶','文本','链接','图片','文件','代码','窗口置顶','设置','关闭','暂停','继续','粘贴','已复制','暂时不可用','删除','置顶','取消置顶','清空未置顶记录','后台快捷键','允许 AI 检索','没有匹配的记录','在本机加密保存最近 100 条和置顶内容。敏感信息可能无法全部识别。关闭窗口后仍会记录。','开启剪贴板记录','复制一点内容试试','询问复制记录时，相关文字可能会发送给 AI。','快捷键不可用','记录已暂停'],
  'zh-Hant':['剪貼簿','搜尋剪貼簿','全部','置頂','文字','連結','圖片','檔案','程式碼','視窗置頂','設定','關閉','暫停','繼續','貼上','已複製','暫時無法使用','刪除','置頂','取消置頂','清空未置頂紀錄','背景快速鍵','允許 AI 檢索','沒有符合的紀錄','在本機加密儲存最近 100 筆和置頂內容。敏感資訊可能無法全部辨識。關閉視窗後仍會記錄。','開啟剪貼簿紀錄','複製一些內容試試','詢問複製紀錄時，相關文字可能會傳送給 AI。','快速鍵無法使用','已暫停記錄']
 };
@@ -323,17 +323,6 @@ function showSourceIcon(node,app){
  img.src='data:image/png;base64,'+png;
  node.replaceChildren(img);
 }
-function setupHistory(){
- list.innerHTML='<div id="setup"><strong>'+tr('Clipboard history','剪贴板记录','剪貼簿紀錄')+'</strong><p>'+l[24]+'</p><label><input type="checkbox" id="allow"><span><b>'+l[22]+'</b><small>'+l[27]+'</small></span></label><button id="enable">'+l[25]+'</button><button id="decline">'+tr('Not now','暂不开启','暫不開啟')+'</button></div>';
- const enable=$('#enable'), decline=$('#decline');
- const choose=async value=>{
-   enable.disabled=decline.disabled=true;
-   await change('enabled',{value,ai:value&&$('#allow').checked});
-   enable.disabled=decline.disabled=false;
- };
- enable.onclick=()=>choose(true);
- decline.onclick=()=>choose(false);
-}
 // Keep loaded thumbnails only for visible history rows. Re-fetching every
 // image on each copy would queue the next list request behind old thumbnails.
 const previews=new IntersectionObserver(entries=>{
@@ -386,10 +375,9 @@ function draw(){
    return;
  }
  if(!enabled){
-   if(prefs.enabled!=='0' && prefs.paused!=='1')return setupHistory();
    const title=prefs.paused==='1'?l[29]:tr('Clipboard history is off','剪贴板记录已关闭','剪貼簿紀錄已關閉');
-   list.innerHTML='<div id="setup" class="inactive"><strong>'+title+'</strong><p>'+tr('New copies won’t be saved.','新复制的内容不会保存。','新複製的內容不會儲存。')+'</p><button id="configure">'+tr('Set up history…','设置剪贴板记录…','設定剪貼簿紀錄…')+'</button></div>';
-   $('#configure').onclick=setupHistory;
+   list.innerHTML='<div id="setup" class="inactive"><strong>'+title+'</strong><p>'+tr('New copies won’t be saved.','新复制的内容不会保存。','新複製的內容不會儲存。')+'</p><button id="configure">'+(prefs.paused==='1'?l[13]:l[25])+'</button></div>';
+   $('#configure').onclick=()=>change('enabled',{value:true,ai:prefs.ai!=='0'});
    return;
  }
  for(const r of rows){
@@ -409,6 +397,12 @@ function draw(){
  const data={id:r.id};
  if(n===4){
    const img=row.querySelector('img.mini'),prior=thumbs.get(String(r.id));
+   // Use the stored pixel dimensions so lazy loading never shifts the row.
+   const size=/^(\d+)\s*×\s*(\d+)$/.exec(r.value);
+   if(size && Number(size[1])>=2.5*Number(size[2])){
+     row.querySelector('.badge').before(row.querySelector('.summary'));
+     row.querySelector('.content').append(img);
+   }
    if(prior)img.replaceWith(prior);
    else {img.dataset.id=r.id;previews.observe(img)}
  }
@@ -427,7 +421,10 @@ function draw(){
  }
  list.append(row);
  }
- if(!list.childElementCount)list.innerHTML='<div class="empty">'+l[rows.length?23:26]+'</div>';
+ if(!list.childElementCount){
+   const info=!rows.length?'<small>'+l[24]+'</small>'+(prefs.ai==='1'?'<small>'+l[27]+'</small>':''):'';
+   list.innerHTML='<div class="empty">'+l[rows.length?23:26]+info+'</div>';
+ }
 }
 function menu(items){
  pop.replaceChildren();pop.hidden=false;
@@ -437,15 +434,15 @@ function menu(items){
  b.onclick=()=>{pop.hidden=true;fn()};pop.append(b);
  }
 }
-const defaultBindings={clipboard:'Alt+Shift+V'};
-for(let n=1;n<=9;n++)defaultBindings['paste'+n]='Alt+Shift+'+n;
+const defaultBindings={clipboard:'Alt+V'};
+for(let n=1;n<=9;n++)defaultBindings['paste'+n]='Alt+'+n;
 let bindings=defaultBindings, unavailable=[];
 const displayKey=k=>!k?tr('Off','已关闭','已關閉'):isMac?k.split('+').map(s=>({Ctrl:'⌃',Cmd:'⌘',Alt:'⌥',Shift:'⇧'}[s]||s)).join(''):k;
 const keyName=a=>a==='clipboard'?tr('Open clipboard','打开剪贴板','開啟剪貼簿'):
  tr('Paste item '+a.slice(-1),'粘贴第 '+a.slice(-1)+' 条','貼上第 '+a.slice(-1)+' 筆');
 function pasteHint(){
  const actions=Object.keys(defaultBindings).slice(1);
- if(actions.every(a=>bindings[a]===defaultBindings[a]))return displayKey('Alt+Shift+1–9')+' · '+l[14];
+ if(actions.every(a=>bindings[a]===defaultBindings[a]))return displayKey('Alt+1–9')+' · '+l[14];
  const first=actions.find(a=>bindings[a]);
  return first?displayKey(bindings[first])+' · '+keyName(first):'';
 }
@@ -515,6 +512,7 @@ function customizeKeys(){
    if(e.key==='Escape'){field.blur();return}
    if(e.repeat||['Control','Shift','Alt','Meta','AltGraph','CapsLock'].includes(e.key))return;
    let k=/^(Key[A-Z]|Digit[0-9])$/.test(e.code)?e.code.slice(-1):e.key;
+   if(e.code==='Backquote')k='`';
    if(k===' ')k='Space';
    const mods=[e.ctrlKey&&'Ctrl',e.metaKey&&(isMac?'Cmd':'Win'),e.altKey&&'Alt',e.shiftKey&&'Shift'];
    save([...mods.filter(Boolean),k.length===1?k.toUpperCase():k].join('+'));
