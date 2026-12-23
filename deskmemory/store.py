@@ -1,11 +1,11 @@
 """SQLite storage with line-level de-duplication and a full-text index.
 
-The same lines show up on screen again and again (measured: 83-91% of lines
-repeat within 30 screenshots), so instead of storing each screenshot's full
-text we store:
+Schema v2 (2026-11-10). The same lines show up on screen again and again
+(measured: 83-91% of lines repeat within 30 screenshots), so instead of
+storing each screenshot's full text we store:
 
     lines          every DISTINCT line of text, once
-    links          which lines appeared in which screenshot (links.py)
+    capture_lines  which lines appeared in which screenshot (two integers)
     lines_fts      a trigram full-text index over `lines`
 
 Trigram indexes every 3-character slice, so substring search works for
@@ -17,21 +17,17 @@ look through the newest screenshots first, then read every line.
 from __future__ import annotations
 
 import hashlib
-import heapq
 import json
 import math
 import os
 import threading
-from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date
-from itertools import compress, islice
 from pathlib import Path
 from typing import Callable, Iterable
 
 import sqlcipher3  # SQLite with encryption built in; same API as the sqlite3 module
 
-from . import links
 from .crypto import db_key_pragma, is_plain_sqlite, load_key
 from .redact import redact
 from .textnorm import normalize
@@ -64,12 +60,27 @@ CREATE TABLE IF NOT EXISTS lines (
 );
 CREATE INDEX IF NOT EXISTS idx_lines_h ON lines(h);
 
+-- "Line 42 was on screenshot 16." WITHOUT ROWID: the primary key IS the row,
+-- so each row is just two integers.
+CREATE TABLE IF NOT EXISTS capture_lines (
+    line_id    INTEGER NOT NULL,
+    capture_id INTEGER NOT NULL,
+    PRIMARY KEY (line_id, capture_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id);
+
 -- 12-21: the end of the email or chat on a screenshot: who with, and the last messages with their
 -- side (talks.py). Kept for three weeks. The trigger removes it with its screenshot, whichever way
 -- that is deleted.
 CREATE TABLE IF NOT EXISTS talks (capture_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS talk_forgotten AFTER DELETE ON captures BEGIN
     DELETE FROM talks WHERE capture_id = OLD.id; END;
+
+-- content='lines': the index reads text from `lines` instead of keeping its own copy.
+-- We search for literal phrases and never rank by document length. New
+-- profiles can omit token counts while keeping all trigram positions.
+CREATE VIRTUAL TABLE IF NOT EXISTS lines_fts
+    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram', columnsize = 0);
 
 -- File activity (week 2). Metadata only, never file contents.
 CREATE TABLE IF NOT EXISTS file_events (
@@ -163,26 +174,6 @@ CREATE TRIGGER IF NOT EXISTS changed_meta AFTER INSERT ON meta
       OR NEW.key LIKE 'loops:%' OR NEW.key LIKE 'diary:%'
 BEGIN
     INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
-"""
-
-# The word index of the screen text. content='lines': it reads the text from `lines` instead of
-# keeping its own copy. columnsize: we never rank by length. detail=none (12-22): it knows on which
-# lines three characters stand in a row, not where, which is half the size. threes() asks for several
-# of a longer query, and then the text has to be looked at.
-WORDS = ("CREATE VIRTUAL TABLE IF NOT EXISTS {} USING fts5(text, content = 'lines', content_rowid = 'id',"
-         " tokenize = 'trigram', columnsize = 0, detail = none)")
-
-# Histories from before 12-22, until slim.py has converted them: a row for "line 42 was on screenshot
-# 16", in both orders, and a word index with places.
-OLDER = """
-CREATE TABLE IF NOT EXISTS capture_lines (
-    line_id    INTEGER NOT NULL,
-    capture_id INTEGER NOT NULL,
-    PRIMARY KEY (line_id, capture_id)
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS idx_capture_lines_capture ON capture_lines(capture_id);
-CREATE VIRTUAL TABLE IF NOT EXISTS lines_fts
-    USING fts5(text, content = 'lines', content_rowid = 'id', tokenize = 'trigram', columnsize = 0);
 """
 
 EPISODE_GAP_SEC = 10 * 60  # maximum span of a sighting within one app and local day
@@ -330,16 +321,30 @@ def _ends_in_cjk(col: str) -> str:
     return f"max(substr({col}, -2, 1), substr({col}, -1)) >= '{_CJK_FROM}'"
 
 
-# Ways to put matches in time order. Following the links of the matching lines costs about 1 us each,
-# wherever in the history they are. Looking at the text of screenshots, newest first, costs 10-20 us
-# each, found or not, and can stop early. A pack (links.py) costs 1-10 ms for 256 of them. So: follow
-# a few links at once, look for frequent words on the newest screenshots, and gather every matching
-# line only for what is older than that.
-_MANY_LINES = 4_000
+# Two ways to put matches in time order. Following every link of the matching lines costs
+# about 1 us per link, wherever in the history they are. Walking back through screenshots
+# costs 10-20 us each, found or not, and can stop early. So: follow a few links at once, look
+# for frequent words on the newest screenshots, and follow links again for anything older.
 _FEW_LINKS = 5_000
 _SOME_LINKS = 60_000
+_MANY_LINES = 4_000
 _RECENT_FRAMES = 1_000
-_RECENT_PACKS = 4
+
+# The reverse index stores (capture_id, line_id) in order. Pick just the first matching line
+# of each capture: the smallest ID, whichever of the tests below finds it.
+_MATCHING = (" FROM captures c INDEXED BY idx_captures_ts"
+             " CROSS JOIN capture_lines cl INDEXED BY idx_capture_lines_capture"
+             " ON cl.capture_id=c.id AND cl.line_id={}"
+             " WHERE c.ts >= ? AND c.ts < ?")
+# Unary + makes IN a membership test, avoiding a loop over every matching line in the
+# entire history for each capture. SQLite gathers those lines once, on the first row.
+_MEMBER = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+           " WHERE x.capture_id=c.id AND +x.line_id IN ({}) ORDER BY x.line_id LIMIT 1)")
+_LISTED = "SELECT value FROM json_each(?)"
+# The same answer from the text of this one capture. Costs nothing before the first row.
+_DIRECT = ("(SELECT x.line_id FROM capture_lines x INDEXED BY idx_capture_lines_capture"
+           " CROSS JOIN lines l ON l.id=x.line_id"
+           " WHERE x.capture_id=c.id AND l.text LIKE ? ESCAPE '\\' ORDER BY x.line_id LIMIT 1)")
 
 CACHE_MB = 64  # see Store.__init__
 _LINE_BATCH = 128  # Bound temporary mappings and SQL parameter counts, even on large imports.
@@ -363,7 +368,9 @@ class Store:
         # timeout: if another connection is writing, wait up to 10 s instead of failing.
         # threads=True: the web UI shares ONE connection between request threads (it
         # keeps the 64 MB cache warm); it then takes self.lock around every use.
-        self._attach(sqlcipher3.connect(str(self.db_path), timeout=30, check_same_thread=not threads))
+        self.conn = sqlcipher3.connect(str(self.db_path), timeout=30,
+                                       check_same_thread=not threads)
+        self.lock = threading.RLock()
         self.todo_changed = threading.Event()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
@@ -377,20 +384,18 @@ class Store:
         self.conn.execute(f"PRAGMA cache_size = -{CACHE_MB * 1024}")  # negative = KB
         # WAL lets the screen recorder and the file watcher (two threads, two
         # connections) write to the same database without "database is locked".
-        fresh = not self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'captures'").fetchone()
+        fresh = self.conn.execute("PRAGMA page_count").fetchone()[0] == 0
         self.conn.execute("PRAGMA journal_mode=WAL")
-        if fresh:
-            # In one go. Forty small commits would each wait for the disk.
-            new = ";".join((*links.NEW, WORDS.format("lines_fts")))
-            self.conn.executescript(f"BEGIN IMMEDIATE;{SCHEMA};{new};COMMIT;")
+        # A new one in one go. Forty small commits would each wait for the disk.
+        self.conn.executescript(f"BEGIN IMMEDIATE;{SCHEMA}COMMIT;" if fresh else SCHEMA)
+        if fresh and self.conn.execute("PRAGMA page_size").fetchone()[0] == 4096:
+            # Keep FTS blocks within a 4 KiB page after SQLCipher's reserve
+            # and SQLite cell overhead. This sets only the new OCR index's
+            # segment target. Never rewrite an existing profile on startup.
             with self.conn:
-                tidy_blocks(self.conn, "lines_fts")
+                self.conn.execute("INSERT INTO lines_fts(lines_fts, rank) VALUES('pgsz', 3968)")
+        if fresh:
             self.index_word_ends()  # older histories get it from the recorder's background upkeep
-        else:
-            self.conn.executescript(SCHEMA)
-            if self.links.state() is None and not self.conn.execute(
-                    "SELECT 1 FROM sqlite_master WHERE name = 'lines_fts'").fetchone():
-                self.conn.executescript(OLDER)
         # Columns added after a table already existed: CREATE TABLE IF NOT EXISTS
         # won't add them to an old table, so add them by hand.
         run_cols = {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}
@@ -399,13 +404,6 @@ class Store:
                 self.conn.execute(f"ALTER TABLE runs ADD COLUMN {col} INTEGER DEFAULT 0")
 
         self._repair_history()
-
-    def _attach(self, conn) -> None:
-        """What reading a history needs, whoever opened it (phone_records.py has its own way)."""
-        self.conn = conn
-        self.lock = threading.RLock()
-        self.links = links.Links(conn, self.lock)
-        conn.create_function("folded", 1, _folded, deterministic=True)
 
     def index_word_ends(self) -> bool:
         """Add the indexes for two-character words to a history that predates them. Takes a
@@ -426,12 +424,6 @@ class Store:
     def _containing(self, query: str, table: str) -> tuple[str, tuple, bool]:
         """(SQL, its arguments, indexed): ids, as `lid`, of the rows whose text contains the
         normalized query. indexed: without reading every row. Some ids may come twice."""
-        if len(query) >= 3 and table == "lines":
-            if len(query) == 3:
-                return "SELECT rowid AS lid FROM lines_fts WHERE lines_fts MATCH ?", (threes(query),), True
-            test, like = says(query)
-            return ("SELECT l.id AS lid FROM lines_fts f CROSS JOIN lines l ON l.id = f.rowid"
-                    f" WHERE f.lines_fts MATCH ? AND {test}", (threes(query), like), True)
         if len(query) >= 3:
             return (f"SELECT rowid AS lid FROM {table}_fts WHERE {table}_fts MATCH ?",
                     ('"' + query.replace('"', '""') + '"',), True)
@@ -442,7 +434,9 @@ class Store:
                    f" WHERE substr({col}, -2) = ? COLLATE NOCASE AND {_ends_in_cjk(col)}")
             args = (query.lower(), query.lower() + "\U0010ffff", query)
             try:
-                self.conn.execute(word_list(table))
+                # A view of the trigram index's own word list. Per connection, holds no data.
+                self.conn.execute(f"CREATE VIRTUAL TABLE IF NOT EXISTS temp.{table}_terms"
+                                  f" USING fts5vocab('main', '{table}_fts', 'instance')")
                 self.conn.execute(sql + " LIMIT 0", args)
                 return sql, args, True
             except sqlcipher3.Error:
@@ -550,24 +544,13 @@ class Store:
                 delta.register_existing(self, capture_id, image_path)
             if before_commit:
                 before_commit()  # cancel atomically if privacy changed during a slow write
-        self.pack_links()
         return capture_id
-
-    def pack_links(self) -> None:
-        """After every 256th screenshot. That is saved already: whatever goes wrong here is tried
-        again with the next one, and until then its links stay as they are."""
-        with self.lock:
-            try:
-                while self.links.due():
-                    self.links.pack_one()
-            except (sqlcipher3.Error, ValueError) as e:
-                print(f"[store] links not packed yet: {type(e).__name__}")
 
     def add_copied(self, *, ts: float, image_path: str, dhash: str, app: str, window_title: str,
                    size: tuple[int, int], lines: list[str], ocr_ms: float | None = None) -> int:
         """12-11: a screenshot copied from another memory (merge): its lines are already
         normalized and cleaned, and the caller commits (in batches: one commit per screenshot
-        is most of a merge's time on Windows), then calls pack_links()."""
+        is most of a merge's time on Windows)."""
         if self.redact_enabled:
             window_title, text, _ = redact_capture(window_title, "\n".join(lines))
             lines = text.splitlines()
@@ -594,7 +577,6 @@ class Store:
         Re-read each batch from the database. Caching IDs across captures
         would let a deletion on another connection leave stale matches.
         """
-        table = self.links.table()
         for start in range(0, len(lines), _LINE_BATCH):
             batch = lines[start:start + _LINE_BATCH]
             hashes = [line_hash(t) for t in batch]
@@ -616,7 +598,7 @@ class Store:
             # Parameter 1 is the common capture ID. No text is interpolated.
             values = ",".join("(?1,?)" for _ in ids)
             self.conn.execute(
-                f"INSERT OR IGNORE INTO {table} (capture_id, line_id) VALUES {values}",
+                f"INSERT OR IGNORE INTO capture_lines (capture_id, line_id) VALUES {values}",
                 (capture_id, *ids))
 
     # ---------------------------------------------------------------- reading
@@ -632,102 +614,78 @@ class Store:
 
         lo = since if since is not None else float("-inf")
         hi = until if until is not None else float("inf")
-        if lo >= hi or line_ids is not None and not line_ids:
+        if lo >= hi:
             return []
+        if line_ids is not None:
+            # A substring search would reintroduce longer or embedded codes
+            # already rejected when verifying the candidate's token boundaries.
+            if not line_ids:
+                return []
+            source = "SELECT id AS lid FROM lines WHERE id IN (" + ",".join("?" for _ in line_ids) + ")"
+            args, indexed, like = line_ids, True, None
+        else:
+            # Prepared before the read transaction below, which is always rolled back.
+            with self.lock:
+                source, args, indexed = self._containing(query, "lines")
+            like = _like(query) if len(query) < 3 or _caseless(query) else None
+
         # Keep lookups of line IDs, captures and snippets on the same snapshot.
         # Cleanup on a second connection can delete a line between queries.
-        with self.links.moment():
-            return self._sightings(self.newest(query, lo, hi, line_ids), query, limit, group_episodes)
+        # Release only a read transaction we own, even on an early return.
+        with self.lock:
+            if self.conn.in_transaction:
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes, like, indexed)
+            self.conn.execute("BEGIN")
+            try:
+                return self._search_hits(source, args, query, limit, lo, hi, group_episodes, like, indexed)
+            finally:
+                self.conn.rollback()
 
-    def newest(self, query: str, lo: float, hi: float, line_ids: tuple[int, ...] | None = None):
-        """(id, ts, app, the first line with the normalized query, image_path, window_title) of every
-        screenshot in [lo, hi) that shows it, newest first. Read it inside links.moment()."""
-        wanted = _Wanted(self, query, line_ids)
-        if wanted.few == []:
-            return
-        state, packs = self.links.state(), []
-        if state is not None:
-            packs = [(last, number) for number, _, first, last in self.links.contents() if first < hi and last >= lo]
-            if packs and wanted.few is not None:
-                wanted.groups = self.links.groups(wanted.few)
-                packs = [x for x in packs if x[1] // links.GROUP in wanted.groups]
-        loose = self._loose(wanted, state and state[0], lo, hi)
-        if not packs:
-            yield from loose
-            return
-        if len(packs) <= 4 * _RECENT_PACKS:      # one day, or a short history
-            wanted.patience = len(packs)
-        rows = heapq.merge(loose, *(self._packed(wanted, number, last, lo, hi) for last, number in packs),
-                           key=lambda row: (row[1], row[0]), reverse=True)
-        try:
-            yield from (row for row in rows if row[3])
-        finally:
-            rows.close()
-            loose.close()
+    def _single_runs(self, clause, lid, lo, hi, limit):
+        """Consume complete, dense, single-line sightings using the current snapshot.
 
-    def _packed(self, wanted, number, last, lo, hi):
-        # Its turn comes when everything newer is through. Until then it stays closed.
-        yield math.inf, last, "", 0, "", ""
-        if wanted.groups is not None and number // links.GROUP not in wanted.groups:
-            return
-        pack = self.links.pack(number)
-        first = pack.first_of(wanted.places(pack.ids))
-        for cid, ts, app, path, title in self.conn.execute(
-                "SELECT c.id, c.ts, c.app, c.image_path, c.window_title FROM json_each(?) CROSS JOIN captures c"
-                " ON c.id = value WHERE c.ts >= ? AND c.ts < ? ORDER BY c.ts DESC, c.id DESC",
-                (json.dumps(list(first)), lo, hi)).fetchall():
-            yield cid, ts, app, first[cid], path, title
-
-    def _loose(self, wanted, start, lo, hi):
-        """The same for the screenshots that aren't packed. start: the first of them, None: a history
-        from before packs, however long."""
-        table = self.links.table()
-        if wanted.few is not None:
-            few = json.dumps(wanted.few)
-            if start is not None or wanted.test is None or self._count_links(few, _FEW_LINKS + 1) <= _FEW_LINKS:
-                yield from self._linked(table, few, lo, hi)
-                return
-        recent = lo
-        if start is None and self._recent_from(lo, hi, 4 * wanted.frames) > lo:
-            recent = self._recent_from(lo, hi, wanted.frames)
-        yield from self._seen(wanted, table, start or 0, recent, hi)
-        if recent > lo:
-            every = json.dumps(wanted.every())
-            if self._count_links(every, _SOME_LINKS) < _SOME_LINKS:
-                yield from self._linked(table, every, lo, recent)
-            else:
-                yield from self._seen(wanted, table, 0, lo, recent)
-
-    def _seen(self, wanted, table, start, lo, hi):
-        """By the text of each screenshot, newest first."""
-        # The unpacked ones may be older than the packed ones (a merge): find them by id, then sort.
-        rows = self._rows(f"SELECT id, ts, app, image_path, window_title FROM captures"
-                          f" {'NOT INDEXED' if start else 'INDEXED BY idx_captures_ts'}"
-                          " WHERE id >= ? AND ts >= ? AND ts < ? ORDER BY ts DESC, id DESC", (start, lo, hi))
-        try:
-            while part := list(islice(rows, 32)):
-                first = dict(self.conn.execute(
-                    f"SELECT value, (SELECT x.line_id FROM {table} x CROSS JOIN lines l ON l.id = x.line_id"
-                    f" WHERE x.capture_id = value AND {wanted.test} ORDER BY x.line_id LIMIT 1) FROM json_each(?)",
-                    (wanted.like, json.dumps([row[0] for row in part]))))
-                for cid, ts, app, path, title in part:
-                    if first[cid] is not None:
-                        yield cid, ts, app, first[cid], path, title
-        finally:
-            rows.close()
-
-    def _linked(self, table, lids, lo, hi):
-        """By the links of these lines (a JSON list), however old they are."""
-        return self._rows(
-            "SELECT c.id, c.ts, c.app, m.lid, c.image_path, c.window_title FROM"
-            f" (SELECT capture_id AS cid, min(line_id) AS lid FROM {table}"
-            "  WHERE line_id IN (SELECT value FROM json_each(?)) GROUP BY capture_id) m"
-            " CROSS JOIN captures c ON c.id = m.cid WHERE c.ts >= ? AND c.ts < ? ORDER BY c.ts DESC, c.id DESC",
-            (lids, lo, hi))
-
-    def _count_links(self, lids, limit):
-        return self.conn.execute("SELECT count(*) FROM (SELECT 1 FROM capture_lines WHERE line_id IN"
-                                 " (SELECT value FROM json_each(?)) LIMIT ?)", (lids, limit)).fetchone()[0]
+        Stop *before* the first ambiguous window. The regular scan handles
+        that entire window and everything older, including tied timestamps.
+        """
+        order = " ORDER BY c.ts DESC, c.id DESC LIMIT 1"
+        first = "SELECT c.id,c.ts,c.app,c.image_path,c.window_title" + clause + order
+        count = ("SELECT count(*), min(ts), min(ifnull(app,'')=?) FROM ("
+                 "SELECT c.ts, c.app" + clause + " LIMIT 513)")
+        picture = ("SELECT c.id,c.ts,c.image_path,c.window_title" + clause +
+                   " AND c.image_path!=''" + order)
+        hits = []
+        while len(hits) < limit:
+            row = self.conn.execute(first, (lid, lo, hi)).fetchone()
+            if row is None:
+                return hits, lo
+            cid, ts, app, path, title = row
+            # Do not scan a long gap of newer nonmatches again. Include
+            # every tie at ts, even if the regular scan takes over.
+            hi = math.nextafter(ts, math.inf)
+            floor = max(lo, ts - EPISODE_GAP_SEC)
+            # Stay clear of local midnight and near-epoch floating point
+            # boundaries. The normal scan uses subtraction per row.
+            if floor <= EPISODE_GAP_SEC or date.fromtimestamp(ts) != date.fromtimestamp(floor):
+                break
+            app, title = app or "", title or ""
+            n, oldest, same_app = self.conn.execute(count, (app, lid, floor, hi)).fetchone()
+            # Bound speculative work even for many imports at the same time.
+            if not same_app or not 16 <= n <= 512:
+                break
+            hit = Hit(cid, oldest, path, app, title, "", ts, n)
+            if _image_rank(path) < 3:
+                image = self.conn.execute(picture, (lid, floor, hi)).fetchone()
+                if image:
+                    other, stamp, src, label = image
+                    # Only a native picture with the same title is unbeatable.
+                    if _image_rank(src) < 3 or (label or "") != title:
+                        break
+                    hit.match_image = MatchImage(other, stamp, src, label or "")
+            hits.append(hit)
+            hi = floor
+            if hi <= lo or len(hits) == limit:
+                return hits, lo
+        return hits, hi
 
     def _recent_from(self, lo, hi, frames):
         """Start of the newest `frames` screenshots in [lo, hi). lo: there are no more than that."""
@@ -736,6 +694,21 @@ class Store:
         # Every screenshot of that same instant belongs to the older part.
         return lo if row is None else max(lo, math.nextafter(row[0], math.inf))
 
+    def _frames(self, match, args, lo, hi):
+        """Walk back through [lo, hi): screenshots for which `match` finds a line, newest first."""
+        if lo < hi:
+            yield from self._rows("SELECT c.id, c.ts, c.app, cl.line_id, c.image_path, c.window_title"
+                                  + _MATCHING.format(match) + " ORDER BY c.ts DESC, c.id DESC", (*args, lo, hi))
+
+    def _linked(self, lids, lo, hi):
+        """The same rows from the links of these lines (a JSON list), however old they are."""
+        return self._rows(
+            "SELECT c.id, c.ts, c.app, m.lid, c.image_path, c.window_title FROM"
+            " (SELECT capture_id AS cid, min(line_id) AS lid FROM capture_lines"
+            f"  WHERE line_id IN ({_LISTED}) GROUP BY capture_id) m"
+            " CROSS JOIN captures c ON c.id = m.cid WHERE c.ts >= ? AND c.ts < ? ORDER BY c.ts DESC, c.id DESC",
+            (lids, lo, hi))
+
     def _rows(self, sql, args):
         rows = self.conn.execute(sql, args)
         try:
@@ -743,11 +716,70 @@ class Store:
         finally:
             rows.close()
 
-    def _sightings(self, frames, query, limit, group_episodes) -> list[Hit]:
+    def _links(self, lids, limit):
+        return self.conn.execute("SELECT count(*) FROM (SELECT 1 FROM capture_lines"
+                                 f" WHERE line_id IN ({_LISTED}) LIMIT ?)", (lids, limit)).fetchone()[0]
+
+    def _search_hits(self, source, args, query, limit, lo, hi, group_episodes, like, indexed) -> list[Hit]:
+        """like: a pattern that means exactly the same as `source`, or None. indexed: `source`
+        finds its lines without reading them all."""
+        def answer(frames, *first):
+            return self._sightings(frames, query, limit, group_episodes, *first)
+
+        few = _RECENT_FRAMES
+        if not indexed:
+            # Reading every line costs as much as looking at (lines / 85) screenshots directly.
+            # Try a quarter of that first. A short range, such as one day, ends there.
+            few = max(few, (self.conn.execute("SELECT max(id) FROM lines").fetchone()[0] or 0) // 340)
+            if self._recent_from(lo, hi, few) == lo:
+                return answer(self._frames(_DIRECT, (like,), lo, hi))
+        # Sparse matches (typically an exact reference number) can jump straight
+        # from the trigram index to the few captures involved. Bound the probe by
+        # *links*, not distinct lines: a single menu label can occur on every frame.
+        probe = self.conn.execute(
+            f"SELECT cl.capture_id, cl.line_id FROM ({source}) AS m"
+            " CROSS JOIN capture_lines cl ON cl.line_id = m.lid LIMIT 769", args).fetchall()
+        if not probe:
+            return []
+        if len(probe) <= 768:
+            matched = {}
+            for cid, lid in probe:
+                matched[cid] = min(lid, matched.get(cid, lid))
+            slots = ",".join("?" for _ in matched)
+            return answer(((cid, ts, app, matched[cid], path, title) for cid, ts, app, path, title in self._rows(
+                f"SELECT id, ts, app, image_path, window_title FROM captures WHERE id IN ({slots}) AND ts >= ? AND ts < ?"
+                " ORDER BY ts DESC, id DESC", (*matched, lo, hi))))
+        near = (_DIRECT, (like,)) if like else (_MEMBER.format(source), args)
+        if indexed:
+            lids = {x for (x,) in self.conn.execute(f"SELECT lid FROM ({source}) LIMIT {_MANY_LINES}", args)}
+            if len(lids) < _MANY_LINES:  # that is all of them: never gather them again
+                source, args = _LISTED, (json.dumps(sorted(lids)),)
+                if self._links(*args, _FEW_LINKS + 1) <= _FEW_LINKS:
+                    return answer(self._linked(*args, lo, hi))
+                if len(lids) == 1:
+                    # One recurring menu label: a direct index seek replaces the membership test.
+                    hits = []
+                    if group_episodes:
+                        hits, hi = self._single_runs(_MATCHING.format("?"), *lids, lo, hi, limit)
+                    return answer(self._frames("?", tuple(lids), lo, hi), hits, [*lids] * len(hits))
+                near = _MEMBER.format(source), args
+        recent = lo if self._recent_from(lo, hi, 4 * few) == lo else self._recent_from(lo, hi, few)
+
+        def frames():
+            yield from self._frames(*near, recent, hi)
+            if recent > lo:
+                every = json.dumps([x for (x,) in self.conn.execute(source, args)])
+                if self._links(every, _SOME_LINKS) < _SOME_LINKS:
+                    yield from self._linked(every, lo, recent)
+                else:
+                    yield from self._frames(_MEMBER.format(_LISTED), (every,), lo, recent)
+        return answer(frames())
+
+    def _sightings(self, frames, query, limit, group_episodes, hits=None, line_for_hit=None) -> list[Hit]:
         """Build groups newest-first. The latest match owns the text and id.
         An older matching image can improve its illustration, never its identity."""
-        hits: list[Hit] = []
-        line_for_hit = []
+        hits: list[Hit] = hits or []
+        line_for_hit = line_for_hit or []
         hit = last_day = best = None
         crosses_midnight = want_image = False
         try:
@@ -793,7 +825,9 @@ class Store:
 
     def capture_text(self, capture_id: int) -> str:
         """Rebuild a screenshot's text (lines in first-ever-seen order)."""
-        return "\n".join(text for _, text in self.links.texts((capture_id,))[capture_id])
+        return "\n".join(t for (t,) in self.conn.execute(
+            "SELECT l.text FROM capture_lines cl JOIN lines l ON l.id = cl.line_id"
+            " WHERE cl.capture_id = ? ORDER BY l.id", (capture_id,)))
 
     def get(self, capture_id: int) -> tuple[float, str] | None:
         return self.conn.execute(
@@ -805,8 +839,9 @@ class Store:
             "SELECT COUNT(*), MIN(ts), MAX(ts), AVG(ocr_ms) FROM captures").fetchone()
         n_lines, line_chars = self.conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM lines").fetchone()
+        (n_links,) = self.conn.execute("SELECT COUNT(*) FROM capture_lines").fetchone()
         return {"captures": n, "first_ts": first, "last_ts": last, "avg_ocr_ms": avg_ocr,
-                "unique_lines": n_lines, "unique_chars": line_chars}
+                "unique_lines": n_lines, "unique_chars": line_chars, "links": n_links}
 
     # ------------------------------------------------------------ file events
     def add_file_events(self, events: Iterable, batch: int = 500) -> int:
@@ -1078,14 +1113,19 @@ class Store:
                 "SELECT image_path FROM captures WHERE id IN (SELECT id FROM _del)")]
             from . import delta
             delta.forgetting(self)
-            alone = self.links.forget(i for (i,) in self.conn.execute("SELECT id FROM _del").fetchall())
+            touched = [l for (l,) in self.conn.execute(
+                "SELECT DISTINCT line_id FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")]
+            self.conn.execute("DELETE FROM capture_lines WHERE capture_id IN (SELECT id FROM _del)")
             self.conn.execute("DELETE FROM captures WHERE id IN (SELECT id FROM _del)")
             if self.has_legacy_table():
                 self.conn.execute("DELETE FROM captures_fts WHERE rowid IN (SELECT id FROM _del)")
             self.prune_references()
             # Lines that now belong to no screenshot at all are removed too
             # (otherwise their text would still be searchable).
-            for line_id in alone:
+            for line_id in touched:
+                if self.conn.execute("SELECT 1 FROM capture_lines WHERE line_id = ? LIMIT 1",
+                                     (line_id,)).fetchone():
+                    continue
                 (text,) = self.conn.execute("SELECT text FROM lines WHERE id = ?", (line_id,)).fetchone()
                 self.conn.execute("INSERT INTO lines_fts (lines_fts, rowid, text) VALUES ('delete', ?, ?)",
                                   (line_id, text))
@@ -1111,11 +1151,8 @@ class Store:
     def delete_everything(self) -> list[str]:
         """Every recording (screens, text, files, browser history, day notes, chats).
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
-        from . import slim
         with self.conn:
             self.retire_ids("captures")
-            slim.drop(self.conn)
-            self.links.clear()
             if self.conn.execute("PRAGMA table_info(cloud_files)").fetchone():
                 self.conn.execute("DELETE FROM cloud_files")
             self.conn.execute("DELETE FROM meta WHERE key IN ('cloud_packs_retired', 'cloud_db_at')")
@@ -1125,7 +1162,7 @@ class Store:
                 paths.extend(p for (p,) in self.conn.execute("SELECT rel FROM uploads WHERE rel != ''"))
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
-            for t in ("shot_refs", "shot_hashes", "captures", "lines", "file_events", "web_visits",
+            for t in ("shot_refs", "shot_hashes", "capture_lines", "captures", "lines", "file_events", "web_visits",
                       "web_downloads", "runs", "pauses", "chats"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
@@ -1300,10 +1337,8 @@ class Store:
         """Re-normalize every line (run after changing textnorm.py)."""
         ids = [cid for (cid,) in self.conn.execute("SELECT id FROM captures ORDER BY id")]
         texts = [(cid, self.capture_text(cid)) for cid in ids]
-        from . import slim
         with self.conn:
-            slim.drop(self.conn)
-            self.links.clear()
+            self.conn.execute("DELETE FROM capture_lines")
             self.conn.execute("DELETE FROM lines")
             self.conn.execute("INSERT INTO lines_fts (lines_fts) VALUES ('delete-all')")
             for cid, text in texts:
@@ -1313,107 +1348,7 @@ class Store:
                     if safe != title:
                         self.conn.execute("UPDATE captures SET window_title=? WHERE id=?", (safe, cid))
                 self._index_text(cid, text, None)  # title is already one of the lines
-        self.pack_links()
         return len(texts)
-
-
-def threes(text: str) -> str:
-    """What to ask lines_fts for (MATCH): lines that have every three characters in a row that this
-    text has. Not necessarily next to each other: see WORDS. Of a longer text it asks for six, spread
-    over it. More of them would find hardly fewer wrong lines and take longer (12-22)."""
-    last = len(text) - 3
-    starts = range(last + 1) if last < 6 else (round(k * last / 5) for k in range(6))
-    quoted = dict.fromkeys('"' + text[i:i + 3].replace('"', '""') + '"' for i in starts)
-    return "(" + " AND ".join(quoted) + ")"
-
-
-class _Wanted:
-    """The lines that contain a query, gathered no further than a search needs."""
-
-    def __init__(self, store: Store, query: str, line_ids: tuple[int, ...] | None) -> None:
-        self.conn, self.links = store.conn, store.links
-        self.few: list[int] | None = None       # all of them, if they aren't many
-        self.flags: bytearray | None = None     # one byte per line, 1: it is one of them. Gathered at last
-        self.groups = None                      # of packs that may show them, if known
-        self.test = self.like = None            # the same question for the text of one line, `l`
-        self.patience = _RECENT_PACKS           # so many packs are asked line by line before that
-        self.frames = _RECENT_FRAMES            # so many screenshots, in a history without packs
-        if line_ids is not None:
-            # A substring search would reintroduce longer or embedded codes
-            # already rejected when verifying the candidate's token boundaries.
-            self.few = sorted(set(line_ids))
-            return
-        self.source, self.args, indexed = store._containing(query, "lines")
-        self.test, self.like = says(query)
-        if indexed:
-            rows = self.conn.execute(f"SELECT lid FROM ({self.source}) LIMIT {_MANY_LINES}", self.args).fetchall()
-            if len(rows) < _MANY_LINES:
-                # That is all of them. (Counted like this: a word that is on a line twice comes twice.)
-                self.few = sorted({x for (x,) in rows})
-        else:
-            # Reading every line costs as much as looking at (lines / 85) screenshots directly.
-            # Try a quarter of that first.
-            some = self._top() // 340
-            self.frames, self.patience = max(self.frames, some), max(self.patience, some // links.SIZE)
-
-    def _top(self) -> int:
-        return self.conn.execute("SELECT max(id) FROM lines").fetchone()[0] or 0
-
-    def every(self) -> list[int]:
-        if self.few is not None:
-            return self.few
-        if self.flags is None:
-            self.flags = bytearray(self._top() + 1)
-            for (line,) in self.conn.execute(self.source, self.args):
-                self.flags[line] = 1
-        return list(compress(range(len(self.flags)), self.flags))
-
-    def places(self, ids: list[int]) -> list[int]:
-        """Where they are in this list, the lines of a pack in order."""
-        if self.few is not None:
-            if len(self.few) * 8 > len(ids):
-                few = set(self.few)
-                return [k for k, line in enumerate(ids) if line in few]
-            at = ((bisect_left(ids, line), line) for line in self.few)
-            return [k for k, line in at if k < len(ids) and ids[k] == line]
-        if self.flags is None:
-            if self.patience > 0:
-                self.patience -= 1
-                return [k for (k,) in self.conn.execute(
-                    f"SELECT key FROM json_each(?) CROSS JOIN lines l ON l.id = value WHERE {self.test}",
-                    (json.dumps(ids), self.like))]
-            every = self.every()
-            if len(every) < _SOME_LINKS:
-                self.groups = self.links.groups(every)
-        return list(compress(range(len(ids)), map(self.flags.__getitem__, ids)))
-
-
-def word_list(table: str) -> str:
-    """A view of the trigram index's own word list. Per connection, holds no data."""
-    return (f"CREATE VIRTUAL TABLE IF NOT EXISTS temp.{table}_terms"
-            f" USING fts5vocab('main', '{table}_fts', 'instance')")
-
-
-def tidy_blocks(conn, index: str) -> None:
-    """Keep the blocks of a new word index within a 4 KiB page after SQLCipher's reserve and SQLite's
-    cell overhead. Never rewrite an existing one on startup."""
-    if int(conn.execute("PRAGMA page_size").fetchone()[0]) == 4096:     # SQLCipher answers "4096"
-        conn.execute(f"INSERT INTO {index}({index}, rank) VALUES('pgsz', 3968)")
-
-
-def says(query: str) -> tuple[str, str]:
-    """(SQL, its argument): the text of line `l` contains the query, the way the index sees it."""
-    if len(query) < 3 or _caseless(query):
-        return "l.text LIKE ? ESCAPE '\\'", _like(query)
-    return "folded(l.text) LIKE ? ESCAPE '\\'", _like(_folded(query))
-
-
-def _folded(text: str) -> str:
-    """Without upper and lower case in any language. One character stays one, as in the index."""
-    folded = text.casefold()
-    if len(folded) == len(text):
-        return folded
-    return "".join(next((x for x in (c.casefold(), c.lower()) if len(x) == 1), c) for c in text)
 
 
 def _like(query: str) -> str:

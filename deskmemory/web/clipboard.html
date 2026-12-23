@@ -104,16 +104,6 @@ article:after{content:"";position:absolute;pointer-events:none;bottom:4px;right:
 #pop .backgroundKeys.sel b{color:#594092}
 #pop .backgroundKeys small{padding:0;line-height:1.6;font-size:12px}
 .dark #pop .backgroundKeys :is(b,small){color:#d7cbee}
-#clipKeys{padding:16px}
-#clipKeys :is(select,input){display:block;width:100%;border:1px solid #9488ab;border-radius:8px;color:inherit;
- background:transparent;padding:8px;min-height:36px;font:inherit;margin:10px 0}
-#clipKeys input{cursor:pointer;text-align:center;font-weight:600;background:#9b81db18}
-#clipKeys input:focus{outline:2px solid #9172d3}
-#clipKeys p{min-height:38px;line-height:1.45}
-#clipKeys .actions{flex-wrap:wrap;gap:4px}
-#clipKeys .primary{margin-left:auto}
-.dark #clipKeys option{background:#282531}
-#hint{flex-wrap:wrap}
 </style><article>
 <header><img class="clipMark" alt="" draggable="false" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABHklEQVR4nGNkIBJYydn8J1YtAwMDw7FHRxiJUcdEC8tJ0YPVlbg078jJI8pyjymTsIpjCxWMEKDUcnxqsZnNhEtBVdNehqqmvURbigugm4PuCCZsEtSwGJtDsNmFEQW0sByf2UTlAloCvA7wjvoNZ+NK2dgAslpkM7ABFkKGHb2zg8FaxYNkR8D0EgJERQExBpGrh2AIUOIIYsDgToT0AERHAQMDAzwxEgKkRBfRIUCs5aSqJdoBpPiKFLUkRQEtcsKAJ8IBdwBVcgElUUOVXEBKqifbAfh8SUkIjOaCwe2ArctYKbaAkBkE0wA1HIEPYIRAW50zzSzDZjbcAcjdJlo4AtlMZLsw+mrkdERJAej9Q4woILZbTQ3LGRgYGADtPWpg5SbpIwAAAABJRU5ErkJggg=="><strong>剪贴板</strong><i style="height:30px"></i><button id="top" title="窗口置顶"></button><button id="clear"></button><button id="settings" title="设置"></button><button id="close" title="收起"></button></header>
 <div id="list"><nav><span class="center" id="lens"></span><input type="search" placeholder="搜索剪贴板" aria-label="搜索剪贴板"></nav><div id="filters" role="group" hidden></div>
@@ -141,36 +131,29 @@ function flash(msg){
  clearTimeout(timer);$('#msg').textContent=msg;hint.style.display='none';
  timer=setTimeout(()=>{$('#msg').textContent='';hint.style.display=''},2000);
 }
-async function call(action,body={},signal=AbortSignal.timeout(8000)){
- const request=epoch,setting=action==='shortcut';
- const r=await fetch(setting?'/api/settings':'/api/clipboard',{signal,method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify(setting?{shortcut:body}:{action,...body})});
- if(r.status===423&&request===epoch){window.clipVisibility(epoch,false);window.pywebview?.api.close();throw Error('locked')}
- if(!r.ok)throw Error((await r.json().catch(()=>({}))).error);
+async function call(action,body={}){
+ const r=await fetch('/api/clipboard',{signal:AbortSignal.timeout(8000),method:'POST',headers:{'Content-Type':'application/json','X-Token':token,'X-Unlock':unlock},body:JSON.stringify({action,...body})});
+ if(r.status===423){window.clipVisibility(epoch,false);window.pywebview?.api.close();throw Error('locked')}
+ if(!r.ok)throw Error();
  return r.json();
 }
 let pendingTransfer=false;
 async function change(action,body={}){
  const request=epoch;
- const requestedPaste=action==='paste',transfer=requestedPaste||action==='copy';
+ const transfer=action==='paste'||action==='copy';
  if(!visible||(transfer&&pendingTransfer))return;
  if(transfer)pendingTransfer=true;
  try{
  if(action==='paste'&&window.pywebview?.api?.allow_paste){
    // A blocked foreground handoff may only fall back to copy, never a late paste.
-   const allowed=await Promise.race([window.pywebview.api.allow_paste(body.id,request).catch(()=>false),
+   const allowed=await Promise.race([window.pywebview.api.allow_paste().catch(()=>false),
                                    new Promise(resolve=>setTimeout(()=>resolve(false),900))]);
    if(!allowed)action='copy';
-   else if(typeof allowed==='string')body={...body,handoff:allowed};
  }
  if(request!==epoch||!visible)return;
  const result=await call(action,body);
  if(request!==epoch||!visible)return;
- if(requestedPaste){
-   const key=isMac?'⌘V':'Ctrl+V';
-   if(!result.ok)flash(l[16]);
-   else if(isMac&&result.access===false)flash(tr("Copied · Allow Accessibility for direct paste","已复制 · 开启辅助功能权限即可直接粘贴","已複製 · 開啟輔助使用權限即可直接貼上"));
-   else if(!result.pasted)flash(tr("Copied · press "+key+" to paste","已复制 · 按 "+key+" 粘贴","已複製 · 按 "+key+" 貼上"));
- }
+ if(action==='paste'){if(isMac && result.ok && result.access===false)flash(tr("Copied · Allow Accessibility for direct paste","已复制 · 开启辅助功能权限即可直接粘贴","已複製 · 開啟輔助使用權限即可直接貼上"));else if(isMac && result.ok && !result.pasted)flash(tr("Copied · press ⌘V to paste","已复制 · 按 ⌘V 粘贴","已複製 · 按 ⌘V 貼上"));else if(!result.pasted)flash(l[result.ok?15:16]);}
  else if(action==='copy')flash(l[result.ok?15:16]);
  else await refresh();
  }catch(e){
@@ -191,7 +174,7 @@ async function pinWindow(){
  finally{pinPending=false}
  if(pinned!==(prefs.top==='1'))pinWindow();
 }
-let visible=!standby, epoch=0, drawn=false, shown=false, nextRefresh, watchRequest, queued=false;
+let visible=!standby, epoch=0, drawn=false, shown=false, interval;
 function reveal(){
  if(!drawn||!visible||shown||!window.pywebview?.api?.ready)return;
  shown=true;
@@ -201,31 +184,20 @@ function reveal(){
  }).catch(()=>{if(request===epoch)shown=false});
 }
 window.addEventListener('pywebviewready',()=>{pinWindow();reveal()});
-// One outstanding wait per visible panel. The server wakes it on a committed
-// history change. User actions can request a follow-up without overlapping it.
-async function refresh(watch=false){
- if(!visible)return;
- if(fetching){queued=true;return}
- clearTimeout(nextRefresh);
- const request=epoch,controller=watchRequest=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),8000);
+async function refresh(){
+ if(fetching||!visible)return;
+ const request=epoch;
  fetching=true;
- let delay=600,canWatch=false;
  try{
- const r=await call('list',{version,watch},controller.signal);
+ const r=await call('list',{version});
  if(request!==epoch||!visible)return;
  if(!r || (r.rows===undefined ? !version || r.version!==version : !Array.isArray(r.rows) || !r.prefs || !Array.isArray(r.failed)))throw Error('list');
  if(misses){clearTimeout(timer);$('#msg').textContent='';hint.style.display=''}
  misses=0;
- canWatch=r.watch===true;
- delay=canWatch?10:120;
  if(!r.rows){pinWindow();reveal();return}
  if(!version)input.value=r.query||'';
  lesson=r.lesson;rows=r.rows;sourceIcons=r.icons||{};prefs=r.prefs;version=r.version;failed=r.failed;
  l=strings[r.lang]||strings.en;
- bindings=r.clipKeys||defaultBindings;
- unavailable=r.clipFailed||[];
- syncKeyDialog();
  document.documentElement.lang=r.lang;
  document.body.classList.toggle('dark',r.theme==='dark'||(r.theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
  pinWindow();draw();drawn=true;reveal();
@@ -234,14 +206,7 @@ async function refresh(watch=false){
    if(!misses)flash(tr('Reconnecting to clipboard…','正在重新连接剪贴板…','正在重新連線剪貼簿…'));
    drawn=true;reveal();
    if(++misses===4){version=0;rows=[];sourceIcons={};list.replaceChildren();window.pywebview?.api.close()}
- }finally{
-   clearTimeout(timeout);
-   if(watchRequest===controller&&request===epoch){
-     fetching=false;watchRequest=null;
-     const again=queued;queued=false;
-     if(visible)nextRefresh=setTimeout(()=>refresh(!again&&canWatch),again?0:delay);
-   }
- }
+ }finally{if(request===epoch)fetching=false}
 }
 const isMac=/Mac/.test(navigator.platform);
 function tr(en,cn,tw){return l===strings.en?en:l===strings['zh-Hant']?tw:cn}
@@ -334,17 +299,6 @@ function setupHistory(){
  enable.onclick=()=>choose(true);
  decline.onclick=()=>choose(false);
 }
-// Keep loaded thumbnails only for visible history rows. Re-fetching every
-// image on each copy would queue the next list request behind old thumbnails.
-const previews=new IntersectionObserver(entries=>{
- for(const {target,isIntersecting} of entries){
-   if(!isIntersecting||!visible||!target.isConnected)continue;
-   previews.unobserve(target);
-   call('thumb',{id:Number(target.dataset.id)}).then(o=>{
-     if(o.png&&target.isConnected)target.src='data:image/png;base64,'+o.png;
-   }).catch(()=>{});
- }
-},{root:scroller,rootMargin:'150px'});
 function draw(){
  $('#clear').innerHTML=svg('trash');$('#clear').title=l[20];
  $('#clear').onclick=clearHistory;
@@ -358,17 +312,8 @@ function draw(){
  const active=enabled&&!lesson;
  $('nav').hidden=$('#filters').hidden=$('#clear').hidden=$('#settings').hidden=!active;
  if(active)showFilters();
- const errors=unavailable.length?unavailable.map(a=>displayKey(bindings[a])):failed;
- const hintText=pasteHint();
- hint.textContent=errors.length?l[28]+' · '+errors.join(', '):'';
- if(!errors.length&&hintText){
-   const [key,name]=hintText.split(' · ');
-   const cap=document.createElement('kbd');
-   cap.textContent=key;hint.append(cap,name);
- }
- hint.hidden=!active||prefs.keys==='0'||!hint.textContent;
- previews.disconnect();
- const thumbs=new Map([...list.querySelectorAll("img.mini[src]")].map(img=>[img.dataset.id,img]));
+ hint.innerHTML=failed.length?l[28]+' · '+failed.join(', '):(isMac?'<kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>1–9</kbd> ':'<kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>1–9</kbd> ')+l[14];
+ hint.hidden=!active||prefs.keys==='0';
  list.replaceChildren();
  if(lesson){
    const en=l===strings.en,tw=l===strings['zh-Hant'];
@@ -407,13 +352,7 @@ function draw(){
  row.querySelector('time').title=r.app+' · '+stamp;
  row.querySelector('.summary').textContent=r.value;
  const data={id:r.id};
- if(n===4){
-   const img=row.querySelector('img.mini'),prior=thumbs.get(String(r.id));
-   if(prior)img.replaceWith(prior);
-   else {img.dataset.id=r.id;previews.observe(img)}
- }
- if(r.slot<=9&&prefs.keys!=='0')row.querySelector('.key').title=displayKey(bindings['paste'+r.slot]);
- row.onmousedown=e=>{if(e.button===0&&!e.target.closest('button'))e.preventDefault()};
+ if(n===4)call('thumb',data).then(o=>{if(o.png)row.querySelector('img.mini').src='data:image/png;base64,'+o.png}).catch(()=>{});
  row.onclick=()=>change('paste',data);
  row.oncontextmenu=e=>{
  e.preventDefault();
@@ -437,95 +376,15 @@ function menu(items){
  b.onclick=()=>{pop.hidden=true;fn()};pop.append(b);
  }
 }
-const defaultBindings={clipboard:'Alt+Shift+V'};
-for(let n=1;n<=9;n++)defaultBindings['paste'+n]='Alt+Shift+'+n;
-let bindings=defaultBindings, unavailable=[];
-const displayKey=k=>!k?tr('Off','已关闭','已關閉'):isMac?k.split('+').map(s=>({Ctrl:'⌃',Cmd:'⌘',Alt:'⌥',Shift:'⇧'}[s]||s)).join(''):k;
-const keyName=a=>a==='clipboard'?tr('Open clipboard','打开剪贴板','開啟剪貼簿'):
- tr('Paste item '+a.slice(-1),'粘贴第 '+a.slice(-1)+' 条','貼上第 '+a.slice(-1)+' 筆');
-function pasteHint(){
- const actions=Object.keys(defaultBindings).slice(1);
- if(actions.every(a=>bindings[a]===defaultBindings[a]))return displayKey('Alt+Shift+1–9')+' · '+l[14];
- const first=actions.find(a=>bindings[a]);
- return first?displayKey(bindings[first])+' · '+keyName(first):'';
-}
 function keyLabel(){
- const on=prefs.keys!=='0', state=on?tr('On','已开启','已開啟'):tr('Off','已关闭','已關閉');
- const detail=document.createElement('small');
- detail.textContent=displayKey(bindings.clipboard)+' · '+keyName('clipboard');
- if(pasteHint())detail.append(document.createElement('br'),pasteHint());
- return '<span>'+l[21]+'<b>'+state+'</b></span>'+detail.outerHTML;
-}
-function syncKeyDialog(){
- const dialog=$('#clipKeys');
- if(!dialog)return;
- const action=dialog.querySelector('select').value;
- const field=dialog.querySelector('input');
- if(field!==document.activeElement)field.value=displayKey(bindings[action]);
- const message=dialog.querySelector('p');
- if(unavailable.includes(action))message.textContent=l[28];
- else if(prefs.keys==='0')message.textContent=tr('Background shortcuts are off.','后台快捷键已关闭。','背景快速鍵已關閉。');
- else if(action!==dialog.dataset.action||bindings[action]!==dialog.dataset.binding||message.dataset.warning==='true')
-   message.textContent=tr('Click the shortcut and press a new combination.','点击快捷键，然后按下新的组合键。','點選快速鍵，然後按下新的組合鍵。');
- message.dataset.warning=String(unavailable.includes(action)||prefs.keys==='0');
- dialog.dataset.action=action;
- dialog.dataset.binding=bindings[action];
-}
-function customizeKeys(){
- const d=document.createElement('dialog');
- d.id='clipKeys';
- d.innerHTML='<strong></strong><select></select><input type="search" readonly><p role="status"></p><div class="actions"><button></button><button></button><button class="primary"></button></div>';
- const select=d.querySelector('select'),field=d.querySelector('input'),message=d.querySelector('p');
- const [clear,reset,close]=d.querySelectorAll('button');
- select.setAttribute('aria-label',tr('Action','操作','操作'));
- field.setAttribute('aria-label',tr('Shortcut','快捷键','快速鍵'));
- d.querySelector('strong').textContent=tr('Customize shortcuts','自定义快捷键','自訂快速鍵');
- for(const a of Object.keys(defaultBindings))select.add(new Option(keyName(a),a));
- select.value='paste1';
- select.onchange=syncKeyDialog;
- clear.textContent=tr('Clear','清除','清除');
- reset.textContent=tr('Reset','恢复默认','還原預設');
- close.textContent=tr('Done','完成','完成');
- close.onclick=()=>d.close();
- d.onclose=()=>d.remove();
- const save=async value=>{
-   if(select.disabled)return;
-   const action=select.value;
-   field.blur();
-   select.disabled=field.disabled=clear.disabled=reset.disabled=true;
-   try{
-     const r=await call('shortcut',{action,value:value===defaultBindings[action]?null:value});
-     if(!d.open)return;
-     bindings=Object.fromEntries(Object.entries(defaultBindings).map(([k,v])=>[k,r.shortcuts[k]??v]));
-     unavailable=unavailable.filter(a=>a!==action);
-     syncKeyDialog();
-     if(prefs.keys!=='0')message.textContent=tr('Saved','已保存','已儲存');
-   }catch(e){
-     message.textContent=e.message==='shortcut_conflict'?
-       tr('Shortcut in use or unsupported. Try another.','快捷键已占用或不支持，请换一个。','快速鍵已被使用或不支援，請換一組。'):l[16];
-   }finally{select.disabled=field.disabled=clear.disabled=reset.disabled=false}
- };
- clear.onclick=()=>save('');
- reset.onclick=()=>save(null);
- field.onfocus=()=>{field.value=tr('Press shortcut…','按下组合键…','按下組合鍵…')};
- field.onblur=()=>{field.value=displayKey(bindings[select.value])};
- field.onkeydown=e=>{
-   if(e.key==='Tab')return;
-   e.preventDefault();e.stopPropagation();
-   if(e.key==='Escape'){field.blur();return}
-   if(e.repeat||['Control','Shift','Alt','Meta','AltGraph','CapsLock'].includes(e.key))return;
-   let k=/^(Key[A-Z]|Digit[0-9])$/.test(e.code)?e.code.slice(-1):e.key;
-   if(k===' ')k='Space';
-   const mods=[e.ctrlKey&&'Ctrl',e.metaKey&&(isMac?'Cmd':'Win'),e.altKey&&'Alt',e.shiftKey&&'Shift'];
-   save([...mods.filter(Boolean),k.length===1?k.toUpperCase():k].join('+'));
- };
- document.body.append(d);
- syncKeyDialog();d.showModal();
+ const on=prefs.keys!=='0', mod=isMac?'⌥⇧':'Alt+Shift+';
+ const state=on?tr('On','已开启','已開啟'):tr('Off','已关闭','已關閉');
+ return '<span>'+l[21]+'<b>'+state+'</b></span><small>'+mod+'V · '+tr('Open clipboard','打开剪贴板','開啟剪貼簿')+
+   '<br>'+mod+'1–9 · '+tr('Paste by number','按编号粘贴','依編號貼上')+'</small>';
 }
 $('#settings').onclick=()=>menu([
  ...(isMac?[[tr("Direct paste · Accessibility settings","直接粘贴 · 辅助功能设置","直接貼上 · 輔助使用設定"),false,()=>window.pywebview.api.accessibility()]]:[]),
  [keyLabel(),prefs.keys!=='0',()=>change('keys',{value:prefs.keys==='0'}),'backgroundKeys'],
- [tr('Customize shortcuts…','自定义快捷键…','自訂快速鍵…'),false,customizeKeys,'customKeys'],
  [l[22],prefs.ai==='1',()=>prefs.ai==='1'?change('ai',{value:false}):ask(l[22],l[27],tr('Allow','允许','允許'),()=>change('ai',{value:true}))],
  [tr('Turn off history','关闭剪贴板记录','關閉剪貼簿紀錄'),false,()=>ask(tr('Turn off history?','关闭剪贴板记录？','關閉剪貼簿紀錄？'),tr('Stops recording and AI lookup. Saved items stay on this device.','停止记录和 AI 检索，已保存的内容仍保留在本机。','停止記錄和 AI 檢索，已儲存的內容仍保留在本機。'),tr('Turn off','关闭记录','關閉紀錄'),()=>{filter='all';change('enabled',{value:false})}),'stop']
 ]);
@@ -559,11 +418,11 @@ if(!isMac)for(const edge of ['l','r','t','b','tl','tr','bl','br']){
 window.clipVisibility=(generation,on)=>{
  if(generation<epoch)return;
  epoch=generation;pendingTransfer=false;visible=!!on;fetching=drawn=shown=false;
- watchRequest?.abort();watchRequest=null;queued=false;clearTimeout(nextRefresh);clearTimeout(timer);version=0;misses=0;
+ clearInterval(interval);clearTimeout(timer);version=0;misses=0;
  for(const d of document.querySelectorAll('dialog')){d.close();d.remove()}
  scroller.scrollTop=0;rows=[];sourceIcons={};filter='all';input.value='';pop.hidden=true;pop.replaceChildren();
- previews.disconnect();list.replaceChildren();$('#msg').textContent='';hint.style.display='';
- if(visible)refresh();
+ list.replaceChildren();$('#msg').textContent='';hint.style.display='';
+ if(visible){refresh();interval=setInterval(refresh,650)}
 };
 if(!standby)window.clipVisibility(0,true);
 </script>

@@ -940,8 +940,11 @@ def _seen_since(store) -> tuple[list[tuple], list[str], bool]:
         return [], [], False
     rows = store.conn.execute("SELECT id, app, window_title FROM captures WHERE id > ? AND id <= ? ORDER BY id DESC LIMIT 200",
                               (cur[0], top_c)).fetchall()
-    texts = store.links.texts([cid for cid, _, _ in rows])
-    shots = [(app or "", title or "", " ".join(text for _, text in texts[cid])) for cid, app, title in rows]
+    shots = []
+    for cid, app, title in rows:
+        text = " ".join(t for (t,) in store.conn.execute(
+            "SELECT l.text FROM capture_lines cl JOIN lines l ON l.id = cl.line_id WHERE cl.capture_id = ?", (cid,)))
+        shots.append((app or "", title or "", text))
     sites = [d for (d,) in store.conn.execute("SELECT DISTINCT domain FROM web_visits WHERE id > ? AND id <= ?",
                                               (cur[1], top_v)) if d]
     return shots, sites, bool(rows) or bool(sites)

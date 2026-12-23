@@ -761,13 +761,8 @@ def run_window(url: str, data_dir: Path) -> int:
                     if size:
                         clip_size.remember(data_dir, size)
 
-            def allow_paste(self, row=0, epoch=0):
-                if signal:
-                    try:
-                        return controller.allow_paste(row, epoch)
-                    except Exception:
-                        return False  # The destination may have closed since the click.
-                # Standalone panels have no private event channel to the launcher.
+            def allow_paste(self):
+                # Only the foreground panel can grant its launcher a focus handoff.
                 import ctypes
                 return bool(ctypes.windll.user32.AllowSetForegroundWindow(os.getppid()))
 

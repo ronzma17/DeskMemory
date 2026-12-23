@@ -17,8 +17,7 @@ def measure(store, count):
         store.conn.executemany(f"INSERT INTO captures ({cols}) VALUES(?,?,?,?,?,?,?)", (
             (i*5, "" if i%4 else f"shots/synthetic/{i}.webp.enc","Demo", "Demo"+"x"*124,"0",1920,1080)
             for i in range(1,8000)))
-        store.conn.execute("INSERT INTO links (line_id,capture_id) SELECT l.id,c.id FROM lines l CROSS JOIN captures c WHERE c.id>1")
-    store.pack_links()
+        store.conn.execute("INSERT INTO capture_lines SELECT l.id,c.id FROM lines l CROSS JOIN captures c WHERE c.id>1")
     times=[]
     for i in range(12):
         start=time.perf_counter()

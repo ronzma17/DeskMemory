@@ -272,7 +272,7 @@ def fake_firestore_client(monkeypatch):
         def to_dict(self): return self._d
 
     class Ref:
-        def __init__(self, key): self.key, self.id = key, key[1]
+        def __init__(self, key): self.key = key
         def get(self, transaction=None): return Snap(store.get(self.key))
         def set(self, data): store[self.key] = data
         def delete(self): store.pop(self.key, None)
@@ -283,7 +283,7 @@ def fake_firestore_client(monkeypatch):
 
     class Col:
         def __init__(self, name): self.name = name
-        def document(self, key=None): return Ref((self.name, key if key is not None else f"auto-{len(store)}"))
+        def document(self, key): return Ref((self.name, key))
         def where(self, field, op, value):
             assert op == "=="
             docs = [types.SimpleNamespace(reference=Ref(key), to_dict=Snap(data).to_dict) for key, data in store.items()
@@ -291,7 +291,6 @@ def fake_firestore_client(monkeypatch):
             return types.SimpleNamespace(stream=lambda: iter(docs))
 
     class Client:
-        project = "example-project"
         def collection(self, name): return Col(name)
         def transaction(self): return Tx()
 
@@ -2365,12 +2364,9 @@ def test_reports_disabled_or_invalid(relay, monkeypatch):
     sent = []
     monkeypatch.setattr(r.get_auth().send, "email", lambda *a, **kw: sent.append(a))
     monkeypatch.setenv("RELAY_MAIL_KEY", "fake")
-    now = int(time.time())
-    monkeypatch.setattr(r.time, "time", lambda: now)
     for to in ("", "one@example.org,two@example.org"):
         monkeypatch.setenv("RELAY_REPORT_TO", to)
         assert c.post("/v1/report", json={"kind": "feedback", "contact": "guest@example.org"}).status_code == 200
-        now += 60
     monkeypatch.setenv("RELAY_REPORT_TO", "admin@example.org")
     assert c.post("/v1/report", json={"kind": "spam"}).status_code == 400
     monkeypatch.delenv("RELAY_MAIL_KEY")
@@ -2378,13 +2374,17 @@ def test_reports_disabled_or_invalid(relay, monkeypatch):
     assert not sent
 
 
-def test_firestore_report_identifies_record(relay, monkeypatch):
+def test_firestore_report_identifies_record(relay):
+    from types import SimpleNamespace
     r, _, _ = relay
-    db = fake_firestore_client(monkeypatch)()
+    docs = []
+    def add(data):
+        docs.append(data)
+        return None, SimpleNamespace(id="abc123")
+    db = SimpleNamespace(project="example-project", collection=lambda name: SimpleNamespace(add=add))
     link = r.FirestoreUsage(db).add_report("feedback", "anonymous", {"text": "private"})
-    doc, = db.collection("reports").where("kind", "==", "feedback").stream()
-    assert doc.to_dict()["text"] == "private"
-    assert "project=example-project" in link and f"reports → {doc.reference.id}" in link and "private" not in link
+    assert docs[0]["text"] == "private"
+    assert "project=example-project" in link and "reports → abc123" in link and "private" not in link
 
 
 def test_guest_and_account_reply_addresses(relay, monkeypatch):

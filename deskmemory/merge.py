@@ -79,18 +79,14 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             counts["screens"] += 1
             if k % 200 == 199:
                 dst.conn.commit()
-                dst.pack_links()
             if progress and k % 200 == 0:
                 progress(k, len(rows))
         dst.conn.commit()
-        dst.pack_links()
     except BaseException:
         dst.conn.rollback()
         raise
     from .packs import carry                                 # already in Drive: not uploaded twice
     carry(src, dst, moved)
-    from .retention import SHRUNK
-    dst.set_meta(SHRUNK, "")                                 # kept screenshots from the other one may be full-size
     # file activity
     seen = set(dst.conn.execute("SELECT ts, kind, path FROM file_events"))
     ev = [FileEvent(ts, kind, path, src_path, bool(is_dir), size, mtime)

@@ -11,7 +11,6 @@ import re
 from collections import Counter
 from typing import NamedTuple
 
-from .links import Links
 from .textnorm import normalize
 
 Candidate = tuple[int, float, str | None, str | None, str, int]  # id, ts, app, title, dHash, bytes
@@ -74,13 +73,15 @@ def _read_lines(conn, frames):
     """Bound memory per frame. Scan *all* lines so late amounts outrank boilerplate."""
     weights = {}
     canonical = {}
-    links = Links(conn)
     for start in range(0, len(frames), _BATCH):
         batch = frames[start:start + _BATCH]
         titles = {cid: normalize(title or "").strip() for cid, _, _, title, _, _ in batch}
         best = {cid: [] for cid in titles}
         lengths = Counter()
-        for cid, lid, text in ((cid, *line) for cid, lines in links.texts(sorted(titles)).items() for line in lines):
+        marks = ",".join("?" for _ in titles)
+        for cid, lid, text in conn.execute(
+                "SELECT c.capture_id,c.line_id,l.text FROM capture_lines c "
+                f"JOIN lines l ON l.id=c.line_id WHERE c.capture_id IN ({marks})", tuple(titles)):
             # Store also indexes the complete title. Don't reward a changing
             # unread count as a new body line, or mistake a long title for OCR.
             if text == titles[cid] or _CLOCK.fullmatch(text):

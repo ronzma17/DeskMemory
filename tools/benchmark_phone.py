@@ -62,14 +62,13 @@ def seed(folder, count, key):
             conn.execute("INSERT INTO lines_fts(lines_fts) VALUES('rebuild')")
             conn.executemany("INSERT INTO captures(ts,image_path,app,window_title,dhash) "
                              "VALUES (?,?,'Mail','Schedule','0')", rows)
-            conn.executemany("INSERT INTO links (line_id, capture_id) VALUES (?,?)", (
+            conn.executemany("INSERT INTO capture_lines VALUES (?,?)", (
                 (line, shot) for shot in range(1, count + 1)
                 for line in rng.sample(range(1, len(lines) + 1), 70)))
             turns = json.dumps([dict(q=f"Question {i}", answer="Sample reply. " * 14, ts=TS+i)
                                 for i in range(20)])
             conn.executemany("INSERT INTO chats VALUES (?, 'Conversation', ?, ?, ?)",
                              ((str(i), TS, TS+i, turns) for i in range(100)))
-        store.pack_links()
         store.add(ts=TS-1, app="Mail", window_title="Manifest", dhash="0", size=(1, 1),
                   image_path="", text="ZXSL-309134")
         store.redact_enabled = False

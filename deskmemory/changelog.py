@@ -28,42 +28,26 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
-    {"version": "1.0.3", "date": "2026-12-22", "items": {
-        "en": [
-            "Clipboard history now updates as soon as you copy something, even while the panel is open.",
-            "Click an item to paste it into the window you were using. If DeskMemory can't confirm the target window, it only copies the item so you can paste it yourself.",
-            "On Windows and Mac, you can now change or turn off each clipboard shortcut in Settings."],
-        "zh-Hans": [
-            "打开剪贴板面板时，新复制的内容也会立即显示。",
-            "点击一条记录，会粘贴到你刚才使用的窗口。如果无法确认是哪个窗口，就只复制内容，方便你自己粘贴。",
-            "Windows 和 Mac 都可以在设置里单独修改或关闭每个剪贴板快捷键。"],
-        "zh-Hant": [
-            "開啟剪貼簿面板時，新複製的內容也會立即顯示。",
-            "點選一筆記錄，就會貼到你剛才使用的視窗。如果無法確認是哪個視窗，就只複製內容，方便你自己貼上。",
-            "Windows 和 Mac 都可以在設定中個別修改或關閉每個剪貼簿快速鍵。"]}},
     {"version": "1.0.2", "date": "2026-12-21", "items": {
         "en": [
             "Online sends the text you confirm to Gemini, which may run several Google searches. A sourced answer costs 20 Credits per distinct query in the final result, including AI use. Without usable sources, only AI use is charged.",
             "Low on Credits? Your unfinished step pauses. After a refresh or top-up, choose Continue once your balance is verified. Progress is encrypted on this computer and can be resumed for up to 35 days.",
-            "Found on screen picks up emails and messages you haven't answered, things you said you'd do, and upcoming deadlines.",
-            "Small Chinese text on screen is much easier to find, search is faster, and screenshots take less computing power.",
-            "New picture quality option: choose “Smaller” and the screenshots that are kept take about half the space, with text still readable.",
+            "Monthly and annual plans refresh Credits each month on your subscription date (UTC). Unused plan Credits do not carry over. Purchased Credits do.",
+            "New gifts, Pro and Max include up to 2, 6 and 12 AI updates a day respectively, subject to a separate daily budget. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits.",
             "Google Drive backups retry temporary connection errors. A problem removing an older copy no longer marks a saved backup as failed.",
             "Our updated privacy policy explains suggested questions, encrypted progress and usage alerts. Cost alerts use an account code and exclude your questions and answers."],
         "zh-Hans": [
             "Online 会把你确认的搜索词发给 Gemini，可能触发多次 Google 搜索。有可用来源时按最终结果中的不同搜索词计费，每个 20 点，已含 AI 用量。没有可用来源时只扣 AI 用量。",
             "点数不足时，未完成的步骤会暂停。点数重置或加购后，确认余额足够即可点击「继续」。进度在本机加密保存，可在 35 天内继续。",
-            "「屏幕上发现」会找出没回复的邮件和消息、你答应过的事，以及快到的期限。",
-            "屏幕上的小字中文更容易搜到，搜索更快，处理截图也更省电脑性能。",
-            "新增图片清晰度选项：选「省空间」，保留下来的截图占用约为一半，文字仍然看得清。",
+            "月付和年付均按订阅日（UTC）每月重置点数。未用完的套餐点数不结转，加购点数保留。",
+            "新礼包、Pro 和 Max 的 AI 整理每天分别最多 2、6、12 次，另有每日预算。此前领取的礼包和同套餐同周期连续续费的用户保留原额度。",
             "Google Drive 备份遇到临时网络问题会自动重试。新备份保存成功后，清理旧副本出错会单独记录。",
             "隐私政策补充了推荐问题、暂停进度和用量提醒的说明。成本提醒使用账号代号，不含提问和回答。"],
         "zh-Hant": [
             "Online 會把你確認的搜尋詞傳送給 Gemini，可能觸發多次 Google 搜尋。有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。",
             "點數不足時，尚未完成的步驟會暫停。點數重設或加購後，確認餘額足夠即可點選「繼續」。進度在本機加密儲存，可在 35 天內繼續。",
-            "「螢幕上發現」會找出沒回覆的郵件和訊息、你答應過的事，以及快到的期限。",
-            "螢幕上的小字中文更容易搜到，搜尋更快，處理截圖也更省電腦效能。",
-            "新增圖片清晰度選項：選「省空間」，保留下來的截圖佔用約為一半，文字仍然看得清。",
+            "月付和年付皆依訂閱日（UTC）每月重設點數。未用完的方案點數不累計至下個月，加購點數保留。",
+            "新禮包、Pro 和 Max 的 AI 整理每天分別最多 2、6、12 次，另有每日預算。先前領取的禮包及同方案同週期連續續訂的用戶保留原額度。",
             "Google Drive 備份遇到暫時的網路問題會自動重試。新備份儲存成功後，清理舊副本的錯誤會單獨記錄。",
             "隱私權政策補充了推薦問題、暫停進度和用量提醒的說明。成本提醒使用帳號代碼，不含提問和回答。"]}},
     {"version": "1.0.1", "date": "2026-12-20", "items": {

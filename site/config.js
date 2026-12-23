@@ -1,6 +1,6 @@
 // Pin the public installer to the version shown in the changelog.
 window.DM_CONFIG = {
-  download: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.2/DeskMemory-Setup.exe",
+  download: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.1/DeskMemory-Setup.exe",
   beta: false,
   // Set only when the Mac build is available for public download.
   macDownload: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.1/DeskMemory-1.0.1-macos-arm64.dmg", // Apple silicon
@@ -11,5 +11,5 @@ window.DM_CONFIG = {
   // 12-14: where people write to us (a Resend inbox)
   support: "support@mydeskmemory.com",
   github: "https://github.com/ronzma17/DeskMemory",
-  version: "1.0.2",
+  version: "1.0.1",
 };
