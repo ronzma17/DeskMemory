@@ -32,15 +32,56 @@ from statistics import median
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE if (HERE / "deskmemory").is_dir() else HERE.parent))
 
-EVERY, LASTS = 5, 25                   # seconds: between two screenshots, and for each part
+EVERY, LASTS = 5, 20                   # seconds: between two screenshots, and for each part
 KEY = 0x77                             # F8
 PARTS = {"idle": "什么都不做", "old": "旧方式，全套", "new": "新方式，全套", "old shot": "旧方式，只截图",
-         "new shot": "新方式，只截图", "one shot": "新方式，每次重开", "old read": "旧方式，只认字", "new read": "新方式，只认字"}
-ORDER = "idle,old,old shot,old read,new,new shot,one shot,new read,idle,old,new"
+         "new shot": "新方式，只截图", "one shot": "新方式，每次重开", "window shot": "备选方式，只截图",
+         "old read": "旧方式，只认字", "new read": "新方式，只认字"}
+ORDER = "idle,old,old shot,old read,new,new shot,one shot,window shot,new read,idle,old,new"
 now = time.perf_counter_ns             # Windows stamps its events with the same counter
 
 
 # ------------------------------------------------------------------ what DeskMemory does, in a program of its own
+
+class WindowCapture:
+    """Windows.Graphics.Capture of the window in front, open for the whole part. DeskMemory doesn't use it: this is
+    to know now whether it would be better."""
+
+    def __init__(self):
+        import win32gui
+        from winrt.windows.graphics.capture import Direct3D11CaptureFramePool
+        from winrt.windows.graphics.capture.interop import create_for_window
+        from winrt.windows.graphics.directx import DirectXPixelFormat
+        from winrt.windows.graphics.directx.direct3d11.interop import create_direct3d11_device
+        item = create_for_window(win32gui.GetForegroundWindow())
+        self.pool = Direct3D11CaptureFramePool.create_free_threaded(
+            create_direct3d11_device(), DirectXPixelFormat.B8_G8_R8_A8_UINT_NORMALIZED, 1, item.size)
+        self.session, self.frame = self.pool.create_capture_session(item), None
+        for what in ("is_cursor_capture_enabled", "is_border_required"):               # the yellow frame: Windows 11 only
+            with suppress(Exception):
+                setattr(self.session, what, False)
+        self.session.start_capture()
+
+    def grab(self):
+        import asyncio
+        from winrt.windows.graphics.imaging import SoftwareBitmap
+        if self.frame:
+            self.frame.close()                         # ours until now: Windows copied nothing in between
+        until = time.monotonic() + 1
+        while not (frame := self.pool.try_get_next_frame()):
+            if time.monotonic() > until:
+                raise TimeoutError("no picture")
+            time.sleep(.004)
+        self.frame = frame
+
+        async def copy():
+            return await SoftwareBitmap.create_copy_from_surface_async(frame.surface)
+        asyncio.run(copy()).close()
+
+    def close(self):
+        self.session.close()
+        self.pool.close()
+
 
 def work() -> None:
     """A part's name on stdin starts it, an empty line ends it. Lines with @ in front are for the other program."""
@@ -97,12 +138,16 @@ def work() -> None:
         reader.recognize_full(picture, [lang for lang in reader.languages if "Hant" not in lang])
 
     def again_and_again(name):
+        window = None
         try:
+            if name == "window shot":
+                window = WindowCapture()
             quiet.set(name.startswith("new"))
             picture = screen.grab()[0] if name.endswith("read") else None
             if name != "new shot":
                 screen.close()
-            do = {"old shot": usual, "new shot": screen.grab, "one shot": one_shot}.get(name) or (lambda: read(picture))
+            do = {"old shot": usual, "new shot": screen.grab, "one shot": one_shot,
+                  "window shot": window and timed("WGC", window.grab)}.get(name) or (lambda: read(picture))
             while not stop.is_set():
                 since = time.monotonic()
                 with suppress(Exception):              # told already
@@ -111,6 +156,8 @@ def work() -> None:
         except Exception as e:
             tell("failed", now(), now(), f"{type(e).__name__} {e}")
         finally:
+            if window:
+                window.close()
             screen.close()
             quiet.set(False)
 
@@ -158,7 +205,7 @@ def work() -> None:
 
 class Worker:
     def __init__(self):
-        self.done, self.log, self.news = [], [], threading.Condition()          # done: (what, from, to, error)
+        self.done, self.log, self.news, self.ending = [], [], threading.Condition(), False      # done: (what, from, to, error)
         self.process = subprocess.Popen([sys.executable, "-X", "utf8", __file__, "--work"], stdin=subprocess.PIPE, encoding="utf-8",
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0x4000)  # below normal
         threading.Thread(target=self._listen, daemon=True).start()
@@ -171,8 +218,10 @@ class Worker:
                 else:
                     self.log.append(line.rstrip())
                 self.news.notify_all()
+        code = self.process.wait()
         with self.news:
-            self.done.append(("gone", now(), now(), f"exit {self.process.wait()}"))
+            if not self.ending:
+                self.done.append(("gone", now(), now(), f"exit {code}"))
             self.news.notify_all()
 
     def say(self, name: str) -> None:
@@ -185,6 +234,7 @@ class Worker:
             return bool(self.news.wait_for(lambda: any(d[0] in (what, "gone") and d[1] >= since for d in self.done), seconds))
 
     def end(self) -> None:
+        self.ending = True
         self.say("")
         with suppress(OSError, ValueError):
             self.process.stdin.close()
@@ -258,7 +308,7 @@ class Trace:
     def _session(self) -> _Session:
         s = _Session()
         s.wnode.size, s.wnode.clock, s.wnode.flags = sizeof(s), 1, 0x20000           # 1: the performance counter
-        s.buffer_kb, s.least, s.most, s.mode, s.flush = 256, 16, 64, 1, 1            # 1: into one file, once a second
+        s.buffer_kb, s.least, s.most, s.mode = 64, 32, 256, 1                        # 1: into one file
         s.name_at = _Session.text.offset
         s.file_at = s.name_at + 1024
         ctypes.memmove(ctypes.addressof(s) + s.file_at, ctypes.create_unicode_buffer(str(self.file)), 2 * len(str(self.file)) + 2)
@@ -274,8 +324,8 @@ class Trace:
             s = self._control()
             self.handle, self.lost = c_uint64(), s.lost + s.log_lost
 
-    def pictures(self) -> dict[int, list[int]]:
-        """{process: [when it handed over a picture, in nanoseconds of the performance counter]}"""
+    def pictures(self) -> dict[tuple[int, int], list[int]]:
+        """{(process, which of its picture queues): [when it handed over a picture, in nanoseconds of the performance counter]}"""
         found, freq = {}, c_int64()
         ctypes.windll.kernel32.QueryPerformanceFrequency(byref(freq))
         kernel = uuid.UUID("802ec45a-1e99-4b83-9920-87c98277ba9d").bytes_le
@@ -286,7 +336,8 @@ class Trace:
                 return
             if e.id in (42, 55) and e.length >= 12 and c_uint32.from_address(e.data + 8).value & 1:
                 return                                                               # only a test whether it could
-            found.setdefault(e.process, []).append(e.stamp * 1_000_000_000 // freq.value)
+            queue = c_uint64.from_address(e.data).value if e.length >= 8 else 0
+            found.setdefault((e.process, queue), []).append(e.stamp * 1_000_000_000 // freq.value)
         callback = ctypes.WINFUNCTYPE(None, POINTER(_Event))(on_event)
         log = _LogFile(file=str(self.file), mode=0x10001000, on_event=ctypes.cast(callback, c_void_p))   # records, their own clock
         self.api.OpenTraceW.restype = c_uint64
@@ -405,21 +456,23 @@ def say(*lines: str) -> None:
 
 
 def report(spans, worker, trace, keys, game: int, head: list[str]) -> str:
-    import psutil
     found = trace.pictures() if trace.file.exists() else {}
-    desk = sorted(t for pid, times in found.items() if pid != game and _is_desktop(psutil, pid) for t in times)
+    queues = [("游戏", sorted(t for (pid, _), times in found.items() if pid == game for t in times))]
+    desks = {pid for pid, _ in found if _is_desktop(pid)}
+    screens = sorted((times for (pid, _), times in found.items() if pid in desks), key=len, reverse=True)
+    queues += [(f"桌面{'甲乙丙丁'[i]}", times) for i, times in enumerate(screens[:4])]
     lines = [*head, ""]
     if trace.problem or trace.lost:
         lines.append(f"画面记录：{trace.problem or '正常'}，丢失 {trace.lost}")
     for number, (part, a, b) in enumerate(spans, 1):
-        done = [d for d in worker.done if d[0] in ("GDI", "DXGI", "read", "save", "failed") and a <= d[1] <= b]
+        done = [d for d in worker.done if d[0] in ("GDI", "DXGI", "WGC", "read", "save", "failed") and a <= d[1] <= b]
         lines.append(f"{number}. {PARTS[part]}" + (f"，按了 {n} 次 F8" if (n := sum(a <= t <= b for t in keys)) else ""))
-        for who, times in (("游戏", found.get(game, [])), ("桌面", desk)):
+        for who, times in queues:
             if f := frames(times, (a, b), [(d[1], d[2]) for d in done]):
                 worst = " ".join(f"{gap:g}" + (f"@{after}" if after is not None else "") for gap, after in f["worst"])
                 lines.append(f"   {who} {f['fps']:.0f} 帧/秒，平时 {f['usual']:.1f}，99% {f['p99']:.1f}，最慢 {f['max']:.1f} 毫秒；慢帧 {f['late']}，"
                              f"其中我们在干活时 {f['ours']}" + (f"：{worst}" if worst else ""))
-        for what in ("GDI", "DXGI", "read", "save"):
+        for what in ("GDI", "DXGI", "WGC", "read", "save"):
             if took := [round((d[2] - d[1]) / 1e6) for d in done if d[0] == what]:
                 lines.append(f"   {what} {' '.join(map(str, took))} 毫秒")
         for error in {d[3] for d in done if d[3]}:
@@ -430,7 +483,8 @@ def report(spans, worker, trace, keys, game: int, head: list[str]) -> str:
     return "\n".join(lines)
 
 
-def _is_desktop(psutil, pid: int) -> bool:
+def _is_desktop(pid: int) -> bool:
+    import psutil
     try:
         return psutil.Process(pid).name().lower() == "dwm.exe"
     except psutil.Error:
