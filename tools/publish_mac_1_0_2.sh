@@ -1,0 +1,117 @@
+#!/bin/bash
+# DeskMemory 1.0.2, Apple silicon only. The build, signing, verification and
+# non-overwriting upload use the existing scripts from the published tag.
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" GH_HOST=github.com GIT_TERMINAL_PROMPT=0
+export PYTHONNOUSERSITE=1 DM_DESKTOP_WRAPPER=1
+unset PYTHONPATH PYTHONHOME DESKMEMORY_PAIR_TEST
+repo=ronzma17/DeskMemory
+url="https://github.com/$repo.git"
+sha=a21ff4ec3a5c5e40e4d5458067bcbf18a817b639
+tag=v1.0.2
+file=DeskMemory-1.0.2-macos-arm64.dmg
+windows=1b4fcf5e5e8d042f46f2ca6dda110b4dd85b516b
+both=3395a73b7e2ca70a497c1e049a0d1b69c723faa0
+config="repos/$repo/contents/site/config.js"
+root="$HOME/DeskMemory-Release-1.0.2"
+code="$root/mac"
+die() { printf '%s\n' "$*" >&2; exit 1; }
+say() { printf '\n%s\n' "$*"; }
+
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || die '请使用 Apple 芯片 Mac 的原生终端。'
+os=$(sw_vers -productVersion)
+[[ "${os%%.*}" -ge 14 ]] || die '需要 macOS 14 或更高版本。'
+command -v gh >/dev/null || die '缺少 GitHub CLI。请先安装 brew install gh'
+command -v python3.12 >/dev/null || die '缺少 Python 3.12。请先安装 brew install python@3.12'
+gh auth status -h github.com >/dev/null 2>&1 || gh auth login --hostname github.com --web </dev/tty
+[[ "$(gh api "repos/$repo" --jq .permissions.push)" == true ]] || die '当前 GitHub 账号没有发布权限。'
+mkdir -p -m 700 "$root"
+cd "$root"
+work=$(mktemp -d "$root/check.XXXXXX")
+stage="$work/upload"
+cleanup() {
+    if [[ -f "$stage/.git" ]]; then
+        git -C "$stage" restore --worktree -- site/config.js || return 1
+        git -C "$code" worktree remove "$stage" || return 1
+    fi
+    rm -f "$work/original.js" "$work/next.js" "$work/live.js" "$work/home.html"
+    rmdir "$work" 2>/dev/null || true
+}
+trap cleanup EXIT
+public_state() {
+    [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" == "$sha" ]] || die '正式版本标签和已核对的提交不一致。'
+    [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]] || die '最新正式版已变化，已停止。'
+    gh api -H 'Accept: application/vnd.github.raw+json' "$config?ref=main" > "$work/original.js"
+    current=$(git hash-object "$work/original.js")
+    [[ "$current" == "$windows" || "$current" == "$both" ]] || die '官网配置已变化，未覆盖。'
+}
+check_live() {
+    say '等待官网显示 Windows 和 Mac 1.0.2 下载。'
+    local limit=$((SECONDS+600))
+    while (( SECONDS < limit )); do
+        if curl -fsSL --max-time 20 "https://mydeskmemory.com/config.js?v=d84c87dc5123" -o "$work/live.js" &&
+           [[ "$(git hash-object "$work/live.js")" == "$both" ]] &&
+           curl -fsSL --max-time 20 "https://mydeskmemory.com/?release=1.0.2-mac-$SECONDS" -o "$work/home.html" &&
+           grep -Fq 'config.js?v=d84c87dc5123' "$work/home.html"; then
+            say '已核对官网。Windows 和 Apple 芯片 Mac 均已更新到 1.0.2。'
+            return 0
+        fi
+        sleep 15
+    done
+    die '已提交官网下载地址，尚未验证网页更新。请检查 GitHub Actions 的 website，或重跑同一命令。'
+}
+say '检查 Windows 正式版、版本标签和官网配置。'
+public_state
+if [[ "$current" == "$both" ]]; then
+    check_live
+    exit 0
+fi
+for tool in notarytool stapler; do
+    xcrun --find "$tool" >/dev/null || die "未找到 $tool，请检查 Xcode。"
+done
+if [[ ! -d "$code/.git" ]]; then
+    git clone --depth 1 --single-branch --branch "$tag" "$url" "$code"
+fi
+cd "$code"
+[[ "$(git remote get-url --all origin)" == "$url" && "$(git rev-parse HEAD)" == "$sha" ]] || die 'Mac 发布目录不是指定版本。'
+[[ -z "$(git status --porcelain)" ]] || die 'Mac 发布目录有本地改动，已停止。'
+say '制作 Mac 正式版，签名、公证并运行本地加密数据库检查。'
+/bin/bash tools/release_mac.sh
+out="$code/dist/mac-arm64"
+dmg="$out/$file"
+[[ -s "$dmg" && -s "$dmg.sha256" && -s "$dmg.checked" ]] || die '缺少完成检验的安装包。'
+xcrun stapler validate "$dmg"
+spctl --assess --type open --context context:primary-signature "$dmg"
+hdiutil verify "$dmg"
+say "安装包已通过自动检查，保存在 $dmg"
+open "$dmg"
+printf '%s\n' '请先在测试账户试用，检查启动、录屏权限、记录、搜索和重启。' '通过后回到这里按回车，发布 Mac 版并切换官网。按 Ctrl+C 可暂停。'
+IFS= read -r answer </dev/tty || die '未收到测试结果，安装包已保留。'
+[[ -z "$answer" ]] || die '已暂停，未上传。'
+public_state
+if [[ "$current" == "$both" ]]; then check_live; exit 0; fi
+say '正在上传已经试用的同一份安装包，并校验公开下载。下方会列出签名版本中的改动，官网只会更新 Mac 链接。'
+git worktree add --detach "$stage" "$sha"
+mkdir -p "$stage/dist/mac-arm64"
+cp "$dmg" "$dmg.sha256" "$dmg.checked" "$stage/dist/mac-arm64/"
+(cd "$stage" && /bin/bash tools/release_mac.sh --upload)
+public_state
+if [[ "$current" == "$windows" ]]; then
+    # Only the Apple silicon URL may change. Use an atomic blob SHA check.
+    python3.12 -I - "$work/original.js" "$stage/site/config.js" "$work/next.js" <<'PY'
+import re,sys
+from pathlib import Path
+old,checked,out = map(Path,sys.argv[1:])
+pattern = rb"^  macDownload: [^,\n]+,"
+line, = re.findall(pattern,checked.read_bytes(),re.M)
+data,n = re.subn(pattern,lambda _:line,old.read_bytes(),flags=re.M)
+if n != 1:
+    raise ValueError("Unexpected website configuration")
+out.write_bytes(data)
+PY
+    [[ "$(git hash-object "$work/next.js")" == "$both" ]] || die '官网改动超出 Mac 下载链接，已停止。'
+    gh api --method PUT "$config" -f branch=main -f sha="$windows" \
+        -f message='Publish verified Apple silicon download for v1.0.2' \
+        -f content="$(base64 < "$work/next.js" | tr -d '\r\n')" --jq .commit.html_url
+fi
+check_live
