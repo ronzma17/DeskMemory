@@ -1003,6 +1003,40 @@
   .imitem label { flex:1; min-width:0; overflow-wrap:anywhere; }
   .imitem small { color:var(--muted); white-space:nowrap; }
   .imfoot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
+  .imbox:has(.imshots) .imfoot { position:sticky; bottom:-18px; margin:4px 0 -18px; padding:12px 0 18px; background:var(--panel); }     /* in view in a low window as well */
+  #modalBody:has(.imshots) { max-width:740px; }
+  .imshots { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:16px 0 0; padding:0; list-style:none; }
+  .imshots > li { display:flex; flex-direction:column; border:1.5px solid var(--edge); border-radius:12px; overflow:hidden; }
+  .imshots > li > b { display:flex; gap:8px; padding:12px 12px 0; font-size:14.5px; line-height:1.4; }
+  .imshots em { flex:none; width:21px; height:21px; border:1.5px solid var(--edge); border-radius:50%; display:grid; place-items:center; font-style:normal; font-size:12px; }
+  .imshots small { padding:4px 12px 13px 41px; color:var(--muted); font-size:12.5px; line-height:1.5; }
+  /* the small pictures: .w a window (.top with its bar), .k a button, .p a phone, .r a row, u a line of text */
+  .impic { height:136px; display:grid; place-items:center; background:var(--bg); border-bottom:1.5px solid var(--edge); font-size:12px; line-height:1.2; }
+  .impic * { box-sizing:border-box; } .impic b { font-size:12.5px; }
+  .impic .w { position:relative; width:172px; background:var(--panel); border:1.5px solid var(--edge); border-radius:9px; box-shadow:2px 2px 0 var(--hard); padding:10px; display:grid; gap:7px; justify-items:start; }
+  .impic .w.mid { justify-items:center; } .impic .w.wide { width:182px; } .impic .w.qr { width:74px; padding:9px; } .impic .w.top { padding-top:24px; }
+  .impic .w.top::before { content:""; position:absolute; inset:0 0 auto; height:15px; border-bottom:1.5px solid var(--edge);
+    background:radial-gradient(circle at 9px 7px,#f28aaa 2.4px,transparent 3px),radial-gradient(circle at 18px 7px,#ffca52 2.4px,transparent 3px),radial-gradient(circle at 27px 7px,#72dfbc 2.4px,transparent 3px); }
+  .impic u { display:block; height:6px; width:100%; border-radius:3px; background:var(--line); }
+  .impic .k { position:relative; padding:5px 10px; border:1.5px solid var(--edge); border-radius:7px; font-weight:700; white-space:nowrap; background:var(--panel); }
+  .impic .k.d { background:var(--ink); color:var(--panel); }
+  .impic .k svg { position:absolute; right:-7px; bottom:-13px; width:19px; height:19px; z-index:1; }
+  .impic .k i { position:absolute; right:-9px; bottom:-11px; width:24px; height:24px; border:1.5px solid var(--edge); border-radius:50%; background:color-mix(in srgb,#f28aaa 60%,transparent); }
+  .impic .r { display:flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap; }
+  .impic .r.ends { width:100%; justify-content:space-between; }
+  .impic .r > i { width:14px; height:14px; border:1.6px solid #8a6cf0; border-radius:50%; }
+  .impic .r.day { width:100%; justify-content:flex-start; padding:5px 8px; border-radius:6px; background:color-mix(in srgb,#8a6cf0 18%,var(--panel)); }
+  .impic .p { position:relative; width:76px; height:122px; border:2px solid var(--edge); border-radius:13px; background:var(--panel); display:grid; place-items:center; align-content:center; gap:8px; padding:6px; }
+  .impic .p::before { content:""; position:absolute; top:4px; width:20px; height:4px; border-radius:3px; background:var(--edge); }
+  @media (max-width:640px) {
+    .imshots { grid-template-columns:1fr; gap:10px; }
+    .imshots > li { display:grid; grid-template-columns:190px 1fr; grid-template-rows:auto 1fr; }
+    .impic { grid-row:1 / 3; height:auto; min-height:136px; border-bottom:0; border-right:1.5px solid var(--edge); }
+  }
+  .imfaq { margin-top:16px; border-top:1px solid var(--line); }
+  .imfaq details + details { border-top:1px solid var(--line); }
+  .imfaq summary { cursor:pointer; padding:9px 0; font-weight:600; font-size:14px; }
+  .imfaq p { margin:0 0 10px; font-size:13.5px; line-height:1.6; color:var(--muted); }
 
   /* ==== "pixel desk" look (12-04): paper, ink outlines, hard shadows; pink only on the brain ==== */
   :root { --bg: #F6F3EC; --panel: #FFFFFF; --ink: #1E1530; --muted: #5E5670; --line: #DDD6C8;
@@ -4788,6 +4822,45 @@ const IMPORT_TEXT = {
     imAllDay: "All day",
     imItems: "{0} item(s)",
     imSafe: "The originals aren’t changed, and you can undo an import.",
+    imGuide: "How to import",
+    imGuideSee: "Show me how",
+    imGuideT: "How to import",
+    imGuideNote: "Choose what you’ve been using, then follow the steps.",
+    imGuideGo: "Import now",
+    imThisMac: "This Mac",
+    imP1: "Click “Import now”",
+    imP1Note: "Reminders and calendar come over together",
+    imP2: "Allow access when your Mac asks",
+    imP2Note: "Once for Reminders, once for Calendar",
+    imP3: "That’s it",
+    imP4: "Click “Sign in”",
+    imP4Note: "Its website opens in your browser",
+    imP5: "Sign in and agree",
+    imP5Note: "You sign in on its own website. We never see your password",
+    imP6: "Scan with your iPhone",
+    imP6Note: "Open DeskMemory on your iPhone and scan the code on this computer",
+    imP7: "Tap “Import now” on your iPhone",
+    imP7Note: "Allow access when your iPhone asks",
+    imP8Note: "Come back here, keep what you want and click Import",
+    imNoAllow: "Don’t Allow",
+    imAllow: "Allow",
+    imAgree: "Agree",
+    imEx1: "Pay the rent",
+    imEx2: "Call Mom",
+    imEx3: "Team meeting",
+    imQ1: "Does it change the originals?",
+    imA1: "No, it only reads them. What you import is stored encrypted on this computer.",
+    imQ2: "Where do I find it afterwards?",
+    imA2: "To-dos and events are in To-dos. Memories from other AIs are used when you ask the AI.",
+    imQ3: "How do I stop updates or undo?",
+    imA3: "Open Import in Settings → General. To-dos and calendars have “Stop updating” and “Undo” next to them.",
+    imQ4: "Does it use Credits?",
+    imA4: "No, importing doesn’t use Credits.",
+    imQ5: "My app isn’t listed?",
+    imA5: "Tell us in Settings → Help & feedback.",
+    imA5Mac: "Google and Outlook events come along if they’re in this Mac’s Calendar. For other apps, tell us in Settings → Help & feedback.",
+    imHelpQ: "How do I bring in what I already have?",
+    imHelpA: "{0}: choose what you’ve been using and follow the steps.",
     imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
   },
   "zh-Hans": {
@@ -4880,6 +4953,45 @@ const IMPORT_TEXT = {
     imAllDay: "全天",
     imItems: "{0} 项",
     imSafe: "原来的内容不会改动，导入后也能撤销。",
+    imGuide: "教程",
+    imGuideSee: "看教程",
+    imGuideT: "导入教程",
+    imGuideNote: "选你以前用的，照着做就好。",
+    imGuideGo: "现在导入",
+    imThisMac: "这台 Mac",
+    imP1: "点「一键导入」",
+    imP1Note: "提醒事项和日历会一起带过来",
+    imP2: "Mac 询问时，点「允许」",
+    imP2Note: "提醒事项和日历各问一次",
+    imP3: "导入好了",
+    imP4: "点「登录」",
+    imP4Note: "会在浏览器里打开它的网页",
+    imP5: "登录并同意",
+    imP5Note: "在它自己的网页里登录，我们看不到密码",
+    imP6: "用手机扫码",
+    imP6Note: "在 iPhone 上打开 DeskMemory，扫电脑上的码",
+    imP7: "在手机上点「一键导入」",
+    imP7Note: "iPhone 询问时，点「允许」",
+    imP8Note: "回到这里，留下想要的，点「导入」",
+    imNoAllow: "不允许",
+    imAllow: "允许",
+    imAgree: "同意",
+    imEx1: "交房租",
+    imEx2: "给妈妈打电话",
+    imEx3: "部门周会",
+    imQ1: "会改动原来的内容吗？",
+    imA1: "不会，只读取。导入的内容加密保存在这台电脑上。",
+    imQ2: "导入后在哪里看？",
+    imA2: "待办和日程在「待办」里。其他 AI 的记忆，问 AI 时会用到。",
+    imQ3: "怎么停止更新或撤销？",
+    imA3: "在「设置 → 通用」里打开导入，待办和日历旁边有「停止更新」和「撤销」。",
+    imQ4: "要花点数吗？",
+    imA4: "不用，导入不扣点数。",
+    imQ5: "没有我用的应用？",
+    imA5: "可以在「设置 → 帮助与反馈」里告诉我们。",
+    imA5Mac: "Google、Outlook 的日程只要加到这台 Mac 的日历里，也会一起带来。其他应用可以在「设置 → 帮助与反馈」里告诉我们。",
+    imHelpQ: "怎么把以前的内容带过来？",
+    imHelpA: "{0}都可以导入。选你以前用的，照着几步做就好。",
     imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
   },
   "zh-Hant": {
@@ -4972,6 +5084,45 @@ const IMPORT_TEXT = {
     imAllDay: "整天",
     imItems: "{0} 項",
     imSafe: "原來的內容不會更動，匯入後也能復原。",
+    imGuide: "教學",
+    imGuideSee: "看教學",
+    imGuideT: "匯入教學",
+    imGuideNote: "選你以前用的，照著做就好。",
+    imGuideGo: "現在匯入",
+    imThisMac: "這台 Mac",
+    imP1: "點「一鍵匯入」",
+    imP1Note: "提醒事項和行事曆會一起帶過來",
+    imP2: "Mac 詢問時，點「允許」",
+    imP2Note: "提醒事項和行事曆各問一次",
+    imP3: "匯入好了",
+    imP4: "點「登入」",
+    imP4Note: "會在瀏覽器裡開啟它的網頁",
+    imP5: "登入並同意",
+    imP5Note: "在它自己的網頁裡登入，我們看不到密碼",
+    imP6: "用手機掃碼",
+    imP6Note: "在 iPhone 上開啟 DeskMemory，掃電腦上的碼",
+    imP7: "在手機上點「一鍵匯入」",
+    imP7Note: "iPhone 詢問時，點「允許」",
+    imP8Note: "回到這裡，留下想要的，點「匯入」",
+    imNoAllow: "不允許",
+    imAllow: "允許",
+    imAgree: "同意",
+    imEx1: "繳房租",
+    imEx2: "打電話給媽媽",
+    imEx3: "部門週會",
+    imQ1: "會更動原來的內容嗎？",
+    imA1: "不會，只讀取。匯入的內容加密儲存在這台電腦上。",
+    imQ2: "匯入後在哪裡看？",
+    imA2: "待辦和行程在「待辦」裡。其他 AI 的記憶，問 AI 時會用到。",
+    imQ3: "怎麼停止更新或復原？",
+    imA3: "在「設定 → 一般」裡開啟匯入，待辦和行事曆旁邊有「停止更新」和「復原」。",
+    imQ4: "要花點數嗎？",
+    imA4: "不用，匯入不扣點數。",
+    imQ5: "沒有我用的應用程式？",
+    imA5: "可以在「設定 → 幫助與意見回饋」裡告訴我們。",
+    imA5Mac: "Google、Outlook 的行程只要加到這台 Mac 的行事曆裡，也會一起帶來。其他應用程式可以在「設定 → 幫助與意見回饋」裡告訴我們。",
+    imHelpQ: "怎麼把以前的內容帶過來？",
+    imHelpA: "{0}都可以匯入。選你以前用的，照著幾步做就好。",
     imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
   },
 };
@@ -7261,9 +7412,53 @@ function drawImportHub() {
   importStep(`<h1>${t("imT")}</h1><p class="meta">${t(sources ? "imPick" : "imSafe")}</p>
     ${sources}
     ${row(IM_CHAT, t("imAI"), t("imAINote"), button(["imStart", "ai"]))}
-    <div class="imfoot" id="imHub"><span></span><button class="btn" id="imClose">${t("close")}</button></div>`);
+    <div class="imfoot" id="imHub"><button class="btn" id="imGuide">${t("imGuide")}</button><button class="btn" id="imClose">${t("close")}</button></div>`);
+  $("imGuide").onclick = () => importGuide("", importHub);
   $("modalBody").querySelectorAll("[data-do]").forEach(b => b.onclick = () => IM_DO[b.dataset.do](b.dataset.what));
   $("imClose").onclick = importClose;
+}
+// Starts one of them right away: an AI's name opens that AI, a phone that isn't paired yet shows the code to scan.
+function importStart(x) {
+  if (x === "ai") return importAI();
+  if (IM_AI[x]) { importAI(); return $("modalBody").querySelector(`[data-ai="${x}"]`).click(); }
+  if (x === "iphone" && !imState.offer.includes(x)) return IM_DO.phone();
+  if (!imState.connected[x] || imTrouble(x)) importConnect(x);
+  drawImportHub();
+}
+// ---- how to import: three pictures for each app. The buttons in them say what the real ones say, so you recognise them.
+const IM_HAND = `<svg viewBox="0 0 24 24"><path d="M5 3l14 10-6.2 1.1L9.4 20z" fill="#fff" stroke="#1E1530" stroke-width="2" stroke-linejoin="round"/></svg>`;
+const IM_QR = `<svg width="100%" viewBox="0 0 21 21" shape-rendering="crispEdges" fill="currentColor"><path d="M0 0h7v7H0zM1 1v5h5V1zM14 0h7v7h-7zM15 1v5h5V1zM0 14h7v7H0zM1 15v5h5v-5zM2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 0h2v1H9zM11 2h1v3h-1zM9 4h1v3H9zM8 8h2v2H8zM11 8h3v1h-3zM0 9h3v1H0zM4 11h3v1H4zM15 9h2v2h-2zM18 8h3v1h-3zM9 11h1v3H9zM12 11h2v2h-2zM16 13h3v1h-3zM10 15h2v3h-2zM14 15h1v2h-1zM17 16h2v2h-2zM20 15h1v4h-1zM13 19h3v2h-3zM9 19h2v2H9zM18 20h2v1h-2z"/></svg>`;
+const imKey = (label, tap = IM_HAND) => `<span class="k d">${esc(label)}${tap}</span>`;
+const IM_PIC = {
+  go: () => `<span class="w top"><u></u><u style="width:62%"></u>${imKey(t("imOne"))}</span>`,
+  ask: () => `<span class="w mid"><span style="width:26px;height:26px">${faceBrain("happy")}</span><b>DeskMemory</b><span class="r"><span class="k">${t("imNoAllow")}</span>${imKey(t("imAllow"))}</span></span>`,
+  login: (name) => `<span class="w wide"><span class="r ends"><b>${esc(name)}</b>${imKey(t("imLogin"))}</span></span>`,
+  web: (name) => `<span class="w top"><b>${esc(name)}</b><u style="height:14px"></u>${imKey(t("imAgree"))}</span>`,
+  scan: () => `<span class="r" style="gap:14px"><span class="w qr">${IM_QR}</span><span class="p">${IM_QR}</span></span>`,
+  phone: () => `<span class="p" style="width:104px"><u style="width:70%"></u>${imKey(t("imOne"), "<i></i>")}</span>`,
+  todos: () => `<span class="w top"><span class="r"><i></i>${t("imEx1")}</span><span class="r"><i></i>${t("imEx2")}</span></span>`,
+  list: () => `<span class="w top"><span class="r"><i></i>${t("imEx1")}</span><span class="r"><i></i>${t("imEx2")}</span><span class="r day"><b>10:00</b>${t("imEx3")}</span></span>`,
+  ais: () => `<span class="r" style="flex-direction:column">${imKey("ChatGPT")}<span class="r"><span class="k">Claude</span><span class="k">Gemini</span></span></span>`,
+  send: () => `<span class="w"><u></u><u></u><u style="width:55%"></u><span class="r ends"><span class="k">${IS_MAC ? "⌘ V" : "Ctrl V"}</span>${imKey("↑")}</span></span>`,
+  copy: () => `<span class="w"><u></u><u style="width:90%"></u><u style="width:64%"></u>${imKey(t("copy"))}</span>`,
+};
+const imSteps = (x) => x === "ai" ? [["ais", "imS1", "imS1Note"], ["send", "imS2", "imS2Note"], ["copy", "imS3", "imP8Note"]]
+  : x === "apple" ? [["go", "imP1", "imP1Note"], ["ask", "imP2", "imP2Note"], ["list", "imP3", "imAuto"]]
+  : x === "iphone" ? [["scan", "imP6", "imP6Note"], ["phone", "imP7", "imP7Note"], ["list", "imP3", "imPhoneOn"]]
+  : [["login", "imP4", "imP4Note"], ["web", "imP5", "imP5Note"], [IM_FROM[x][2] === "imTodos" ? "todos" : "list", "imP3", "imAuto"]];
+function importGuide(pick, back = importClose) {
+  const apps = [...imSources(), "ai"], on = apps.includes(pick) ? pick : apps[0];
+  const name = (x) => t(x === "ai" ? "imAI" : x === "apple" ? "imThisMac" : IM_FROM[x][1]);
+  const asked = [1, 2, ...(apps.length > 1 ? [3] : []), 4, 5];                             // only to-dos and calendars are kept up to date
+  importStep(`<h1>${t("imGuideT")}</h1><p class="meta" style="margin:0">${t("imGuideNote")}</p>
+    <div class="imais" style="margin-top:14px">${apps.map(x => `<button class="btn sm${x === on ? " dark" : ""}" data-app="${x}" aria-pressed="${x === on}">${esc(name(x))}</button>`).join("")}</div>
+    <ol class="imshots">${imSteps(on).map(([picture, title, note], i) => `<li><span class="impic" aria-hidden="true">${IM_PIC[picture](name(on))}</span>
+      <b><em>${i + 1}</em><span>${esc(t(title))}</span></b><small>${esc(t(note))}</small></li>`).join("")}</ol>
+    <div class="imfaq">${asked.map(n => `<details><summary>${esc(t("imQ" + n))}</summary><p>${esc(t("imA" + n + (n === 5 && imMac() ? "Mac" : "")))}</p></details>`).join("")}</div>
+    <div class="imfoot"><button class="btn" id="imBack">${t(back === importClose ? "close" : "back")}</button><button class="btn dark" id="imNow">${t("imGuideGo")}</button></div>`);
+  $("modalBody").querySelectorAll("[data-app]").forEach(b => b.onclick = () => importGuide(b.dataset.app, back));
+  $("imBack").onclick = back;
+  $("imNow").onclick = () => importStart(on);
 }
 function importAI() {
   let source = "";
@@ -14960,7 +15155,8 @@ function showHelp(done) {
     `<details class="opt" style="display:block"><summary style="cursor:pointer;font-weight:600">${t(k + "q")}</summary><p style="margin:8px 0 0;line-height:1.7">${t(k + "a")}</p></details>`).join("");
   let rating = 0;
   mainFor("set:help").innerHTML = `<div class="head"><h1>${t("help")}</h1></div>
-    <div class="cols"><section class="col-main"><div class="card"><h2>${t("faq")}</h2>${faq}${[
+    <div class="cols"><section class="col-main"><div class="card"><h2>${t("faq")}</h2>
+      <details class="opt" style="display:block"><summary style="cursor:pointer;font-weight:600">${t("imHelpQ")}</summary><p id="imHelp" style="margin:8px 0 10px;line-height:1.7"></p><button class="btn sm" id="imHelpGo">${t("imGuideSee")}</button></details>${faq}${[
  [localPrice("Why are some screenshots grouped?","为什么截图变少了？","為什麼截圖變少了？"),localPrice("Expand a stack to see similar frames. Unchanged screens may be skipped while recording.","点击展开可查看相似截图。录制时画面没变会跳过。","點擊展開可查看相似截圖。錄製時畫面沒變會略過。")],
  [localPrice("How do I clear clipboard history?","怎么清理剪贴板？","如何清理剪貼簿？"),localPrice("Use the trash icon at the top. Pinned items stay until you delete them individually.","点击顶部垃圾桶。置顶记录会保留，可右键单独删除。","點選頂端垃圾桶。置頂記錄會保留，可按右鍵單獨刪除。")],
  [localPrice("Why did a shortcut stop working?","快捷键没反应？","快速鍵沒反應？"),localPrice("Another app may use the same keys. Check Shortcuts in Settings or use the tray menu.","可能被其他软件占用。请检查设置中的快捷键，也可右键托盘图标使用工具。","可能被其他軟體占用。請檢查設定中的快速鍵，也可在系統匣圖示按右鍵使用工具。")],
@@ -14981,6 +15177,8 @@ function showHelp(done) {
         <div class="card"><h2>${t("mailUs")}</h2><div class="meta">${t("mailUsNote")}</div>
           <div class="row" style="margin-top:10px;align-items:center;gap:10px;flex-wrap:wrap"><b style="user-select:all">${SUPPORT}</b>
           <button class="btn sm" id="mailCopy">${t("copy")}</button></div></div></aside></div>`;
+  imSayWhat("imHelp", (what) => t("imHelpA", what));
+  $("imHelpGo").onclick = () => importGuide();
   $("mailCopy").onclick = () => navigator.clipboard.writeText(SUPPORT).then(() => { $("mailCopy").textContent = t("copied"); });
   refreshFeedbackUsage();
   if (done) { delete drafts.feedback; return; }

@@ -332,6 +332,69 @@ def test_it_only_names_what_this_computer_can_bring_in(page):  # noqa: F811
         assert page.inner_text("#modalBody .meta") == page.evaluate("k => t(k)", "imPick" if offer else "imSafe")
 
 
+@pytest.mark.parametrize("lang, width", [("en", 420), ("en", 1100), ("zh-Hans", 1100), ("zh-Hant", 420)])
+def test_how_to_import(page, lang, width):  # noqa: F811
+    page.set_viewport_size({"width": width, "height": 700})
+    page.evaluate(SETUP, lang)
+    state(page, offer=["apple", "microsoft", "ticktick"], scan=True)
+    page.evaluate("importHub()")
+    page.wait_for_function("() => JSON.stringify(imState) === JSON.stringify(server)")
+    page.click("#imGuide")
+    words = page.evaluate("Object.fromEntries(['imOne', 'imAllow', 'imLogin', 'imAgree', 'copy'].map(k => [k, t(k)]))")
+    tapped = {"apple": [words["imOne"], words["imAllow"]], "microsoft": [words["imLogin"], words["imAgree"]], "ticktick": [words["imLogin"], words["imAgree"]],
+              "iphone": [words["imOne"]], "ai": ["ChatGPT", "\u2191", words["copy"]]}
+    apps = page.evaluate("[...document.querySelectorAll('[data-app]')].map(x => x.dataset.app)")
+    assert sorted(apps) == sorted(tapped)
+    for app in apps:
+        page.click(f'[data-app="{app}"]')
+        assert page.get_attribute(f'[data-app="{app}"]', "aria-pressed") == "true" and page.locator(".imshots > li").count() == 3
+        assert page.locator(".impic .k.d").all_inner_texts() == tapped[app]             # the words on the real buttons
+        assert page.locator(".impic .day").count() == (app in ("apple", "microsoft", "iphone"))     # TickTick only has to-dos
+        assert page.evaluate("""() => { const inside = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+            const box = $('modalBody'), pictures = [...document.querySelectorAll('.impic')];
+            return [box.scrollWidth <= box.clientWidth, box.getBoundingClientRect().bottom <= innerHeight, inside($('imNow').getBoundingClientRect(), box.getBoundingClientRect()),
+                pictures.every(p => [...p.querySelectorAll('.w,.k,.p')].every(x => inside(x.getBoundingClientRect(), p.getBoundingClientRect())))]; }""") == [True] * 4, app
+    assert page.locator(".imfaq details").count() == 5 and "Mac" in page.locator(".imfaq p").last.text_content()
+    page.click("#imBack")
+    assert page.locator("#imHub").count() == 1
+
+
+def test_the_tutorial_starts_it(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    state(page, offer=["apple"], scan=True)
+    page.evaluate("""async () => { await imLoad(); phonePage.open = () => { window.phone = true; };
+        answers.connect = b => (server.job = {source: b.source, running: true, state: ''}, server); importGuide('iphone'); }""")
+    page.click("#imNow")
+    assert page.evaluate("[phone, $('modal').classList.contains('on')]") == [True, False]                  # the page with the code
+    page.evaluate("importGuide('ai')")
+    page.click("#imNow")
+    assert page.locator("[data-ai]").count() == 4 and page.locator("[aria-pressed=true]").count() == 0
+    page.evaluate("importGuide('apple')")
+    page.click("#imNow")
+    assert page.locator("#imHub").count() == 1 and page.evaluate("sent.filter(x => x[1].action === 'connect').map(x => x[1].source)") == ["apple"]
+    state(page, connected={"apple": DONE})
+    page.wait_for_selector("[data-do=undo]")
+    page.evaluate("importGuide()")
+    page.click("#imNow")                                                                                   # it's here already: only shown
+    page.wait_for_selector("[data-do=undo]")
+    assert page.evaluate("sent.filter(x => x[1].action === 'connect').length") == 1
+
+
+def test_the_tutorial_is_the_first_answer_in_help(page):  # noqa: F811
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.evaluate(SETUP, "en")
+    state(page, offer=[])
+    page.evaluate("() => { importClose(); setPage('set:help'); showHelp(); }")
+    page.wait_for_function("() => $('imHelp').textContent.startsWith('Memories from other AIs: choose')")
+    page.locator("main details summary").first.click()
+    page.click("#imHelpGo")
+    assert page.locator("[data-app]").all_inner_texts() == ["Memories from other AIs"]
+    assert page.locator(".imfaq details").count() == 4 and "Stop" not in page.locator(".imfaq").text_content()
+    assert page.inner_text("#imBack") == "Close"
+    page.click("#imBack")
+    assert not page.evaluate("$('modal').classList.contains('on')")
+
+
 def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();
