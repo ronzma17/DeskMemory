@@ -631,14 +631,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         return load_settings(cfg.data_dir).safe_mode
 
     shown: list = [None, 0]  # the state the icon shows now, and at what size
-    in_menu: list = [None]   # (safe mode, paused) as the right-click menu last showed them
+    in_menu: list = [None]   # (safe mode, paused, language) as the right-click menu last showed them
 
     def refresh(icon) -> None:
-        safe = safe_now()
+        settings = load_settings(cfg.data_dir)
+        safe = settings.safe_mode
         # Windows builds the menu once and keeps it: the tick next to "Safe mode" (and
-        # "Pause" / "Resume") didn't follow a change made in the app (12-09). Rebuild it when
-        # either changed, from anywhere: the app, this menu, or `safe on` in a terminal.
-        now = (safe, control.paused.is_set())
+        # "Pause" / "Resume") didn't follow a change made in the app (12-09), nor did its
+        # language (12-23). Rebuild it when any of them changed, from anywhere: the app,
+        # this menu, or `safe on` in a terminal.
+        now = (safe, control.paused.is_set(), settings.ui_lang)
         if now != in_menu[0]:
             in_menu[0] = now
             try:
@@ -702,6 +704,12 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         def consent_changed(self):
             gate.refresh()
             refresh(icon)
+
+        def language_changed(self):
+            try:
+                refresh(icon)     # the menu in the new language now, not at the next look
+            except Exception:
+                pass              # the language is saved either way
 
         def pause(self, on: bool, *, reason: str = "manual") -> None:
             if gate.pause(on, reason=reason):
@@ -830,23 +838,21 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     def pause_label(item):
         if not gate.enabled:
             return tool_label("Recording off · Open DeskMemory", "录制未开启 · 打开 DeskMemory", "錄製未開啟 · 開啟 DeskMemory")(item)
-        if sys.platform != "darwin":
-            return "Resume recording" if control.paused.is_set() else "Pause recording"
         if control.paused.is_set():
             return tool_label("Resume recording", "继续录制", "繼續錄製")(item)
         return tool_label("Pause recording", "暂停录制", "暫停錄製")(item)
 
     menu = pystray.Menu(
-        pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
-        pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
+        pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name), open_ui, default=True),  # = left-click
+        pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋"), lambda icon, item: show_mode("mini")),
         pystray.MenuItem(pause_label, toggle_pause),
-        pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
+        pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式"), toggle_safe, checked=lambda item: safe_now()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
         *([pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
            pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name) if sys.platform == "darwin" else "Quit " + name, quit_),
+        pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name), quit_),
     )
     from .tray_menu import icon_class
     icon = icon_class(pystray.Icon)(name, make_icon("paused", brainicon_size()), name, menu)

@@ -21,7 +21,7 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
             d.ellipse((x-r, y-r, x+r, y+r), color)
 
     label = label.removesuffix(" BETA")
-    if label == "Open DeskMemory":
+    if label in ("Open DeskMemory", "打开 DeskMemory", "開啟 DeskMemory"):
         d.rounded_rectangle((10, 20, 149, 139), 24, "#faf8ff", ink, 13)
         d.rounded_rectangle((23, 33, 136, 58), 10, "#a08be7")
         d.rectangle((23, 45, 136, 58), "#a08be7")
@@ -46,18 +46,18 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
             for y,dy in [(22,30),(138,-30)]:
                 stroke([(x+dx,y),(x,y),(x,y+dy)],ink,14)
         d.ellipse((46,46,114,114),"#8fe0ce",ink,12)
-    elif label == "Quick Search":
+    elif label in ("Quick Search", "快速搜索", "快速搜尋"):
         stroke([(103, 103), (139, 139)], ink, 21)
         d.ellipse((10, 10, 121, 121), "#b6e1ff", ink, 16)
         d.arc((38, 38, 93, 93), 185, 255, "white", 10)
-    elif label == "Pause recording":
+    elif label in ("Pause recording", "暂停录制", "暫停錄製"):
         for x in (30, 91):
             d.rounded_rectangle((x, 22, x+38, 137), 14, "#ffca70", "#964f1e", 12)
-    elif label == "Resume recording":
+    elif label in ("Resume recording", "继续录制", "繼續錄製"):
         points = [(42, 30), (42, 130), (131, 80)]
         d.polygon(points, "#69d8af")
         stroke(points + points[:1], "#216356", 15)
-    elif label == "Safe mode":
+    elif label in ("Safe mode", "安全模式"):
         # Two quadratic arcs meet at the tip of the shield.
         side = [(139 - round(59*t*t), round(37 + 148*t - 42*t*t))
                 for t in (i / 30 for i in range(31))]
@@ -66,7 +66,7 @@ def glyph(label: str, size: int = 16) -> Image.Image | None:
         stroke(points, "#205c54", 14)
         d.ellipse((63, 53, 97, 87), "#205c54")
         stroke([(80, 78), (80, 97)], "#205c54", 15)
-    elif label == "Quit DeskMemory":
+    elif label in ("Quit DeskMemory", "退出 DeskMemory", "結束 DeskMemory"):
         red = "#bf4355"
         d.arc((16, 21, 144, 149), 305, 235, red, 17)
         for x in (48, 112):
