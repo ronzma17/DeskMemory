@@ -395,6 +395,44 @@ def test_the_tutorial_is_the_first_answer_in_help(page):  # noqa: F811
     assert not page.evaluate("$('modal').classList.contains('on')")
 
 
+def test_new_users_hear_about_it_right_after_the_welcome(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    page.evaluate("() => { importClose(); me = null; const after = setTimeout; window.setTimeout = (f, ms) => after(f, ms === 900 ? 0 : ms); }")
+    state(page, offer=["apple", "microsoft", "todoist"])
+    hello = lambda: (page.wait_for_timeout(150), page.locator(".imhi").count())[1]  # noqa: E731
+    page.evaluate("endWelcome()")
+    assert hello() == 0                                                                      # the app was opened before
+    page.evaluate("() => { justWelcomed = true; $('modalBody').textContent = 'something else'; $('modal').classList.add('on'); endWelcome(); }")
+    assert hello() == 0
+    page.evaluate("() => { $('modal').classList.remove('on'); me = {memory: {by: 'Old PC'}}; endWelcome(); }")
+    assert hello() == 0                                                                      # that one comes along by itself
+    page.evaluate("() => { me = null; endWelcome(); }")
+    assert hello() == 1
+    assert page.locator("[data-go]").all_inner_texts() == ["Import now", "Microsoft To Do", "Outlook", "Todoist", "ChatGPT", "Claude", "Gemini", "Other"]
+    page.click("#imGuide")
+    page.click("#imBack")
+    page.click("text=Claude")
+    page.wait_for_function("() => opened.length")
+    assert page.evaluate("[opened, copied === t('imPrompt'), document.querySelector('[data-ai=claude]').getAttribute('aria-pressed')]") == [["https://claude.ai/new"], True, "true"]
+    page.evaluate("() => { answers.connect = b => (server.job = {source: b.source, running: true, state: ''}, server); importHello(); }")
+    page.click("text=Outlook")
+    assert page.evaluate("sent.at(-1)[1]") == {"action": "connect", "source": "microsoft"} and page.locator("#imHub").count() == 1
+    page.evaluate("importHello()")
+    page.click("#imClose")
+    assert not page.evaluate("$('modal').classList.contains('on')")
+
+
+@pytest.mark.parametrize("lang, title", [("en", "No need to start from scratch"), ("zh-Hans", "不用从头开始"), ("zh-Hant", "不用從頭開始")])
+def test_the_first_window_fits(page, lang, title):  # noqa: F811
+    page.evaluate(SETUP, lang)
+    for offer in ([], ["apple", "microsoft", "iphone", "dida", "ticktick", "todoist"]):
+        state(page, offer=offer)
+        page.evaluate("async () => { await imLoad(); importHello(); }")
+        assert page.inner_text("#modalBody h1") == title and page.locator("[data-go]").count() == (4 if not offer else 11 if lang == "zh-Hans" else 10)
+        assert page.locator(".imh").count() == (2 if offer else 1)
+        assert page.evaluate("(() => { const b = $('modalBody'), r = b.getBoundingClientRect(); return b.scrollWidth <= b.clientWidth && r.top >= 0 && r.bottom <= innerHeight; })()")
+
+
 def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();

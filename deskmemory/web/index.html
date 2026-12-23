@@ -1003,7 +1003,9 @@
   .imitem label { flex:1; min-width:0; overflow-wrap:anywhere; }
   .imitem small { color:var(--muted); white-space:nowrap; }
   .imfoot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
-  .imbox:has(.imshots) .imfoot { position:sticky; bottom:-18px; margin:4px 0 -18px; padding:12px 0 18px; background:var(--panel); }     /* in view in a low window as well */
+  .imhi { text-align:center; } .imhi dm-scene { width:150px; margin-bottom:4px; } .imhi h1 { font-size:23px; }
+  .imbox .imh { font-size:14px; margin:18px 0 0; } .imh + .imais { margin-top:10px; }
+  .imbox:has(.imshots,.imhi) .imfoot { position:sticky; bottom:-18px; margin:4px 0 -18px; padding:12px 0 18px; background:var(--panel); }     /* in view in a low window as well */
   #modalBody:has(.imshots) { max-width:740px; }
   .imshots { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:16px 0 0; padding:0; list-style:none; }
   .imshots > li { display:flex; flex-direction:column; border:1.5px solid var(--edge); border-radius:12px; overflow:hidden; }
@@ -4861,6 +4863,9 @@ const IMPORT_TEXT = {
     imA5Mac: "Google and Outlook events come along if they’re in this Mac’s Calendar. For other apps, tell us in Settings → Help & feedback.",
     imHelpQ: "How do I bring in what I already have?",
     imHelpA: "{0}: choose what you’ve been using and follow the steps.",
+    imHiT: "No need to start from scratch",
+    imHiNote: "What have you been using? Choose one to bring it over.",
+    imHiTodo: "To-dos and calendar",
     imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
   },
   "zh-Hans": {
@@ -4992,6 +4997,9 @@ const IMPORT_TEXT = {
     imA5Mac: "Google、Outlook 的日程只要加到这台 Mac 的日历里，也会一起带来。其他应用可以在「设置 → 帮助与反馈」里告诉我们。",
     imHelpQ: "怎么把以前的内容带过来？",
     imHelpA: "{0}都可以导入。选你以前用的，照着几步做就好。",
+    imHiT: "不用从头开始",
+    imHiNote: "你以前用哪些？选一个，把内容带过来。",
+    imHiTodo: "待办和日历",
     imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
   },
   "zh-Hant": {
@@ -5123,6 +5131,9 @@ const IMPORT_TEXT = {
     imA5Mac: "Google、Outlook 的行程只要加到這台 Mac 的行事曆裡，也會一起帶來。其他應用程式可以在「設定 → 幫助與意見回饋」裡告訴我們。",
     imHelpQ: "怎麼把以前的內容帶過來？",
     imHelpA: "{0}都可以匯入。選你以前用的，照著幾步做就好。",
+    imHiT: "不用從頭開始",
+    imHiNote: "你以前用哪些？選一個，把內容帶過來。",
+    imHiTodo: "待辦和行事曆",
     imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
   },
 };
@@ -7424,6 +7435,27 @@ function importStart(x) {
   if (x === "iphone" && !imState.offer.includes(x)) return IM_DO.phone();
   if (!imState.connected[x] || imTrouble(x)) importConnect(x);
   drawImportHub();
+}
+// The first time the app opens there is nothing in it. So right after the welcome, once, it says what can come along.
+// An account with a memory from another computer gets that one instead.
+async function importWelcome() {
+  await imLoad();
+  const busy = document.querySelector("#modal.on,dialog[open],#viewer.on") || document.body.matches(".auth,.locked,.miniMode");
+  if (!busy && !me?.memory) importHello();
+}
+function importHello() {
+  const chip = (x, name) => `<button class="btn" data-go="${x}">${esc(name)}</button>`;
+  const mac = imMac(), others = imSources().filter(x => x !== "apple");
+  importStep(`<div class="imhi">${statusArt(43)}<h1>${t("imHiT")}</h1><p class="meta">${t("imHiNote")}</p></div>
+    ${mac || others.length ? `<h2 class="imh">${t("imHiTodo")}</h2>` : ""}
+    ${mac ? `<div class="imsrc">${IM_TODO}<div><b>${t("imApple")}</b><span>${t("imAppleNote")}</span></div><button class="btn dark" data-go="apple">${t("imOne")}</button></div>` : ""}
+    ${others.length ? `<div class="imais">${others.map(x => x === "microsoft" ? chip(x, "Microsoft To Do") + chip(x, "Outlook") : chip(x, t(IM_FROM[x][1]))).join("")}</div>` : ""}
+    <h2 class="imh">${t("imAI")}</h2><div class="imais">${Object.entries(IM_AI).map(([x, [name]]) => chip(x, name || t("imOther"))).join("")}</div>
+    <p class="meta imnote" style="margin-top:16px">${t("imSafe")}</p>
+    <div class="imfoot"><button class="btn" id="imGuide">${t("imGuideSee")}</button><button class="btn" id="imClose">${t("imLater")}</button></div>`);
+  $("modalBody").querySelectorAll("[data-go]").forEach(b => b.onclick = () => importStart(b.dataset.go));
+  $("imGuide").onclick = () => importGuide("", importHello);
+  $("imClose").onclick = importClose;
 }
 // ---- how to import: three pictures for each app. The buttons in them say what the real ones say, so you recognise them.
 const IM_HAND = `<svg viewBox="0 0 24 24"><path d="M5 3l14 10-6.2 1.1L9.4 20z" fill="#fff" stroke="#1E1530" stroke-width="2" stroke-linejoin="round"/></svg>`;
@@ -21719,6 +21751,7 @@ function endWelcome() {
   const p = $("pet"); if (p) { p.classList.remove("hide", "lift"); scheduleAct(); }
   api("/api/flag", { name: "welcomed", on: true }).catch(() => {});
   setTimeout(() => mini.resume(), 720);
+  if (justWelcomed) setTimeout(importWelcome, 900);
 }
 // Only the welcome wave follows the display clock. Idle actions still use their 12 fps timer.
 function greetMotion(fly) {
