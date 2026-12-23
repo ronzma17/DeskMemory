@@ -179,6 +179,21 @@ def test_failed_ai_write_restores_the_saved_choice(desktop):
     assert page.evaluate("settings.ai_enabled") is True
 
 
+@pytest.mark.parametrize("language", ("zh-Hans", "zh-Hant", "en"))
+def test_capture_interval_explains_every_choice(desktop, language):
+    page = desktop
+    page.evaluate("""language => {
+        LANG = language;
+        settings.capture_every = 5;
+        captureEveryBox();
+    }""", language)
+    notes = page.locator("#ceNotes")
+    playwright.expect(notes.locator("dt")).to_have_text(page.locator("#ceChoices button").all_inner_texts())
+    texts = notes.locator("dd").all_inner_texts()
+    assert len(set(texts)) == 3
+    assert not any(text.startswith("ce") for text in texts)       # t() gives the key back when a text is missing
+
+
 @pytest.mark.parametrize("language,detected,suggest", [
     ("zh-Hans", "检测到", "建议"), ("zh-Hant", "偵測到", "建議"), ("en", "", "Try"),
 ])
