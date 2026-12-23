@@ -1007,6 +1007,40 @@ DM.start(T, (strings, lang) => {
 el('ghLink').href = C.github;
 el('helpLink').href = C.github + '/issues';
 el('mailLink').href = 'mailto:' + C.support;
+
+// Track what is being read, even when the URL still names an earlier section.
+function trackNavigation() {
+  const header = document.querySelector('header');
+  const targets = [...header.querySelectorAll('nav a, .btn-dark')]
+    .filter(link => link.hash)
+    .map(link => ({ link, section: el(link.hash.slice(1)).closest('section') }));
+  let current, pending = false;
+  function update() {
+    pending = false;
+    const top = header.offsetHeight;
+    const line = top + Math.min(240, (innerHeight - top) / 3);
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const next = targets.find(({ section }) => {
+      if (atEnd) return section.id === 'faq';
+      const rect = section.getBoundingClientRect();
+      return rect.top <= line && rect.bottom > line;
+    })?.link;
+    if (current === next) return;
+    current?.removeAttribute('aria-current');
+    next?.setAttribute('aria-current', 'location');
+    current = next;
+  }
+  function schedule() {
+    if (!pending) requestAnimationFrame(update);
+    pending = true;
+  }
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('resize', schedule);
+  addEventListener('pageshow', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
+  update();
+}
+trackNavigation();
 </script>
 </body>
 </html>

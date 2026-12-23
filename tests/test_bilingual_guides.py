@@ -30,6 +30,10 @@ def test_multilingual_guide_routes_and_visible_faq(tmp_path):
             assert f'<html lang="{code}"' in guide
             assert f'rel="canonical" href="{web.ORIGIN}{route}"' in guide
             assert f'href="{home}#download"' in guide
+            nav = guide.split("<nav>", 1)[1].split("</nav>", 1)[0]
+            assert nav.count("aria-current=") == 1
+            assert f'href="{web.guide_path(lang)}" aria-current="location"' in nav
+            assert all(f'href="{home}#{section}"' in nav for section in ("demo", "privacy", "pricing", "faq"))
             assert f'<meta property="og:locale" content="{locale}">' in guide
             assert f'<h1>{web.esc((web.GUIDES[slug] if slug else web.GUIDE_LABELS)[lang]["title"])}</h1>' in guide
             for key, (_, alt, *_) in web.PAGES.items():

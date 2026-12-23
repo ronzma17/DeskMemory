@@ -81,6 +81,33 @@ def _uncovered(page, selector):
     }""", arg=selector)
 
 
+@pytest.mark.parametrize("width", (390, 1280))
+@pytest.mark.parametrize("locale,home", [("en-US", "/"), ("zh-CN", "/zh/")])
+def test_header_tracks_scrolling_without_rewriting_the_anchor(open_site, width, locale, home):
+    page = open_site(width, locale)
+    url = f"https://preview.invalid{home}?ref=preview"
+    current = page.locator('header [aria-current="location"]')
+
+    def check_current(target):
+        playwright.expect(current).to_have_attribute("href", target)
+        assert current.count() == 1
+
+    page.goto(url)
+    check_current("#demo")
+    page.click('header a[href="#download"]')
+    page.wait_for_url(url + "#download")
+    check_current("#download")
+
+    # Manual scrolling must take precedence over the last clicked link.
+    for target in ("#privacy", "#pricing", "#faq", "#pricing", "#privacy", "#download"):
+        page.locator(target).evaluate("el => el.scrollIntoView()")
+        check_current(target)
+        assert page.url == url + "#download"
+    page.evaluate("window.scrollTo(0, 0)")
+    check_current("#demo")
+    assert page.url == url + "#download"
+
+
 @pytest.mark.parametrize("width,locale,initial", [(360, "zh-TW", "zhs"), (1280, "en-US", "en"), (390, "zh-CN", "zhs")])
 def test_switching_home_pricing_and_documents(open_site, width, locale, initial):
     page = open_site(width, locale)

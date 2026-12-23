@@ -218,6 +218,13 @@ def guide_page(lang, slug, t):
 <body class="reading">
 <header><div class="wrap">
 <a class="brand" href="{home}"><img class="px" src="/img/brain.png" alt=""><span>DeskMemory</span></a>
+<nav>
+<a href="{home}#demo">{esc(t['navDemo'])}</a>
+<a href="{home}#privacy">{esc(t['navPrivacy'])}</a>
+<a href="{home}#pricing">{esc(t['navPricing'])}</a>
+<a href="{hub}" aria-current="location">{esc(t['navGuides'])}</a>
+<a href="{home}#faq">{esc(t['navFaq'])}</a>
+</nav>
 <div id="langs" role="group" aria-label="{esc(labels['switch'])}">
 <a href="{guide_path(other, slug)}" lang="{PAGES[other][1]}">{esc(GUIDE_LABELS[other]["language"])}</a></div>
 <a class="btn-dark" href="{home}#download">{esc(t['download'])}</a></div></header>
