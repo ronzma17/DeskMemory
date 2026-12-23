@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 
@@ -60,6 +61,29 @@ def test_website_uses_desktop_sprite_with_white_eye_highlights():
         rgba = glasses.convert("RGBA")
         for x, y in brainicon.GLINT:
             assert rgba.getpixel((2*x+1, 2*(brainicon.GLASSES_ROW+y))) == (255, 255, 255, 255)
+
+
+def test_search_results_get_one_large_icon_at_a_fixed_address(tmp_path):
+    """Google recommends a square icon larger than 48x48 and asks that its address stay the
+    same, so this one has no ?v= after it. It is the website's brain, six times larger."""
+    from PIL import Image
+
+    site, _ = _built(tmp_path)
+    for path in site.rglob("*.html"):
+        links = re.findall(r'<link rel="icon"[^>]*>', path.read_text(encoding="utf-8"))
+        assert len(links) == 1 and 'sizes="192x192"' in links[0], path
+        page = f"{build_site.ORIGIN}/{path.relative_to(site).as_posix()}"
+        href = re.search(r'href="([^"]*)"', links[0]).group(1)
+        assert urljoin(page, href) == build_site.ORIGIN + "/favicon.png", path
+    with Image.open(site / "img" / "brain.png") as image:
+        brain = image.convert("RGBA")
+    with Image.open(site / "favicon.png") as icon:
+        assert icon.size == (192, 192)
+        assert icon.convert("RGBA").tobytes() == brain.resize((192, 192), Image.Resampling.NEAREST).tobytes()
+    # Asked for by name when nobody reads the page's own link.
+    with Image.open(site / "favicon.ico") as icon:
+        assert icon.info["sizes"] == {(16, 16), (32, 32), (48, 48)}
+        assert icon.ico.getimage((32, 32)).convert("RGBA").tobytes() == brain.tobytes()
 
 
 def test_every_language_has_its_own_page_with_the_words_in_it(tmp_path):
