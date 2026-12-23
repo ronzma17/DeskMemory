@@ -4624,7 +4624,8 @@ for (const [lang, words] of Object.entries(PRIVACY_TEXT)) Object.assign(I18N[lan
 const IMPORT_TEXT = {
   "en": {
     imT: "Bring in what you already have",
-    imCard: "Reminders and calendar from your iPhone, memories from other AIs, and browsing history",
+    imCard: "Memories from other AIs and browsing history",
+    imCardPhone: "Reminders and calendar from your iPhone, memories from other AIs, and browsing history",
     imCardMac: "Reminders, calendar, memories from other AIs, and browsing history",
     imGo: "Import",
     imStart: "Start",
@@ -4669,7 +4670,8 @@ const IMPORT_TEXT = {
     imOpenSet: "Open System Settings",
     imFail: "Couldn’t import. Please try again.",
     imOff: "Turn on recording in Settings → Privacy first.",
-    imCardMS: "To-dos and calendar from Microsoft or your iPhone, memories from other AIs, and browsing history",
+    imCardMS: "Microsoft To Do, Outlook calendar, memories from other AIs, and browsing history",
+    imCardMSPhone: "To-dos and calendar from Microsoft or your iPhone, memories from other AIs, and browsing history",
     imOneT: "Bring in your reminders and calendar",
     imOneNote: "One click is enough. Google and Outlook events come along if they’re in this Mac’s Calendar.",
     imOne: "Import now",
@@ -4712,7 +4714,8 @@ const IMPORT_TEXT = {
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
-    imCard: "iPhone 的提醒事项和日历、其他 AI 的记忆、浏览记录",
+    imCard: "其他 AI 的记忆、浏览记录",
+    imCardPhone: "iPhone 的提醒事项和日历、其他 AI 的记忆、浏览记录",
     imCardMac: "提醒事项、日历、其他 AI 的记忆、浏览记录",
     imGo: "导入",
     imStart: "开始",
@@ -4757,7 +4760,8 @@ const IMPORT_TEXT = {
     imOpenSet: "打开系统设置",
     imFail: "未能导入，请重试。",
     imOff: "请先在「设置 → 隐私」里开启记录。",
-    imCardMS: "Microsoft 或 iPhone 的待办和日历、其他 AI 的记忆、浏览记录",
+    imCardMS: "Microsoft To Do、Outlook 日历、其他 AI 的记忆、浏览记录",
+    imCardMSPhone: "Microsoft 或 iPhone 的待办和日历、其他 AI 的记忆、浏览记录",
     imOneT: "把提醒事项和日历带过来",
     imOneNote: "点一次就好，Google、Outlook 的日程只要已加到这台 Mac 的日历里，也会一起带来",
     imOne: "一键导入",
@@ -4800,7 +4804,8 @@ const IMPORT_TEXT = {
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
-    imCard: "iPhone 的提醒事項和行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imCard: "其他 AI 的記憶、瀏覽紀錄",
+    imCardPhone: "iPhone 的提醒事項和行事曆、其他 AI 的記憶、瀏覽紀錄",
     imCardMac: "提醒事項、行事曆、其他 AI 的記憶、瀏覽紀錄",
     imGo: "匯入",
     imStart: "開始",
@@ -4845,7 +4850,8 @@ const IMPORT_TEXT = {
     imOpenSet: "開啟系統設定",
     imFail: "未能匯入，請重試。",
     imOff: "請先在「設定 → 隱私」裡開啟記錄。",
-    imCardMS: "Microsoft 或 iPhone 的待辦和行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imCardMS: "Microsoft To Do、Outlook 行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imCardMSPhone: "Microsoft 或 iPhone 的待辦和行事曆、其他 AI 的記憶、瀏覽紀錄",
     imOneT: "把提醒事項和行事曆帶過來",
     imOneNote: "點一次就好，Google、Outlook 的行程只要已加到這台 Mac 的行事曆裡，也會一起帶來",
     imOne: "一鍵匯入",
@@ -7082,6 +7088,9 @@ function imTrouble(source) {
   return parts.length ? [t(parts[0] === "calendar" ? "imNoCal" : "imNoRem"), ["imOpenSet", "allow", parts[0]]] : c ? null : [t("imFail")];
 }
 const imMac = () => IS_MAC || imState.offer.includes("apple");
+// Until the iPhone app is in the App Store, only people who have it see the iPhone here.
+const imPhone = () => imState.scan || imState.offer.includes("iphone") || !!imState.connected.iphone;
+const imWhat = () => t("imCard" + (imMac() ? "Mac" : (imState.offer.includes("microsoft") ? "MS" : "") + (imPhone() ? "Phone" : "")));
 const IM_DO = { connect: importConnect, undo: importUndo, ai: () => importAI(), phone: () => { importClose(); phonePage.open(); },
   allow: (what) => api("/api/system/open", { what:"mac_" + what }).catch(showErr),
   stop: (source) => imSend("stop", source).then(() => { toast(t("imStopped")); imPaint(); }).catch(() => toast(t("imFail"))) };
@@ -7107,7 +7116,7 @@ function imPaintCard() {
   if (c) return draw(imGot(c), bad ? bad[0] : t("imAuto"), [helps, c.todos || c.events ? ["imSee", () => importSee(c)] : ["imMore", importHub],
     ["imUndo", () => importUndo(source)]]);
   if (imMac()) return draw(t("imOneT"), bad ? bad[0] : t("imOneNote"), [helps, ["imOne", () => importConnect("apple"), true], ["imMore", importHub]]);
-  draw(t("imT"), t(imState.offer.includes("microsoft") ? "imCardMS" : "imCard"), [["imGo", importHub, true],
+  draw(t("imT"), imWhat(), [["imGo", importHub, true],
     ["imLater", () => { setPref("importOff", true); card.remove(); toast(t("imAgain")); }]]);
 }
 function imPaint() {
@@ -7155,7 +7164,7 @@ function importHub() { imLoad().then(imPaint); drawImportHub(); }
 function drawImportHub() {
   const row = (icon, title, note, buttons) => `<div class="imsrc">${icon}<div><b>${esc(title)}</b><span>${esc(note)}</span></div><span class="imdo">${buttons}</span></div>`;
   const button = ([label, does, what = ""]) => `<button class="btn sm${["connect", "ai", "phone"].includes(does) ? " dark" : ""}" data-do="${does}" data-what="${what}">${t(label)}</button>`;
-  const sources = Object.keys(IM_FROM).filter(x => x === "iphone" || imState.offer.includes(x) || imState.connected[x] || x === "apple" && IS_MAC).map(x => {
+  const sources = Object.keys(IM_FROM).filter(x => imState.offer.includes(x) || imState.connected[x] || x === "apple" && IS_MAC || x === "iphone" && imPhone()).map(x => {
     // here = this computer can read it, or that iPhone is paired. What came from a Mac or a phone is also in a backup.
     const c = imState.connected[x], here = imState.offer.includes(x), bad = here && imTrouble(x), phone = x === "iphone";
     const [icon, title, note, wait, waitNote, start] = IM_FROM[x], scan = phone && !here && ["imScan", "phone"];
@@ -12766,7 +12775,7 @@ function showSettings(msg) {
       <div class="card"><h2>${t("diaryModel")}${!canChoose && models.length ? " " + PRO : ""}</h2><div class="meta">${t("diaryModelNote")}</div>
         ${diaryChoices(models, chosen, canChoose)}
         ${me && !me.signed_in && !me.own_key ? `<div class="meta" style="margin-top:8px">${t("aiOff")}</div>` : ""}</div>
-      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${t(imMac() ? "imCardMac" : imState.offer.includes("microsoft") ? "imCardMS" : "imCard")}</div>
+      <div class="card" id="imSet"><h2>${t("imT")}</h2><div class="meta">${imWhat()}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="imOpen">${t("imGo")}…</button></div></div>
       <div class="card" id="nvCard"><h2>${t("nvT")}</h2><div class="meta">${t("nvNote")}</div>
         <div class="row" style="margin-top:12px"><button class="btn" id="nvOpen">${t("nvArrange")}…</button></div></div>

@@ -127,7 +127,7 @@ def test_the_card_says_what_is_missing(page):  # noqa: F811
 def test_the_window_offers_only_what_works(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     rows = lambda: page.locator(".imsrc b").all_inner_texts()  # noqa: E731
-    assert rows() == ["iPhone", "Memories from other AIs"]                                # Windows, no Microsoft yet
+    assert rows() == ["Memories from other AIs"]                                          # Windows, no Microsoft or iPhone yet
     state(page, offer=["microsoft"])
     page.evaluate("importHub()")
     page.wait_for_selector("[data-what=microsoft]")
@@ -155,11 +155,22 @@ def test_the_window_offers_only_what_works(page):  # noqa: F811
     assert page.evaluate("sent.at(-1)[1]") == {"action": "stop", "source": "microsoft"}
 
 
+def test_the_iphone_shows_once_there_is_an_app_for_it(page):  # noqa: F811
+    page.evaluate(SETUP, "en")
+    for shows, kw in ((False, {}), (False, {"offer": ["microsoft"]}), (True, {"scan": True}), (True, {"offer": ["microsoft"], "scan": True}),
+                      (True, {"offer": ["iphone"]}), (True, {"connected": {"iphone": DONE}})):
+        state(page, **{"offer": [], **kw})
+        page.evaluate("importHub()")
+        page.wait_for_function("() => JSON.stringify(imState) === JSON.stringify(server)")
+        assert ["iPhone" in page.locator(".imsrc b").all_inner_texts(), "iPhone" in page.evaluate("imWhat()")] == [shows, shows], kw
+
+
 def test_an_iphone_is_scanned_first_then_waited_for(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     row = page.locator(".imsrc").first
-    state(page, offer=[])
+    state(page, offer=[], scan=True)
     page.evaluate("() => { phonePage.open = () => opened.push('phone'); importHub(); }")
+    page.wait_for_selector("[data-do=phone]")
     assert row.locator("button").all_inner_texts() == ["Scan code"]
     row.locator("button").click()
     assert page.evaluate("[opened, $('modal').classList.contains('on')]") == [["phone"], False]

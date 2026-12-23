@@ -523,6 +523,7 @@ class Api:
 
     def outside_status(self) -> dict:
         from . import microsoft, outside
+        from .phone_sync import APP_STORE_ID
         offer = [x for x, ok in (("apple", sys.platform == "darwin"), ("microsoft", bool(microsoft.CLIENT_ID)),
                                  ("iphone", self._phone_paired())) if ok]
         connected, job = outside.summary(self.store), self._outside
@@ -530,7 +531,7 @@ class Api:
             got = connected.get("iphone", {}).get("at", 0) >= job["since"]
             if got or not 0 <= time.time() - job["since"] < PHONE_WAIT:
                 job.update(running=False, state="ok" if got else "")
-        return {"offer": offer, "connected": connected, "job": job}
+        return {"offer": offer, "connected": connected, "job": job, "scan": bool(APP_STORE_ID)}
 
     def _phone_paired(self) -> bool:
         try:

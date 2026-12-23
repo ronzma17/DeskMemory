@@ -235,7 +235,7 @@ cd "$HOME/DeskMemory-DriveTest" && open ios/DeskMemory.xcodeproj
 - 在确认候选版本包含现有运营后台、管理员权益和账单逻辑后，从干净的 `server/` 目录部署带标签的零流量版本。用标签地址访问 `GET /v1/login/google/status`，确认 `desktop` 和 `iphone` 都为 `true`。404 表示该版本没有这个检查接口。该接口只反映配置，不代替 Google 授权和真机验收。
 - 核对候选版 `/admin` 可打开、未登录的 `/v1/me` 仍返回 401。正式地址上线后，再用同一 Google 账号分别登录电脑端和 iPhone，确认用量一致、原 Google Drive 连接可用。不要把 Google 登录令牌、配对码或服务器配置发到聊天中。
 
-**下载二维码**　上架前，电脑首次打开 iPhone 页仅显示介绍。确认 App Store 页面公开可用后，将 `deskmemory/phone_sync.py` 的 `APP_STORE_ID` 设为商店数字 ID 再构建桌面端。介绍中的下载码只会指向 App Store，可用系统相机扫描。应用内扫码按钮仅用于电脑配对。
+**下载二维码**　上架前，电脑首次打开 iPhone 页仅显示介绍。确认 App Store 页面公开可用后，将 `deskmemory/phone_sync.py` 的 `APP_STORE_ID` 设为商店数字 ID 再构建桌面端。介绍中的下载码只会指向 App Store，可用系统相机扫描。导入窗口里的 iPhone 也从这时起对所有人显示，在这之前只有连接过 iPhone 的电脑会显示。应用内扫码按钮仅用于电脑配对。
 
 若 Google 项目仍处于 Testing 状态，请确认登录邮箱已列入测试用户。电脑和手机使用属于同一个 Google Cloud 项目的两个 OAuth 客户端。切换账号前先等发送队列清空，停止同步会清除本机未上传的临时副本。
 

@@ -406,7 +406,9 @@ def wait(api):
 
 def test_the_page(store, tmp_path, apple, monkeypatch):
     api = web.Api(store, tmp_path)
-    assert api.import_data({"action": "sources"}) == {"offer": ["apple"], "connected": {}, "job": {}}
+    assert api.import_data({"action": "sources"}) == {"offer": ["apple"], "connected": {}, "job": {}, "scan": False}
+    monkeypatch.setattr("deskmemory.phone_sync.APP_STORE_ID", "1234567890")
+    assert api.import_data({"action": "sources"})["scan"]
     api.import_data({"action": "connect", "source": "apple"})
     s = wait(api)
     assert (s["job"]["state"], s["job"]["new"], s["connected"]["apple"]["todos"]) == ("ok", 2, 2)
