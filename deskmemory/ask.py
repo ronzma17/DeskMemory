@@ -579,6 +579,7 @@ class Asker:
         self.approve_web = lambda query: False   # "ask": shows the query, True once the user agrees
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
+        self.chat = ""                      # the open one
         self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
         self.tools = TOOLS
         if not dates:
@@ -696,6 +697,12 @@ class Asker:
                             r[x] = n[x]
                     out.append(r)
                 return {"results": out} if out else {"results": [], "hint": "no note contains that; try other words"}
+            if name == scope.CHATS_TOOL and self.past_chats:
+                from . import past_chats
+                found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"),
+                                          until=args.get("until"), chat=self.chat)
+                return {"results": found} if found else {
+                    "results": [], "hint": "nothing in the earlier chats; try other words, or since and until"}
             return {"error": f"unknown tool {name}"}
         finally:
             if lock:
@@ -778,11 +785,13 @@ class Asker:
             self.on_stage(tool)
             return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
 
+        searches_here = tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
+
         def run(params):
-            if tool in scope.TOOL_NAMES:
+            if searches_here:
                 self.on_stage(tool)
             result = self._run_tool(tool, params)
-            if tool in scope.TOOL_NAMES:
+            if searches_here:
                 searches = ans.memory["searches"]
                 if len(searches) < 6:
                     searches.append(_activity(tool, params, result))
