@@ -81,8 +81,8 @@ def finish_unpack(data_dir: Path, master: bytes, r: dict, token: str | None = No
 USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py
 
 NOTICE = """Convenient mode - please read:
-  * Your data is backed up every day to a hidden DeskMemory folder in YOUR Google
-    Drive (a few hundred MB, encrypted; uses your Drive space).
+  * Your data is backed up every 30 minutes to a hidden DeskMemory folder in YOUR
+    Google Drive (a few hundred MB, encrypted; uses your Drive space).
   * The key that opens it is kept by the DeskMemory server, encrypted with
     Google Cloud KMS and tied to your Google account.
   * So on a new PC you just sign in and everything comes back - no recovery code.
