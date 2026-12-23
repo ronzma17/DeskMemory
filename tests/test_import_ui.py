@@ -433,6 +433,30 @@ def test_the_first_window_fits(page, lang, title):  # noqa: F811
         assert page.evaluate("(() => { const b = $('modalBody'), r = b.getBoundingClientRect(); return b.scrollWidth <= b.clientWidth && r.top >= 0 && r.bottom <= innerHeight; })()")
 
 
+def test_an_empty_list_offers_to_bring_yours(page):  # noqa: F811
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.evaluate(SETUP, "en")
+    page.evaluate("""() => { importClose(); window.loops = {open: [], done: [], archived: [], suggestions: [], ignored: [], lists: []}; const before = api;
+        api = async (path, body) => path === '/api/loops' ? structuredClone(loops) : before(path, body);
+        window.show = async (view) => { todoView = view; await showTodos(); }; setPage('todos'); }""")
+    state(page, offer=[])
+    page.evaluate("show('today')")
+    page.wait_for_timeout(200)
+    assert page.locator(".fempty").count() == 1 and page.locator("#tdImport").count() == 0       # no app on this computer has to-dos for us
+    state(page, offer=["microsoft"])
+    page.evaluate("show('today')")
+    page.wait_for_selector("#tdImport")                                                          # found out while the list was open
+    page.evaluate("show('flag')")
+    assert page.locator("#tdImport").count() == 0
+    page.evaluate("show('all')")
+    page.click("#tdImport")
+    assert page.locator("#imHub").count() == 1
+    page.evaluate("""() => { importClose(); loops.done = [{day: '2026-12-20', id: 'a', who: '', text: 'Pay rent', status: 'done', due: '', time: '', by: 'you', priority: 0,
+        tags: [], subtasks: [], attachments: [], added: 1, done_at: 1}]; }""")
+    page.evaluate("show('today')")
+    assert page.locator("#tdImport").count() == 0                                                # you know your way around
+
+
 def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();

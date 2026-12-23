@@ -4866,6 +4866,8 @@ const IMPORT_TEXT = {
     imHiT: "No need to start from scratch",
     imHiNote: "What have you been using? Choose one to bring it over.",
     imHiTodo: "To-dos and calendar",
+    imNoTodo: "No to-dos yet",
+    imNoTodoGo: "Bring in the ones you have",
     imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
   },
   "zh-Hans": {
@@ -5000,6 +5002,8 @@ const IMPORT_TEXT = {
     imHiT: "不用从头开始",
     imHiNote: "你以前用哪些？选一个，把内容带过来。",
     imHiTodo: "待办和日历",
+    imNoTodo: "还没有待办",
+    imNoTodoGo: "把以前的带过来",
     imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
   },
   "zh-Hant": {
@@ -5134,6 +5138,8 @@ const IMPORT_TEXT = {
     imHiT: "不用從頭開始",
     imHiNote: "你以前用哪些？選一個，把內容帶過來。",
     imHiTodo: "待辦和行事曆",
+    imNoTodo: "還沒有待辦",
+    imNoTodoGo: "把以前的帶過來",
     imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
   },
 };
@@ -10233,6 +10239,7 @@ async function showTodos() {
   renderTodos();
   tdLoadEvents(true);
   importUpdate();
+  if (tdNew() && !imSources().length) imLoad().then(() => { if (imSources().length && phoneLoopsReady()) renderTodos(); });
   if (loopData.check_due && loopData.can_check && !checking) runCheck();
 }
 async function runCheck() {
@@ -10746,6 +10753,8 @@ function tdDropOn(target, o) {
   if (target.startsWith("tag:")) return tdSet(o, { tags: [...(o.tags || []), target.slice(4)] });
 }
 
+// Nothing here yet, and nothing imported: the ones you have in another app can come along.
+const tdNew = () => ["today", "sched", "all"].includes(todoView) && !todoQ.trim() && !loopData.open.length && !loopData.done?.length && !imNewest();
 function renderTodos() {
   const L = loopData; if (!L) return;
   if (todoSel && !tdByKey(todoSel)) todoSel = null;
@@ -10791,7 +10800,8 @@ function renderTodos() {
       ${V.noAdd ? "" : `<div class="rqadd" style="--c:${V.color}"><span class="rqring" aria-hidden="true"></span><textarea rows="1" id="rqIn" placeholder="${t("rmNew")}" maxlength="300" spellcheck="false" aria-label="${t("tdAdd")}"></textarea>${todoUploadButton()}
           <button class="btn dark sm rqgo" id="rqGo" disabled>${cxIcon("＋")}${t("rmAddBtn")}</button></div>
         <div class="rqopts" id="rqOpts"></div>`}
-      <div id="todoList">${V.events ? `<div id="tdEvents">${tdEventsHtml(V.events)}</div>` : ""}${month ? tdCalendar(V) : groups || (completed.length ? "" : `<div class="fempty">${statusArt(!L.open.length && L.done?.length ? 27 : 28)}${esc(V.empty)}</div>`)}${fold}</div>
+      <div id="todoList">${V.events ? `<div id="tdEvents">${tdEventsHtml(V.events)}</div>` : ""}${month ? tdCalendar(V) : groups || (completed.length ? "" : `<div class="fempty">${tdNew() && imSources().length ? `${statusArt(43)}<div>${t("imNoTodo")}</div><button class="btn sm" id="tdImport" style="margin-top:12px">${t("imNoTodoGo")}</button>`
+        : statusArt(!L.open.length && L.done?.length ? 27 : 28) + esc(V.empty)}</div>`)}${fold}</div>
       ${todoView === "ai" && (L.ignored || []).length ? `<details class="tdign"><summary>${t("tdIgnored", L.ignored.length)}</summary><div class="small" style="color:var(--muted);margin:6px 0">${t("tdIgnoredNote")}</div>
         ${L.ignored.map((x, i) => `<div class="tdignrow"><span>${esc(x)}</span><button class="linkbtn" data-ign="${i}">${localPrice("Add to to-dos","加入待办","加入待辦")}</button></div>`).join("")}</details>` : ""}
     </section>
@@ -10799,6 +10809,7 @@ function renderTodos() {
   if (sel && !pane0) animateTodoPane();
   if (paneKeep && $("rPane")) $("rPane").scrollTop = paneKeep;
   wireTodos(V, sel);
+  if ($("tdImport")) $("tdImport").onclick = importHub;
   wireTdEvents();
   tdLoadEvents();
   if (V.suggestions) wireFound($("todoList"), V.suggestions);
