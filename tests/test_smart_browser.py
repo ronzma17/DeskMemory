@@ -1,12 +1,14 @@
 """Run the real desktop storage settings against a disposable encrypted profile."""
+import json
 import shutil
+from datetime import date, timedelta
 
 from PIL import Image
 
 from test_phone_ui import browser, playwright  # noqa: F401
 from test_smart_storage import KEY, OLD, api, shot  # noqa: F401
 
-from deskmemory import crypto, preview, retention
+from deskmemory import crypto, preview, retention, storage_metrics
 from deskmemory.config import Config
 from deskmemory.web import WebUI
 
@@ -16,12 +18,6 @@ def _disk_space(monkeypatch, api, free_gb):
     usage = shutil.disk_usage(api.data_dir)
     free = free_gb * 1_000_000_000
     monkeypatch.setattr(shutil, "disk_usage", lambda path: usage._replace(total=usage.used + free, free=free))
-
-
-def _only_cleanup_badges(page, on="推荐开启", adaptive="推荐"):
-    assert page.locator(".storageRec").count() == 2
-    assert page.locator("#autoCard label:has(#spAutoOn) .storageRec").inner_text() == on
-    assert page.locator("#spAdaptive .storageRec").inner_text() == adaptive
 
 
 def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
@@ -50,13 +46,8 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#ceOpen").wait_for()
         assert api._settings().smart_storage
         assert page.locator("#spSmartOn, #spSmartRecent, #spSmartTarget, #spSmartKeys, #spSmartDailyCap").count() == 0
-        assert page.locator("#ceOpen").inner_text() == "截图间隔 · 5 秒"
-        assert page.locator("#spAdaptive").get_attribute("aria-pressed") == "true"
-        assert page.locator("#spSchedule").inner_text().startswith("每 3 天 · 磁盘可用 20.0 GB")
-        _only_cleanup_badges(page)
         page.locator("#ceOpen").click()
         assert page.locator("#ceChoices button").all_text_contents() == ["3 秒", "5 秒", "10 秒"]
-        _only_cleanup_badges(page)
         page.locator('[data-seconds="3"]').click()
         page.locator("#ceNo").click()
         assert api._settings().capture_every == 5
@@ -65,28 +56,10 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#ceGo").click()
         playwright.expect(page.locator("#ceOpen")).to_have_text("截图间隔 · 3 秒")
         assert api._settings().capture_every == 3
-        page.locator("#ceOpen").click()
-        page.locator('[data-seconds="5"]').click()
-        page.locator("#ceGo").click()
-        playwright.expect(page.locator("#ceOpen")).to_have_text("截图间隔 · 5 秒")
-        _only_cleanup_badges(page)
         page.locator('#autoCard [data-every="14"]').click()
         playwright.expect(page.locator('#autoCard [data-every="14"]')).to_have_attribute("aria-pressed", "true")
         assert ui.api.storage()["every"] == 14
-        assert page.locator("#spAdaptive").get_attribute("aria-pressed") == "false"
-        assert "已固定" in page.locator("#spSchedule").inner_text()
-        _only_cleanup_badges(page)
-        _disk_space(monkeypatch, api, 55)
-        page.locator("#spAdaptive").click()
-        playwright.expect(page.locator("#spAdaptive")).to_have_attribute("aria-pressed", "true")
-        assert ui.api.storage()["every"] == 7
-        _only_cleanup_badges(page)
-        assert page.locator("#spSchedule").inner_text().startswith("每 7 天 · 磁盘可用 55.0 GB")
-        assert "可用 55.0 GB" in page.locator("#spaceCard").inner_text()
         page.locator("#kpOpen").click()
-        assert page.locator(".kprow option:checked").all_text_contents() == ["7 天", "5 年", "永久"]
-        assert "推荐" not in page.locator("#modalBody").text_content()
-        _only_cleanup_badges(page)
         page.locator("#kpShots").select_option("3")
         page.locator("#kpSave").click()
         page.locator("#cbNo").click()
@@ -103,8 +76,6 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         page.locator("#cbNo").click()
         assert page.locator("#spAutoOn").is_checked() and ui.api.storage()["tidy"]
         page.locator(".spgo").first.click()
-        page.locator("#spYes").wait_for()
-        _only_cleanup_badges(page)
         with page.expect_response("**/api/storage/clean") as response:
             page.locator("#spYes").click()
         assert response.value.json()["dropped"] == 1
@@ -117,64 +88,18 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         ui.stop()
 
 
-def test_picture_quality_is_a_choice(api, browser, monkeypatch):
-    """12-22: originals unless the user picks the other one. It asks first if that replaces pictures they have."""
-    _disk_space(monkeypatch, api, 20)
-    retention.default_on(api.store)
-    ui = WebUI(Config(api.data_dir), port=19681).start()
-    page = browser.new_page(viewport={"width": 900, "height": 900}, reduced_motion="reduce")
-    page.set_default_timeout(6000)
-    pressed = lambda: page.locator('#autoCard [data-kept][aria-pressed="true"]').all_text_contents()     # noqa: E731
-    try:
-        page.add_init_script("""
-            const localFetch = window.fetch.bind(window);
-            window.fetch = (url, opts) => String(url).startsWith("/api/storage")
-                ? localFetch(url, opts) : new Promise(() => {});
-        """)
-        page.goto(ui.url)
-        page.evaluate("""() => {
-            LANG = "zh-Hans"; applyLang(); document.body.classList.remove("boot");
-            openSettings("storage");
-        }""")
-        page.locator("#kqRow").wait_for()
-        assert page.locator("#kqRow button").all_text_contents() == ["原图", "省空间"] and pressed() == ["原图"]
-        page.locator('[data-kept="small"]').click()                     # no kept pictures yet: nothing to ask
-        playwright.expect(page.locator('[data-kept="small"]')).to_have_attribute("aria-pressed", "true")
-        assert api._settings().kept_pictures == "small"
-        page.locator('[data-kept="original"]').click()
-        playwright.expect(page.locator('[data-kept="original"]')).to_have_attribute("aria-pressed", "true")
-        assert api._settings().kept_pictures == "original"
-
-        cid, rel, _ = shot(api)
-        kept = rel.replace(".webp.enc", ".thumb.webp.enc")
-        (api.data_dir / rel).rename(api.data_dir / kept)
-        with api.store.conn:
-            api.store.conn.execute("UPDATE captures SET image_path=? WHERE id=?", (kept, cid))
-        ui.api._storage = None
-        page.evaluate("showStorage()")
-        playwright.expect(page.locator("#spaceCard")).to_contain_text("关键截图")
-        page.locator('[data-kept="small"]').click()
-        assert "无法恢复成原图" in page.locator("#modalBody").inner_text()
-        page.locator("#cbNo").click()
-        assert pressed() == ["原图"] and api._settings().kept_pictures == "original"
-        page.locator('[data-kept="small"]').click()
-        page.locator("#cbYes").click()
-        playwright.expect(page.locator('[data-kept="small"]')).to_have_attribute("aria-pressed", "true")
-        assert api._settings().kept_pictures == "small"
-        page.set_viewport_size({"width": 420, "height": 900})
-        assert page.locator("#autoCard").evaluate("card => card.scrollWidth <= card.clientWidth")
-        with page.expect_response("**/api/storage/settings"):           # screenshots kept in full for good: no such choice
-            page.evaluate("saveStorage('keep_shots', 30)")
-        page.evaluate("spaceCache.keep_shots = 0; drawStorageCards()")
-        assert page.locator("#kqRow").count() == 0
-    finally:
-        page.close()
-        ui.stop()
-
-
-def test_storage_page_fits_a_narrow_window_and_follows_the_free_space(api, browser, monkeypatch):
+def test_encrypted_counters_are_newest_first_and_fit_narrow_windows(api, browser, monkeypatch):
     _disk_space(monkeypatch, api, 6)
     retention.default_on(api.store)
+    today = date.today()
+    rows = {}
+    for age in range(2):
+        day = storage_metrics._empty()
+        day.update(webp=3, dmr=1, delta=3, duplicate=1, preview=8, ocr_only=4,
+                   image_bytes=2_000_000 + age * 1_000_000)
+        day["times"][0] = 20
+        rows[(today - timedelta(days=age)).isoformat()] = day
+    api.store.set_meta(storage_metrics.KEY, json.dumps(rows))
     ui = WebUI(Config(api.data_dir), port=19679).start()
     page = browser.new_page(viewport={"width": 520, "height": 760}, reduced_motion="reduce")
     page.set_default_timeout(6000)
@@ -189,16 +114,24 @@ def test_storage_page_fits_a_narrow_window_and_follows_the_free_space(api, brows
             LANG = "zh-Hant"; applyLang(); document.body.classList.remove("boot");
             openSettings("storage");
         }""")
-        page.locator("#kpOpen").wait_for()
+        page.locator("#spSmartHistory").wait_for()
         assert page.locator("#spSmartPressure").inner_text()
-        _only_cleanup_badges(page, "推薦開啟", "推薦")
+        assert page.locator("#smartCard input, #smartCard select, #spSmartDailyCap").count() == 0
+        assert page.locator("#spSmartCoverage").inner_text() == "有圖紀錄佔 80%（含預覽圖）"
+        assert page.locator("#spSmartCounts strong").all_text_contents() == ["16", "16", "8"]
+        page.locator("#spSmartBreakdown summary").click()
+        first = page.locator("#spSmartDays tr").first
+        assert first.locator("time").get_attribute("datetime") == today.isoformat()
+        assert first.locator("td").all_text_contents() == ["2 MB", "8", "8", "4", "3", "1"]
+        assert page.locator("#smartCard").evaluate("card => card.scrollWidth <= card.clientWidth")
         _disk_space(monkeypatch, api, 20)
         page.locator('#autoCard [data-every="3"]').click()
         playwright.expect(page.locator('#autoCard [data-every="3"]')).to_have_attribute("aria-pressed", "true")
-        _only_cleanup_badges(page, "推薦開啟", "推薦")
         assert not page.locator("#spSmartPressure").text_content()
-        for card in ["ceCard", "autoCard", "spaceCard", "daysCard", "whereCard"]:
-            assert page.locator("#" + card).evaluate("card => card.scrollWidth <= card.clientWidth"), card
+        assert page.locator("#spSmartBreakdown").evaluate("details => details.open")
+        assert page.locator("#spSmartDays tr").count() == 2
+        for card in ["ceCard", "autoCard", "smartCard"]:
+            assert page.locator("#" + card).evaluate("card => card.scrollWidth <= card.clientWidth")
     finally:
         page.close()
         ui.stop()

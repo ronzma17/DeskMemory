@@ -9,6 +9,7 @@ from pathlib import Path
 GB = 1000 ** 3
 SMALL_RAM = 4.5 * GB        # "4 GB" laptops report a bit under 4 GiB = 4.3e9
 FEW_CORES = 2
+TIGHT_DISK = 50 * GB        # under this: clean up every 3 days (under retention.LOW_DISK: daily)
 SLOW_UP = 512 * 1024        # bytes/s (~4 Mbit/s): upload every 3 hours
 MEDIUM_UP = 2 * 1024 * 1024  # (~16 Mbit/s): every hour
 
@@ -40,7 +41,7 @@ def facts(data_dir: Path, store=None) -> dict:
 def suggest(f: dict) -> dict:
     """{setting: {"value": v, "why": [reason, figure]}} for each setting where this PC is
     better off with something other than the usual default."""
-    from .retention import recommended_every
+    from .retention import LOW_DISK
     out = {}
     weak = []
     if f.get("ram") and f["ram"] < SMALL_RAM:
@@ -50,9 +51,10 @@ def suggest(f: dict) -> dict:
     if weak:
         out["capture_every"] = {"value": 10, "why": weak}
     free = f.get("free") or 0
-    days = recommended_every(free if free or f.get("disk") else None)
-    if days in (1, 3):
-        out["every"] = {"value": days, "why": ["free", f"{free / GB:.0f} GB"]}
+    if free and free < LOW_DISK:
+        out["every"] = {"value": 1, "why": ["free", f"{free / GB:.0f} GB"]}
+    elif free and free < TIGHT_DISK:
+        out["every"] = {"value": 3, "why": ["free", f"{free / GB:.0f} GB"]}
     up = f.get("up_rate") or 0
     if up and up < SLOW_UP:
         out["cloud_every_min"] = {"value": 180, "why": ["up", f"{up * 8 / 1e6:.1f} Mbit/s"]}

@@ -372,7 +372,7 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
                 if s["avg_ocr_ms"] is not None:
                     print(f"Avg OCR time: {s['avg_ocr_ms']:.0f} ms")
             print(f"Unique lines: {s['unique_lines']} ({s['unique_chars'] / 1e6:.2f} M chars), "
-                  f"{store.links.count()} line-to-screenshot links")
+                  f"{s['links']} line-to-screenshot links")
             (n_files,) = store.conn.execute("SELECT COUNT(*) FROM file_events").fetchone()
             print(f"File events:  {n_files}")
             (n_web,) = store.conn.execute("SELECT COUNT(*) FROM web_visits").fetchone()
@@ -1174,8 +1174,7 @@ def keep_cmd(cfg: Config, args, store=None) -> int:
         setattr(s, KEEP_FIELDS[args.what], args.days)
         save_settings(cfg.data_dir, s)
     print(f"Full screenshots: {_days(s.keep_screenshots_days)}")
-    size = "smaller copies, text stays readable" if s.kept_pictures == "small" else "selected at original resolution"
-    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  ({size})")
+    print(f"Key screenshots:  {_days(s.keep_keyframes_days)}  (selected at original resolution)")
     print(f"Text and events:  {_days(s.keep_text_days)}  (what search uses)")
     if store is not None:
         from . import budget, retention
@@ -1183,7 +1182,7 @@ def keep_cmd(cfg: Config, args, store=None) -> int:
             print("Automatic cleanup is off.")
         elif s.keep_screenshots_days:
             estimate = budget.project_for_store(store, cfg.data_dir, s, retention.auto_every(store))
-            print(f"First year:       at most ~{estimate['projected_gb']:.1f} GB (every day at the limit)")
+            print(f"First-year peak:  ~{estimate['projected_gb']:.1f} GB")
     print("Change: python -m deskmemory keep screenshots|keyframes|text DAYS")
     return 0
 

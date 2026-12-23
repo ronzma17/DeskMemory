@@ -119,7 +119,7 @@ TELL_ANY_EVERY = 86400        # any of them: at most once a day
 REASONS = ("battery", "battery_low", "fullscreen", "busy", "paused", "slow", "upload_game", "upload_call")
 
 
-def announce(store, reason: str, now: float | None = None, *, interval: float | None = None) -> bool:
+def announce(store, reason: str, now: float | None = None) -> bool:
     """One note in the speaker that DeskMemory slowed down / paused and why (12-10). Strictly
     rare: each reason once a week, any of them once a day, and never while one is still
     unread. True if it was added."""
@@ -137,11 +137,7 @@ def announce(store, reason: str, now: float | None = None, *, interval: float | 
         return False
     if any(isinstance(x, dict) and x.get("kind") == "pace" and not x.get("read") for x in items):
         return False
-    args = [reason]
-    # Users can change these intervals. Keep the value in effect when the notice was sent.
-    if reason in ("battery", "fullscreen") and interval is not None:
-        args.append(str(int(interval)))
-    items.append({"id": secrets.token_hex(4), "kind": "pace", "args": args, "ts": now, "read": False})
+    items.append({"id": secrets.token_hex(4), "kind": "pace", "args": [reason], "ts": now, "read": False})
     told[reason] = told["_any"] = now
     store.set_meta("notices", json.dumps(items[-50:]))
     store.set_meta(TOLD, json.dumps(told))

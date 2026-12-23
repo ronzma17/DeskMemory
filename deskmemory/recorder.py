@@ -21,7 +21,7 @@ from .ocr import LangPlan, MultiOcr
 from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, settings_path,
                       skip_reason)
 from .redact import sensitive_boxes
-from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen, slim, talks
+from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen, talks
 from .pace import Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
@@ -190,8 +190,6 @@ def stored_size(img: Image.Image) -> Image.Image:
 STATS_EVERY_SEC = 60
 CLEANUP_EVERY_SEC = 3600
 CLEANUP_FIRST_SEC = 10 * 60
-SMALLER_SEC = 5 * 60       # an hour at most for making kept screenshots smaller
-SLIM_SEC = 10 * 60         # the same for converting an older history (100,000 screenshots: under 2 minutes)
 CLOUD_CHECK_SEC = 300
 LANG_SEEN = "ocr_lang_seen"   # 12-10: when Chinese / Traditional text was last seen (LangPlan)
 UPKEEP_MIN_BATTERY = 50   # % : on battery below this, clean-up and local backups wait for the charger
@@ -449,7 +447,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     if not (cfg.data_dir / "key.recovery").exists():
         print("No recovery code yet: without it a new PC can't open your data."
               " Run: python -m deskmemory recovery")
-    retention.default_on(store)
+    retention.default_on(store)       # 12-10: new installs: on, weekly
     if store.get_meta(retention.CONFIRMED) != "1":
         print("Automatic clean-up is off (turn it on in Settings > Storage, or run"
               " `python -m deskmemory cleanup` once).")
@@ -474,7 +472,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             compacting.clear()
             return False
 
-    def upkeep(s, do_keep: bool, do_backup: bool, do_index: bool, do_slim: bool) -> None:
+    def upkeep(s, do_keep: bool, do_backup: bool) -> None:
         try:
             with busy.background():
                 if s.wait_games:
@@ -482,67 +480,10 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                          deadline={k: time.monotonic() + v for k, v in UPKEEP_MAX_WAIT.items()})
                 if control.stop.is_set():
                     return
-                if do_keep or do_backup or do_index:
-                    with jobs.heavy("upkeep"):       # 12-11: after a clean-up / Delete you started
-                        _upkeep(s, do_keep, do_backup)
-                if do_slim:
-                    _slimmer(s)
-                if s.kept_pictures == "small":
-                    _smaller_pictures(s)
+                with jobs.heavy("upkeep"):       # 12-11: after a clean-up / Delete you started
+                    _upkeep(s, do_keep, do_backup)
         finally:
             upkeep_busy.clear()
-
-    def _bad_moment(s):
-        """For work in small steps: stop() is True when we quit, a game or a call begins or the battery runs low."""
-        looked = 0.0
-
-        def stop():
-            nonlocal looked
-            if control.stop.is_set():
-                return True
-            if time.monotonic() < looked:
-                return False
-            looked, b = time.monotonic() + 10, pacer.battery_level() if s.upkeep_battery_wait else None
-            return bool(s.wait_games and busy.busy()) or b is not None and b < UPKEEP_MIN_BATTERY
-        return stop
-
-    def _slimmer(s) -> None:
-        """12-22: a history from before the smaller layout is converted, once. A minute or a few of
-        work in small steps, then some seconds without screenshots."""
-        st2 = Store(cfg.db_path)
-        try:
-            before = cfg.db_path.stat().st_size
-            if slim.run(st2, cfg.data_dir, seconds=SLIM_SEC, stop=_bad_moment(s), quiet=_Compacting):
-                print(f"[slim] text database: {before / 1e6:,.0f} -> {cfg.db_path.stat().st_size / 1e6:,.0f} MB")
-        except slim.Mismatch as e:
-            diagnostics.record(cfg.data_dir, "database", e)
-            print(f"[slim] {e}. The history stays as it is.")
-        except Exception as e:  # never stop recording because of this
-            print(f"[slim] will go on later: {type(e).__name__}")
-        finally:
-            st2.close()
-
-    def _smaller_pictures(s) -> None:
-        """12-22: what clean-up keeps, as smaller copies, if the user wants that. A few minutes an hour
-        until all are done, one on battery, and not next to a game or a call."""
-        revision, bad_moment = _revision(settings_file), _bad_moment(s)
-        if load_settings(cfg.data_dir).kept_pictures != "small":
-            return
-
-        def stop():
-            return revision != _revision(settings_file) or bad_moment()          # they may want originals again
-
-        st2 = Store(cfg.db_path)
-        try:
-            r = retention.shrink_keys(st2, cfg.data_dir, stop=stop,
-                                      seconds=SMALLER_SEC if pacer.battery_level() is None else SMALLER_SEC / 5)
-            if r["made"]:
-                print(f"[keep] {r['made']} kept screenshots made smaller:"
-                      f" {r['bytes_before'] / 1e6:,.0f} -> {r['bytes_after'] / 1e6:,.0f} MB")
-        except Exception as e:  # never stop recording because of this
-            print(f"[keep] couldn't make pictures smaller, will retry: {type(e).__name__}")
-        finally:
-            st2.close()
 
     def _upkeep(s, do_keep: bool, do_backup: bool) -> None:
         st2 = Store(cfg.db_path)
@@ -648,7 +589,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     and settings.pace_notes):
                 slow_told = slow                 # once per slow-down; announce() keeps it rare
                 try:
-                    announce(store, slow, interval=every)
+                    announce(store, slow)
                 except Exception:
                     pass
             new_app = last_win is not None and app != last_win[0]
@@ -897,7 +838,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             if time.monotonic() - last_saved >= STATS_EVERY_SEC:
                 save_stats()
                 last_saved = time.monotonic()
-            # Clean-up and the local backup are checked hourly. 12-10: in their
+            # Clean-up and the local backup: due at most weekly, looked at hourly. 12-10: in their
             # own thread at background priority (they used to stop the screenshots while they ran),
             # after a game or call is over, and not on a laptop's battery below half.
             if time.monotonic() >= next_cleanup and not upkeep_busy.is_set():
@@ -915,14 +856,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 do_keep = retention.auto_due(store)
                 do_backup = backup.backup_due(store, settings, time.time())
                 do_index = not store.has_word_ends()          # once, after an update
-                do_slim = slim.due(store)                     # the same
-                due = (do_keep or do_backup or do_index or do_slim
-                       or settings.kept_pictures == "small" and retention.keys_to_shrink(store))
-                if due and b is not None and b < UPKEEP_MIN_BATTERY:
+                if (do_keep or do_backup or do_index) and b is not None and b < UPKEEP_MIN_BATTERY:
                     print(f"[keep] clean-up / backup waits: on battery ({b:.0f}%)")
-                elif due:
+                elif do_keep or do_backup or do_index:
                     upkeep_busy.set()
-                    threading.Thread(target=upkeep, args=(settings, do_keep, do_backup, do_index, do_slim),
+                    threading.Thread(target=upkeep, args=(settings, do_keep, do_backup),
                                      name="upkeep", daemon=True).start()
             # 12-10: the cloud backup has its own clock (every 5 min a look): it can be due every
             # 30 minutes now, and the hourly upkeep above would make that up to 90.

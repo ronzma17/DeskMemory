@@ -125,18 +125,7 @@ def test_a_nearly_full_disk_cleans_up_daily_and_goes_back_with_room(tmp_path):
     assert retention.fit_to_disk(st, tmp_path, now=1e9 + 3600, free=11 * GB) == ""      # said once
     assert retention.fit_to_disk(st, tmp_path, now=1e9 + 7200, free=20 * GB) == ""      # not yet roomy
     assert retention.fit_to_disk(st, tmp_path, now=1e9 + 9000, free=40 * GB) == "back"
-    assert retention.auto_every(st) == 3
-    retention.fit_to_disk(st, tmp_path, free=50 * GB)
     assert retention.auto_every(st) == 7
-
-
-def test_legacy_fixed_interval_and_disabled_cleanup_are_preserved(tmp_path):
-    old = Meta(**{retention.CONFIRMED: "1", retention.EVERY: "31"})
-    assert retention.fit_to_disk(old, tmp_path, free=10 * GB) == "ask"
-    assert retention.auto_every(old) == 31
-    off = Meta(**{retention.CONFIRMED: "0"})
-    retention.fit_to_disk(off, tmp_path, free=0)
-    assert off.get_meta(retention.CONFIRMED) == "0" and not retention.auto_due(off)
 
 
 def test_a_choice_the_user_made_is_only_questioned_rarely(tmp_path):
@@ -196,15 +185,14 @@ def test_an_update_waits_for_a_backup_to_finish(tmp_path, monkeypatch):
     assert quits == [1] and not u.snapshot()["waiting"]
 
 
-def test_a_new_user_hears_about_the_pc_from_day_three(tmp_path, monkeypatch):
-    monkeypatch.setattr(jobs, "free_bytes", lambda _: 10 * GB)
+def test_a_new_user_hears_about_the_pc_from_day_three(tmp_path):
     api = api_of(tmp_path)
     st = api.store
     with st.lock:
         st.set_meta(retention.CONFIRMED, "1")
         after = jobs.settled_at(st)                                   # no screenshots yet: 3 days from now
         assert after > time.time() + 2.9 * 86400
-        assert retention.fit_to_disk(st, tmp_path, after=after) == "auto"
+        assert retention.fit_to_disk(st, tmp_path, free=10 * GB, after=after) == "auto"
         assert retention.auto_every(st) == 1                           # adjusted at once, quietly
     assert api.notices()["unread"] == 0 and api.notices()["items"] == []
     api.notice_op({"op": "read", "all": True})                         # reading all doesn't touch it

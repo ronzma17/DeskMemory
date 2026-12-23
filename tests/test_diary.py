@@ -527,7 +527,7 @@ def _shot(s, app, title, text, ts=None):
         cid = s.conn.execute("INSERT INTO captures (ts, image_path, dhash, app, window_title) VALUES (?, '', '', ?, ?)",
                              (ts or time.time(), app, title)).lastrowid
         lid = s.conn.execute("INSERT INTO lines (h, text) VALUES (?, ?)", (hash(text) & 0xFFFFFFF, text)).lastrowid
-        s.conn.execute("INSERT INTO links (line_id, capture_id) VALUES (?, ?)", (lid, cid))
+        s.conn.execute("INSERT INTO capture_lines (line_id, capture_id) VALUES (?, ?)", (lid, cid))
 
 
 def test_remind_me_when_never_nags(tmp_path):

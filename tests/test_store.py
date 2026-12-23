@@ -85,7 +85,7 @@ def test_repeated_lines_are_stored_once(tmp_path):
     assert st["captures"] == 10
     # 4 inbox lines stored ONCE + 10 different email lines (empty title = no line)
     assert st["unique_lines"] == 4 + 10
-    assert s.links.count() == 10 * 5  # but every screenshot still links to its 5 lines
+    assert st["links"] == 10 * 5  # but every screenshot still links to its 5 lines
 
 
 def test_capture_text_round_trip(tmp_path):
@@ -135,7 +135,7 @@ def test_rebuild_text_merges_lines_that_became_equal(tmp_path):
     # Simulate a line stored under OLD rules (traditional, spaced).
     s.conn.execute("INSERT INTO lines (id, h, text) VALUES (99, 0, '國際 物流')")
     s.conn.execute("INSERT INTO lines_fts (rowid, text) VALUES (99, '國際 物流')")
-    s.conn.execute("INSERT INTO links (line_id, capture_id) VALUES (99, 1)")
+    s.conn.execute("INSERT INTO capture_lines VALUES (99, 1)")
     s.conn.commit()
     s.rebuild_text()
     assert [h.id for h in s.search("国际物流")] == [1]

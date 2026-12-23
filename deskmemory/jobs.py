@@ -52,8 +52,7 @@ def running() -> str:
 @contextmanager
 def heavy(what: str, wait: bool = True):
     """Run a heavy job. wait=False: raise Busy at once if another one is running."""
-    # Nothing running, but the lock is taken: a small step (below), over in a second or two.
-    if not (_lock.acquire() if wait else _lock.acquire(timeout=0 if _what else 10)):
+    if not _lock.acquire(blocking=wait):
         raise Busy(running() or what)
     _what.append(what)
     try:
@@ -61,18 +60,6 @@ def heavy(what: str, wait: bool = True):
     finally:
         _what.pop()
         _lock.release()
-
-
-@contextmanager
-def step():
-    """One small piece of background work, such as one picture. It never runs next to a heavy job and
-    doesn't count as one, so nobody is told to try again later. Yields False: not now."""
-    got = not _what and _lock.acquire(blocking=False)
-    try:
-        yield got
-    finally:
-        if got:
-            _lock.release()
 
 
 def free_bytes(path) -> int | None:

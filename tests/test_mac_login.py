@@ -42,12 +42,11 @@ class MacLogin(unittest.TestCase):
         block = page[pos:page.index("no.focus();", pos)]
         script = r"""
 const assert = require('node:assert/strict');
-async function run(offer, consent, uncheck, failure, localOnly=false) {
-  const settings={offer_mac_login:offer}, fields={welNext:{},welNo:{},welLocal:{},welErr:{}};
+async function run(offer, consent, uncheck, failure) {
+  const settings={offer_mac_login:offer}, fields={welNext:{},welNo:{},welErr:{}};
   const $=id=>fields[id], t=x=>x, esc=t, legalLinks=t, dmIcon=t;
   let done=false, notices=[], calls=[];
   const res=()=>done=true, toast=x=>notices.push(x);
-  const grants = [], setOnlineAI=async value=>grants.push(value);
   const setCapture=async value=>{ assert.equal(value,consent); if(failure==='capture')throw Error(); };
   const api=async (path,body)=>{calls.push([path,body]); if(failure==='login')throw Error();return body};
   const innerWidth=900, innerHeight=700, pr={right:100,top:300};
@@ -58,8 +57,7 @@ async function run(offer, consent, uncheck, failure, localOnly=false) {
   assert.equal(!!fields.welLogin,offer);
   if(offer) assert.ok(fields.welLogin.checked);
   if(uncheck) fields.welLogin.checked=false;
-  await (localOnly?local:consent?yes:no).onclick();
-  assert.deepEqual(grants,consent&&!localOnly&&failure!=="capture"?[true]:[]);
+  await (consent?yes:no).onclick();
   assert.equal(done,failure!=='capture');
   if(failure==='capture') assert.equal(fields.welLogin.disabled,false);
   assert.deepEqual(calls,offer&&consent&&!uncheck&&failure!=='capture'?[['/api/system',{autostart:true}]]:[]);
@@ -67,7 +65,6 @@ async function run(offer, consent, uncheck, failure, localOnly=false) {
 }
 (async()=>{
   await run(true,true,false); await run(true,true,true); await run(true,false,false);
-  await run(true,true,false,null,true);
   await run(false,true,false); await run(true,true,false,'capture'); await run(true,true,false,'login');
 })().catch(e=>{console.error(e);process.exitCode=1});
 """

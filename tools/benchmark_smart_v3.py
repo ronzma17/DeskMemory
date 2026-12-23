@@ -257,8 +257,9 @@ def verify_archive(bank, start, n, cap, keys, accepted, baseline):
         plan = retention.make_plan(store, root, settings, now, key_mb=keys)
         retention.apply_plan(store, root, plan)
         rows = list(store.conn.execute("SELECT id,image_path,width,height FROM captures ORDER BY ts"))
-        indexed = sum(any(text.startswith("Invoice ") for _, text in lines)
-                      for lines in store.links.texts([row[0] for row in rows]).values())
+        indexed, = store.conn.execute(
+            "SELECT COUNT(DISTINCT capture_id) FROM capture_lines JOIN lines ON line_id=lines.id "
+            "WHERE lines.text LIKE 'Invoice %'").fetchone()
         assert len(rows) == indexed == n and store.search("Invoice")
         assert retention.make_plan(store, root, settings, now, key_mb=keys).empty()
         surviving = set()

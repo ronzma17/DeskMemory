@@ -91,18 +91,15 @@ def test_large_batch_uses_bounded_queries_and_read_errors_propagate(store):
     class CountQueries:
         queries = 0
 
-        def __getattr__(self, name):
-            return getattr(store.conn, name)
-
-        def execute(self, sql, args=()):
+        def execute(self, sql, args):
             self.queries += 1
-            assert sql.lstrip().upper().startswith(("SELECT ", "BEGIN", "COMMIT"))
+            assert sql.lstrip().upper().startswith("SELECT ")
             assert len(args) <= 999
             return store.conn.execute(sql, args)
 
     counted = CountQueries()
     assert keyframes.select(counted, frames, 1_000_000) == {frames[0][0]}
-    assert 1 <= counted.queries <= 12     # two batches
+    assert 1 <= counted.queries <= 3
     broken = sqlite3.connect(":memory:")
     try:
         with pytest.raises(sqlite3.OperationalError):
