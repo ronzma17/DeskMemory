@@ -179,6 +179,10 @@ def test_apps_you_sign_in_to(page, lang, note, login, got):  # noqa: F811
     page.evaluate("importHub()")
     page.wait_for_selector("[data-what=dida][data-do=undo]")
     assert rows()[0][:3] == ["滴答清单", page.evaluate("t('imAgainLogin')"), login]
+    state(page, offer=["google", *SIGN_IN], connected={"google": {**DONE, "denied": ["calendar"], "events": 0}})
+    page.evaluate("importHub()")
+    page.wait_for_selector("[data-what=google][data-do=undo]")
+    assert rows()[0][:3] == ["Google", page.evaluate("t('imMSNo', t('imGoogleCal'))"), login]                # you can still tick that box
     state(page, offer=SIGN_IN, connected={"todoist": {**DONE, "state": "denied"}})
     page.evaluate("importHub()")
     page.wait_for_selector("[data-what=todoist][data-do=undo]")

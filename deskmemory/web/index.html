@@ -4695,6 +4695,8 @@ const IMPORT_TEXT = {
     imApple: "Reminders and calendar",
     imAppleNote: "From this Mac, one click is enough",
     imMSNote: "To Do and Outlook calendar",
+    imGoogleNote: "Tasks and Google Calendar",
+    imGoogleCal: "Google Calendar",
     imTodos: "To-dos",
     imPhoneNote: "Reminders and calendar, one tap on your phone",
     imPhoneOn: "Updates when you open the iPhone app",
@@ -4786,6 +4788,8 @@ const IMPORT_TEXT = {
     imApple: "提醒事项和日历",
     imAppleNote: "这台 Mac 上的，点一次就好",
     imMSNote: "To Do 和 Outlook 日历",
+    imGoogleNote: "Tasks 和 Google 日历",
+    imGoogleCal: "Google 日历",
     imTodos: "待办",
     imPhoneNote: "提醒事项和日历，手机上点一次",
     imPhoneOn: "手机上打开时更新",
@@ -4877,6 +4881,8 @@ const IMPORT_TEXT = {
     imApple: "提醒事項和行事曆",
     imAppleNote: "這台 Mac 上的，點一次就好",
     imMSNote: "To Do 和 Outlook 行事曆",
+    imGoogleNote: "Tasks 和 Google 日曆",
+    imGoogleCal: "Google 日曆",
     imTodos: "待辦",
     imPhoneNote: "提醒事項和行事曆，手機上點一次",
     imPhoneOn: "手機上開啟時更新",
@@ -7069,6 +7075,7 @@ const IM_PHONE = IM_ICON(`<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><
 // [icon, title, note, while it's connecting: a title and what to do, the button]
 const IM_FROM = { apple: [IM_TODO, "imApple", "imAppleNote", "imRunApple", "imRunAppleNote", "imOne"],
   microsoft: [IM_MS, "Microsoft", "imMSNote", "imRunMS", "imRunMSNote", "imLogin"],
+  google: [IM_MS, "Google", "imGoogleNote", "imRunMS", "imRunMSNote", "imLogin"],
   iphone: [IM_PHONE, "iPhone", "imPhoneNote", "imRunPhone", "imRunPhoneNote", "imGo"],
   ...Object.fromEntries([["dida", "滴答清单"], ["ticktick", "TickTick"], ["todoist", "Todoist"]].map(([x, name]) =>
     [x, [IM_TODO, name, "imTodos", "imRunMS", "imRunTodosNote", "imLogin"]])) };
@@ -7089,7 +7096,8 @@ function imTrouble(source) {
   if (IM_FROM[source][5] === "imLogin") {
     const login = c && ["imLogin", "connect", source];
     if (c?.state === "signin") return [t("imAgainLogin"), login];
-    if (parts.length === 1) return [t("imMSNo", parts[0] === "calendar" ? t("imMSCal") : "To Do")];
+    const google = source === "google";        // at Google you can leave out a part: signing in again helps
+    if (parts.length === 1) return [t("imMSNo", parts[0] === "calendar" ? t(google ? "imGoogleCal" : "imMSCal") : google ? "Tasks" : "To Do"), google && login];
     return parts.length ? [t("imMSNo", t(IM_FROM[source][2])), login] : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
   }
   if (c ? parts.length === 2 : job === "denied") return [t("imDenied"), ["imOpenSet", "allow", "reminders"]];
@@ -7098,7 +7106,7 @@ function imTrouble(source) {
 const imMac = () => IS_MAC || imState.offer.includes("apple");
 // Until the iPhone app is in the App Store, only people who have it see the iPhone here.
 const imPhone = () => imState.scan || imState.offer.includes("iphone") || !!imState.connected.iphone;
-const imWhat = () => t("imCard" + (imMac() ? "Mac" : imState.offer.includes("microsoft") || imPhone() ? "Cal" : ""));
+const imWhat = () => t("imCard" + (imMac() ? "Mac" : ["microsoft", "google"].some(x => imState.offer.includes(x)) || imPhone() ? "Cal" : ""));
 const IM_DO = { connect: importConnect, undo: importUndo, ai: () => importAI(), phone: () => { importClose(); phonePage.open(); },
   allow: (what) => api("/api/system/open", { what:"mac_" + what }).catch(showErr),
   stop: (source) => imSend("stop", source).then(() => { toast(t("imStopped")); imPaint(); }).catch(() => toast(t("imFail"))) };
