@@ -56,6 +56,7 @@ from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
 from .crypto import decrypt_bytes
+from .live import Cut, Live
 from .notebook import Notebook
 from .notebook import keep as keep_memory
 from .privacy import PACE_PREFS, STORAGE_PREFS, SettingsBusy
@@ -3678,7 +3679,8 @@ class Api:
                 return {"error": "resume_busy"}
             if cancel_resume:
                 if chat:
-                    self._finish_turn(chat, dict(saved["turn"], error="resume_cancelled",
+                    turn = self._with(saved["turn"], (saved["checkpoint"] or {}).get("added", []))
+                    self._finish_turn(chat, dict(turn, error="resume_cancelled",
                                       points=saved["pause"]["points"], online=saved["online"]), resume_id)
                 self._paused.discard(resume_id)
                 return {"cancelled": True}
@@ -3694,38 +3696,142 @@ class Api:
         with self._progress_lock:
             progress = self._chat_progress.get(str(body.get("c", ""))) or {}
             wait = progress.get("_wait")
-            if not wait or wait["id"] != body.get("id"):
-                return {"ok": False}
+        if not wait or wait["id"] != body.get("id"):
+            return {"ok": False}
+        with progress["_live"].changed:
             wait["yes"] = body.get("yes") is True
-            wait["event"].set()
+            progress["_live"].changed.notify_all()
         return {"ok": True}
 
     def _approve_web(self, progress, wanted):
         """wanted: [{"page", "query"}], pages whose address the user hasn't given in this chat."""
-        wait = {"id": secrets.token_hex(8), "event": threading.Event(), "yes": False}
+        wait, live = {"id": secrets.token_hex(8)}, progress["_live"]
         stage = "confirm_pages" if len(wanted) > 1 else "confirm_page"
         with self._progress_lock:
             progress.update(stage=stage, confirm={"id": wait["id"], "wanted": wanted}, _wait=wait)
-        wait["event"].wait(WEB_CONFIRM_S)          # no reply: answer without the web
+        with live.changed:                         # no reply: answer without the web
+            live.changed.wait_for(lambda: "yes" in wait or live.cut or live.added, WEB_CONFIRM_S)
         with self._progress_lock:
             progress.pop("confirm", None)
             progress.pop("_wait", None)
             progress["stage"] = "review"
-            return wait["yes"]
+        return wait.get("yes", False)
 
-    def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off"):
-        progress = {"stage": "prepare", "tools": 0}
+    # ---- while the AI works on a question: stop it, or say something more (live.py)
+    def _follow(self, chat):
+        """From now on the page can see how far the answer is, stop it and add something."""
+        progress = {"stage": "prepare", "tools": 0, "_live": Live(), "_done": threading.Event()}
+        with self._progress_lock:
+            progress["_before"] = self._chat_progress.get(chat)
+            if chat:
+                self._chat_progress[chat] = progress
+        return progress
+
+    def ask_stop(self, body: dict) -> dict:
+        """ok False: there is nothing left to stop."""
+        with self._progress_lock:
+            progress = self._chat_progress.get(str(body.get("c", "")))
+        return {"ok": bool(progress) and progress["_live"].stop()}
+
+    def ask_add(self, body: dict) -> dict:
+        """More for the question that is being answered. now: the AI drops what it is doing for it. When the
+        answer is there already it is the next question, and the page gets that turn as "next"."""
+        chat, text = str(body.get("c", ""))[:40], str(body.get("text", "")).strip()
+        attach = body.get("attach") if isinstance(body.get("attach"), dict) else None
+        if not chat or not text and not attach:
+            raise ValueError("nothing to add")
+        item = {"text": text, "attach": attach, "file": self._attached(attach), "web": str(body.get("web", "")),
+                "model": str(body.get("model", ""))[:60]}
+        with self._progress_lock:
+            progress = self._chat_progress.get(chat)
+        if not progress or not progress["_live"].add(item, now=body.get("now") is True):
+            return {"ok": True, "next": self._go_on(chat, [item])}
+        with self.store.lock:                      # it shows up in the chat, also after a reload
+            if turn := progress.get("_turn"):
+                self._finish_turn(chat, dict(self._with(turn, progress["_live"].said), pending=True,
+                                             _request=progress["_request"]), progress["_request"])
+        return {"ok": True}
+
+    def _go_on(self, chat: str, items: list[dict]) -> dict:
+        """Ask what came too late for the last answer. The page follows it like any chat that is being answered."""
+        question, files = "\n\n".join(x["text"] for x in items if x["text"]), [x["attach"] for x in items if x["attach"]]
+        attach = {"name": ", ".join(str(f.get("name", "")) for f in files),
+                  "text": "\n\n".join(str(f.get("text", "")) for f in files)} if files else None
+        progress, turn, handle = self._follow(chat), self._new_turn(question, attach), secrets.token_hex(16)
+        with self.store.lock:
+            self._save_turn(chat, question, dict(turn, pending=True, _request=handle))
+            progress.update(_request=handle, _turn=turn)
+
+        def run():
+            try:
+                result = self._ask(question, chat, items[-1]["model"], attach, False, True, web=items[-1]["web"],
+                                   progress=progress, turn=turn)
+            except Exception as e:                 # a bug
+                from . import crash
+                crash.record(self.data_dir, e, "web")
+                result = {"error": str(e)}
+            if result.get("error") and not result.get("paused"):         # the chat may have it already
+                self._finish_turn(chat, {**self._with(turn, progress["_live"].said), "error": result["error"]}, handle)
+        threading.Thread(target=run, name="ask", daemon=True).start()
+        return {k: turn[k] for k in ("q", "att", "ts")}
+
+    @staticmethod
+    def _attached(attach: dict | None) -> str:
+        return (f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
+                if attach and attach.get("text") else "")
+
+    def _new_turn(self, question: str, attach: dict | None) -> dict:
+        """An attached text file stays with the chat, the way the AI gets it (redacted)."""
+        from . import addresses
+        links, text = {}, self._attached(attach)
+        addresses.hide(text, links)
+        return {"q": question, "att": (attach or {}).get("name", ""), "ts": time.time(),
+                **({"file": addresses.Addresses().given(text)} if text else {}),
+                **({"links": list(links.values())[:200]} if links else {})}
+
+    def _with(self, turn: dict, items: list[dict]) -> dict:
+        """A turn with what the user added to the question. "q" has all of it, "added" the later parts once more."""
+        turn = dict(turn)
+        for x in items:
+            more = self._new_turn(x["text"], x["attach"])
+            turn["q"] += "\n\n" + x["text"]
+            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"]}]
+            if more.get("file"):
+                turn["file"] = "\n\n".join(filter(None, [turn.get("file"), more["file"]]))
+            if more.get("links"):
+                turn["links"] = (turn.get("links", []) + more["links"])[:200]
+        return turn
+
+    def _paid_later(self, chat: str, ts: float, points: int) -> None:
+        """What a stopped answer has cost, when that is known only after the page has shown it."""
+        with self.store.lock, self.store.conn:
+            row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
+            turns = json.loads(row[0]) if row else []
+            for turn in turns:
+                if turn.get("ts") == ts:
+                    turn["points"] = (turn.get("points") or 0) + points
+                    self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
+        self._me = None
+
+    def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off", progress=None, turn=None):
+        """progress, turn: of a question that _go_on has begun."""
+        progress = progress or self._follow(chat)
+        before = progress.pop("_before")
+        if before and before["_live"].over:
+            before["_done"].wait(10)               # so that its answer goes along with this question
         try:
-            return self._answer(question, chat, model, attach, online, interactive, saved, web, progress)
+            return self._answer(question, chat, model, attach, online, interactive, saved, web, progress, turn)
         finally:
+            progress["_live"].over = True
             with self._progress_lock:          # only its own: another question may be under way by now
                 if self._chat_progress.get(chat) is progress:
                     del self._chat_progress[chat]
+            progress["_done"].set()
 
-    def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress):
+    def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun):
         from . import addresses, conversation
         from .__main__ import make_asker
-        from .ask import ProviderError, RelayProvider, scope
+        from .ask import Answer, ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
         from .learn import FIRST
@@ -3734,7 +3840,8 @@ class Api:
         cfg = self._settings()
         account = {}
         generation = self._paused.generation
-        handle = saved["pause"]["resume_id"] if saved else secrets.token_hex(16)
+        live = progress["_live"]
+        handle = saved["pause"]["resume_id"] if saved else progress.get("_request") or secrets.token_hex(16)
         explicit = interactive is True and bool(question.strip()) and cfg.ai_provider == "relay"
         if saved:
             if not explicit:
@@ -3767,14 +3874,22 @@ class Api:
         # keeps the choices it was sent with (they are in its checkpoint).
         features = account.get("features") or []
         asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
-        if "auto_web" in features and explicit and web == "auto":
-            asker.web = web
-            if account.get("web"):             # how much one question may look up, by the plan
-                asker.lookups = account["web"]
+        if "auto_web" in features and explicit:
+            live.offline = (saved["checkpoint"] or {}).get("web") != "auto" if saved else web != "auto"
+            if web == "auto":
+                asker.web = web
+                if account.get("web"):         # how much one question may look up, by the plan
+                    asker.lookups = account["web"]
         owner = ""
         if isinstance(provider, RelayProvider):
             owner = paused.session(provider.url, provider.key)
             provider.allow_pause = True
+            provider.can_stop = "stop" in features
+            live.alone = online or not provider.can_stop
+        if chat:
+            asker.live = provider.live = live
+            live.late = lambda points: (self._paid_later(chat, turn_info["ts"], points) if live.over else
+                                        setattr(provider, "spent", getattr(provider, "spent", 0) + points))
         if saved:
             if owner != saved["owner"] or generation != self._paused.generation:
                 return {"error": "resume_expired"}
@@ -3798,17 +3913,13 @@ class Api:
                     [time.strftime("%Y-%m-%d %H:%M", time.localtime(r["ts"])), r["app"], r["value"][:300]]
                     for r in clips if r["kind"] in ("text","code","url")], ensure_ascii=False)
         old = self.chat_get(chat, whole=True) if chat else None
-        turns = (old or {}).get("turns", [])
+        turns = [x for x in (old or {}).get("turns", []) if not begun or x.get("ts") != begun["ts"]]
         asker.addresses = addresses.of_chat(turns)
-        full, file, links = question, "", {}
-        if attach and attach.get("text"):
-            # An attached text file stays with the chat, the way the AI gets it (redacted).
-            file = f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
-            full += "\n\n" + file
-            addresses.hide(file, links)
-            file = asker.addresses.given(file)
-        history = [(x["q"], x["answer"], x["memory"]) if x.get("memory") else (x["q"], x["answer"])
-                   for x in turns if x.get("answer")]
+        file = self._attached(attach)
+        full = question + ("\n\n" + file if file else "")
+        turn_info = saved["turn"] if saved else begun or self._new_turn(question, attach)
+        history = [(x["q"], said, x["memory"]) if x.get("memory") else (x["q"], said)
+                   for x in turns if (said := conversation.answered(x))]
         # How much of a chat may go along. A server that doesn't say so gets the last few exchanges.
         size = (account.get("chat") if cfg.ai_provider == "relay" else conversation.OWN_KEY) if asker.assistant and chat else None
         if size:
@@ -3821,9 +3932,6 @@ class Api:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.chat = chat
-        att_name = (attach or {}).get("name", "") if attach else ""
-        turn_info = saved["turn"] if saved else {"q": question, "att": att_name, "ts": time.time(), **({"file": file} if file else {}),
-                                                 **({"links": list(links.values())[:200]} if links else {})}
         number = len(turns) + 1
         if saved and chat:
             number = next((i for i, t in enumerate(turns, 1) if t.get("resume_id") == handle), None)
@@ -3831,12 +3939,13 @@ class Api:
                 return {"error": "resume_expired"}
         if chat:
             progress["_request"] = handle
-            with self._progress_lock:
-                self._chat_progress[chat] = progress
             if not saved:
                 # 12-09: the question is saved the moment you send it (the chat shows up in the list
                 # right away, "answering…"), so leaving the page and coming back never loses it
-                self._save_turn(chat, question, dict(turn_info, pending=True, _request=handle))
+                with self.store.lock:
+                    progress["_turn"] = turn_info
+                    if not begun:
+                        self._save_turn(chat, question, dict(self._with(turn_info, live.said), pending=True, _request=handle))
                 if remember["learn"] and "auto_memory" in features:
                     self.memory.begin(turn_info["ts"])
                 if asker.assistant and explicit and number <= FIRST:
@@ -3858,10 +3967,15 @@ class Api:
                 a = asker.continue_ask(saved["checkpoint"])
             else:
                 a = asker.ask(full, history=history)
+        except Cut:                                  # while it searched the web the old way
+            a = Answer(text="", stopped=True, online=online)
         except Exception as e:                       # ProviderError, or anything: never leave it "answering"
+            rest = live.finish()
+            turn_info = self._with(turn_info, live.taken)
+            whole = self._with(turn_info, rest)
             if not getattr(e, "quota", None) and not getattr(e, "maintenance", False):
                 diagnostics.record(self.data_dir, "ai", e)
-            failure = {"error": str(e)}
+            failure = {"error": str(e), **{k: whole[k] for k in ("q", "added") if whole.get("added")}}
             if getattr(e, "quota", None) == "points":
                 failure.update(quota="points", points=getattr(provider, "spent", 0))
                 if owner:
@@ -3870,6 +3984,10 @@ class Api:
                                    required_points=getattr(e, "required_points", 20 if online else 1),
                                    resets_at=account.get("resets_at"),
                                    expires_at=min(expires, getattr(e, "expires_at", expires)))
+                    if not online:                   # the AI gets it when the question goes on
+                        asker.checkpoint["added"] = [{**x, "kept": True, "file": (text := asker.addresses.given(x["file"])),
+                                                      "attach": x["attach"] and dict(x["attach"], text=text.partition("\n")[2])}
+                                                     for x in rest]
                     state = dict(chat=chat, turn=turn_info, owner=owner, user=account.get("user"), pause=failure,
                                  model=provider.model, thinking=provider.thinking, online=online,
                                  ticket=provider.resume_id, checkpoint=None if online else asker.checkpoint)
@@ -3882,8 +4000,9 @@ class Api:
                     provider.resume_id or provider.spent == saved["pause"]["points"]):
                 # A failed connection or transient provider error leaves the
                 # original ticket usable. Never submit it on a retry timer.
-                return dict(saved["pause"], balance_unverified=True)
-            if chat and not self._finish_turn(chat, {**turn_info, **failure}, handle):
+                new = [x for x in live.taken + rest if not x.get("kept")]
+                return dict(saved["pause"], balance_unverified=True, **({"next": self._go_on(chat, new)} if new else {}))
+            if chat and not self._finish_turn(chat, {**whole, **failure}, handle):
                 self._paused.discard(handle)
                 return {"error": "resume_expired"}
             if saved and not failure.get("paused"):
@@ -3891,6 +4010,11 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
+        # What the user added has reached the AI, or else it is the next question. When they stopped the answer
+        # it stays where it is, except for what they wrote after that.
+        rest = live.finish()
+        go_on = [x for x in rest if not a.stopped or live.go_on and x.get("later")]
+        turn_info = self._with(turn_info, live.taken + [x for x in rest if x not in go_on])
         with self.store.lock:
             src = []
             for cid in a.sources:
@@ -3904,7 +4028,10 @@ class Api:
         out = {"clips": clips, "answer": a.text, "sources": src, "files": getattr(a, "files", []), "sites": getattr(a, "sites", []),
                "sent": a.sent, "steps": a.steps,
                "s": round(time.perf_counter() - t0, 1), "model": a.model,
-               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number, "ts": turn_info["ts"]}
+               "points": getattr(asker.provider, "spent", 0 if a.model == "DeskMemory" else None), "turn": number, "ts": turn_info["ts"],
+               **{k: turn_info[k] for k in ("q", "added") if turn_info.get("added")}}
+        if a.stopped:
+            out.update(stopped=True, model=a.model if a.text else "", points=out["points"] or (0 if owner else None))
         if online:
             out.update(online=True, widget=a.widget)
         if a.web:
@@ -3922,6 +4049,8 @@ class Api:
                 turn["memory"] = a.memory
             if online:
                 turn.update(online=True, widget=a.widget)
+            if a.stopped:
+                turn["stopped"] = True
             if a.web:
                 turn["web"] = a.web
             if mem:
@@ -3931,12 +4060,14 @@ class Api:
             done = self._finish_turn(chat, turn, handle)
             if done and asker.assistant and explicit and number <= FIRST:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
-            if done and explicit and not online and a.steps:
+            if done and explicit and not online and a.steps and not a.stopped:
                 if remember["learn"] and "auto_memory" in features:
                     self.memory.add(chat, turn["ts"])
                     out["noting"] = True       # the page looks again in a moment
                 if size:
                     self.memory.summarize(chat, size["short"])
+            if done and go_on:
+                out["next"] = self._go_on(chat, go_on)
         if saved:
             self._paused.discard(handle)
         return out
@@ -5149,6 +5280,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json({"players": api.recent_players()})
                 if url.path == "/api/ask/web":
                     return self._json(api.web_answer(body))
+                if url.path == "/api/ask/stop":
+                    return self._json(api.ask_stop(body))
+                if url.path == "/api/ask/add":
+                    return self._json(api.ask_add(body))
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],

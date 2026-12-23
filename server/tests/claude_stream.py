@@ -67,4 +67,4 @@ class Connection:
         return self
 
     def __exit__(self, *a):
-        pass
+        self.fp = None                         # closed, so there is nothing to hang up any more

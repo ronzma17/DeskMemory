@@ -29,13 +29,26 @@ QUESTION, ANSWER = 20_000, 60_000                 # characters of one message. L
 NOT_HERE = "(Some of what was said before this message is not included. search_this_chat finds it.)"
 
 KEPT = ("file", "links", "recap", "window")       # what a turn holds for the AI only: the page doesn't get it
+STOPPED = "[The user stopped this answer before it was finished.]"
 
 RECAP_TOKENS = 30_000                             # exchanges in one request for a summary (scope.MAX_RECAP with room to spare)
 RECAP_QUESTION, RECAP_FILE, RECAP_ANSWER = 8_000, 6_000, 14_000
 
 
+def answered(turn: dict) -> str:
+    """What the AI said in a turn, as far as it got. "" while there is no answer, or when it failed."""
+    said = str(turn.get("answer") or "")
+    return (said + "\n\n" + STOPPED).strip() if turn.get("stopped") else said
+
+
 def finished(turns: list[dict]) -> list[dict]:
-    return [t for t in turns if t.get("answer")]
+    return [t for t in turns if answered(t)]
+
+
+def first_asked(turn: dict) -> str:
+    """The question without what the user added to it while it was being answered."""
+    q = str(turn.get("q") or "")
+    return q[:len(q) - sum(len(x["q"]) + 2 for x in turn.get("added") or [])]
 
 
 def _cut(text: str, size: int) -> str:
@@ -45,7 +58,7 @@ def _cut(text: str, size: int) -> str:
 
 def _words(turn: dict) -> list[str]:
     """What was asked, the file that came with it, and the answer, without private numbers."""
-    answer = hide(str(turn["answer"]))
+    answer = hide(answered(turn))
     if not (turn.get("memory") or {}).get("general"):        # made without records: nothing to mask, only code to break
         answer = redact_for_ai(answer)
     return [redact_for_ai(hide(str(turn.get("q") or ""))), str(turn.get("file") or ""), answer]

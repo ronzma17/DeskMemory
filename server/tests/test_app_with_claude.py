@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -13,7 +14,7 @@ import pytest
 from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
-from server.tests.claude_stream import lines, streamed
+from server.tests.claude_stream import Connection, events, lines, streamed
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
 
@@ -30,6 +31,7 @@ class Refused(Exception):
 class Claude:
     def __init__(self, clock):
         self.clock, self.cache, self.log, self.down = clock, {}, [], []
+        self.hold, self.held = 0, []           # the next answer pauses after that many events, until it gets the rest
 
     def __call__(self, body, headers):
         try:
@@ -218,6 +220,8 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
         if "googleapis" in req.full_url:
             status, data = gemini(json.loads(req.data))
             return reply(req, status, json.dumps(data).encode())
+        if req.full_url == anthropic.URL + "/count_tokens":
+            return reply(req, 200, json.dumps({"input_tokens": scope.tokens(str(json.loads(req.data)["messages"]))}).encode())
         assert req.full_url == anthropic.URL, req.full_url
         if "max_uses" in str(json.loads(req.data).get("tools")):              # its web search and web fetch
             return reply(req, 200, online(json.loads(req.data), web_log))
@@ -225,6 +229,11 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
             return reply(req, 529, b'{"error": {"message": "overloaded"}}')
         body = json.loads(req.data)
         status, data = claude(body, {k.lower(): v for k, v in req.header_items()})
+        if claude.hold and body.get("tools") and status == 200:
+            sent, claude.hold, n = list(events(data)), 0, claude.hold
+            claude.held.append(Connection(*sent[:n]))
+            claude.held[-1].more = sent[n:]
+            return claude.held[-1]
         return reply(req, status, streamed(data) if status == 200 and body.get("stream") else json.dumps(data).encode())
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(time, "time", lambda: clock.now)
@@ -398,3 +407,78 @@ def test_a_link_is_read_and_the_chat_goes_on_from_the_cache(world):
     world.say("第9题", web="auto")
     out = world.say(f"第10题，查1次，用{call % FOUND}", web="auto")
     assert out["web"][0]["page"] == FOUND and FOUND in words(asked(out)[0]) and read_again(asked(out)[0]) < 1500
+
+
+# ---- while the AI is still working on it --------------------------------------------------------------------------
+@pytest.fixture
+def paused(world):
+    """paused(question, after): asks, and comes back when Claude has sent that many events of its answer."""
+    def ask(question, after):
+        out, n = {}, len(world.claude.held)
+        world.claude.hold = after
+        thread = threading.Thread(target=lambda: out.update(world.say(question)), daemon=True)
+        thread.start()
+        for _ in range(1000):
+            if len(world.claude.held) > n and world.claude.held[-1].rest.empty():
+                break
+            threading.Event().wait(.01)
+        claude = world.claude.held[-1]
+
+        def finish(go_on=False):
+            if go_on:
+                claude.give(*claude.more)
+            thread.join(20)
+            assert not thread.is_alive()
+            return out
+        return claude, finish
+    return ask
+
+
+def spent(world):
+    return world.r.usage.used(USER, world.r._points_period(world.r.plan_of(USER, world.r.account(USER))))
+
+
+def test_stopping_an_answer(world, paused):
+    whole = world.say("第1题")
+    before = spent(world)
+    claude, finish = paused("第2题", 12)
+    assert world.ask_stop({"c": "c"}) == {"ok": True}
+    out = finish()
+    assert claude.hung_up and out["stopped"] and "error" not in out
+    assert out["answer"] and whole["answer"].startswith(out["answer"]) and len(out["answer"]) < 100
+    assert 0 < out["points"] < whole["points"] and spent(world) == before + out["points"] and out["model"] == OPUS
+    out = world.say("第3题")
+    entry, = asked(out)
+    assert not entry["dropped"] and "第2题" in words(entry) and conversation.STOPPED in words(entry)
+    assert out["answer"] == whole["answer"] and [bool(t.get("stopped")) for t in world.chat_get("c")["turns"]] == [False, True, False]
+
+
+def test_adding_to_a_question_while_claude_looks_something_up(world, paused):
+    world.say("第1题")
+    claude, finish = paused("第2题，查2次发票", 3)
+    assert world.ask_add({"c": "c", "text": "只要今年的", "web": "off", "attach": {"name": "单子.txt", "text": "王芳 88 元"}}) == {"ok": True}
+    out = finish(go_on=True)
+    assert not claude.hung_up and "error" not in out and out["answer"].startswith("回答：") and "next" not in out
+    first, second, third = asked(out)
+    assert "只要今年的" not in words(first)
+    kinds = [b["type"] for b in second["messages"][-1]["content"]]
+    assert kinds == ["tool_result", "text", "text"] and scope.ADDED + "只要今年的" in words(second) and "王芳 88 元" in words(third)
+    assert not second["dropped"] and not third["dropped"] and third["read"] > read_again(third)      # and it's still in the cache
+    turn = world.chat_get("c")["turns"][-1]
+    assert turn["q"] == "第2题，查2次发票\n\n只要今年的" and turn["added"] == [{"q": "只要今年的", "att": "单子.txt"}]
+    assert "只要今年的" in words(asked(world.say("第3题"))[0])
+
+
+def test_interrupting_claude(world, paused):
+    world.say("第1题")
+    before = spent(world)
+    claude, finish = paused("第2题", 12)
+    world.ask_add({"c": "c", "text": "不对，是第5题", "web": "off"})
+    assert not claude.hung_up                                            # it waits its turn
+    world.ask_add({"c": "c", "text": "快点", "web": "off", "now": True})
+    out = finish()
+    assert claude.hung_up and "stopped" not in out and "error" not in out and out["answer"].startswith("回答：")
+    _, again = asked(out)
+    assert [b.get("text", "")[:len(scope.ADDED)] for b in again["messages"][-1]["content"]][-2:] == [scope.ADDED] * 2
+    assert again["dropped"] == 0 and spent(world) == before + out["points"]
+    assert world.chat_get("c")["turns"][-1]["q"] == "第2题\n\n不对，是第5题\n\n快点"

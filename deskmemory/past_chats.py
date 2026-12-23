@@ -9,6 +9,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
+from .conversation import answered, finished
 from .recall import _GRAMMAR, _STOP_PAIRS, _STOP_WORDS, _stem
 from .redact import redact_for_ai
 from .textnorm import normalize
@@ -88,7 +89,7 @@ def _when(ts: float) -> str:
 
 def _said(turn: dict) -> tuple[str, str]:
     """What was asked, with the file that came along, and the answer."""
-    return "\n".join(filter(None, [str(turn.get("q") or ""), turn.get("file")])), str(turn["answer"])
+    return "\n".join(filter(None, [str(turn.get("q") or ""), turn.get("file")])), answered(turn)
 
 
 def _shown(turn: dict, mask) -> tuple[str, str]:
@@ -132,7 +133,7 @@ def _chat(store, id: str) -> tuple[str, list[dict]]:
     """(title, the exchanges with an answer)"""
     with store.lock:
         row = store.conn.execute("SELECT title, turns FROM chats WHERE id = ?", (id,)).fetchone()
-    return (str(row[0] or ""), [t for t in json.loads(row[1]) if t.get("answer")]) if row else ("", [])
+    return (str(row[0] or ""), finished(json.loads(row[1]))) if row else ("", [])
 
 
 def read(store, id: str, part=None, *, mask=redact_for_ai) -> dict:
@@ -200,7 +201,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "", whole: 
         chats.sort(key=lambda c: -sum(rare[w] for w in c[2]))            # of equals the latest: the sort is stable
     out, days = [], []
     for id, title, _, raw in chats[:READ]:
-        turns = [t for t in json.loads(raw) if t.get("answer")]
+        turns = finished(json.loads(raw))
         turns = turns[:0 if whole else -IN_CONTEXT] if id == chat else turns
         times = [float(t.get("ts") or 0) for t in turns]
         there = [i for i, ts in enumerate(times) if (first is None or ts >= first) and (last is None or ts < last)]

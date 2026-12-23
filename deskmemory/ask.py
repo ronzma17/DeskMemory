@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import secrets
 import threading
 import time
 import re
@@ -40,6 +41,7 @@ from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 
 from .addresses import Addresses
 from .crypto import _protect, _unprotect
+from .live import Cut, Live
 from .redact import redact_data, redact_for_ai, redact_snippet
 
 AI_KEY_FILE = "ai_key.dpapi"
@@ -118,6 +120,7 @@ class GeminiProvider:
         # newest models were "experiencing high demand" on the free tier).
         self.fallbacks: list[str] | None = None   # filled on first need
         self.on_switch = lambda old, new: None
+        self.live: Live | None = None             # the question it works on, if the user can stop it
 
     def _post(self, url: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
@@ -162,7 +165,11 @@ class GeminiProvider:
         return True
 
     def _generate(self, body: dict) -> dict:
-        return self._post(f"{self.BASE}/models/{self.model}:generateContent", body)
+        url = f"{self.BASE}/models/{self.model}:generateContent"
+        return self.live.do(lambda: self._post(url, body)) if self.live else self._post(url, body)
+
+    def _wait(self, seconds: float) -> None:
+        self.live.pause(seconds) if self.live else time.sleep(seconds)
 
     def list_models(self) -> list[str]:
         r = self._post(f"{self.BASE}/models?pageSize=200")
@@ -172,7 +179,6 @@ class GeminiProvider:
     def step(self, system: str, contents: list, tools: list | None, retries: int = 2) -> dict:
         """One round: send the conversation, get the model's next content back.
         Busy / overloaded answers are retried after 2 s, then 6 s."""
-        import time
         for attempt in range(retries + 2):
             body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents}
             if tools:
@@ -191,7 +197,7 @@ class GeminiProvider:
                     # can be better or the reply got lost on the way.
                     if attempt or getattr(e, "quota", None) or e.code not in (429, 500, 502, 503) and not getattr(e, "lost", False):
                         raise
-                    time.sleep(3)
+                    self._wait(3)
                     continue
                 if e.code == 400 and self.thinking and "think" in str(e).lower():
                     self.thinking = None          # this model doesn't take thinkingLevel
@@ -201,7 +207,7 @@ class GeminiProvider:
                     if e.code in (404, 503, 504) and self._switch_model():
                         return self.step(system, contents, tools, retries)
                     raise
-                time.sleep(2 if attempt == 0 else 6)
+                self._wait(2 if attempt == 0 else 6)
         issue = r.get("incomplete") or scope.reply_issue(r)
         if issue:
             # Never put the raw provider envelope (which can include private
@@ -224,8 +230,19 @@ class RelayProvider(GeminiProvider):
         self.counting = threading.Lock()   # points of lookups that run at the same time
         self.lengths = None                # the versions of a long chat it may choose from (conversation.py)
         self.sent = None                   # and which one it took: {"length", "keep", "as"}
+        self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
 
-    def _post(self, url: str, body: dict | None = None) -> dict:
+    def _send(self, url: str, body: dict) -> dict:
+        """A request that the user can stop. What it has cost until then is charged like any other reply."""
+        if not self.live:
+            return self._post(url, body)
+        if not self.can_stop:
+            return self.live.do(lambda: self._post(url, body))
+        name = {"id": secrets.token_hex(16)}
+        return self.live.do(lambda: self._post(url, {**body, **name}),
+                            lambda: self._post(f"{self.url}/v1/stop", name, timeout=10).get("ok"))
+
+    def _post(self, url: str, body: dict | None = None, timeout: float | None = None) -> dict:
         req = urllib.request.Request(
             url, data=json.dumps(body, ensure_ascii=False).encode("utf-8", "surrogatepass") if body is not None else None,
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
@@ -233,7 +250,7 @@ class RelayProvider(GeminiProvider):
                      "X-TZ-Offset": str(time.localtime().tm_gmtoff or 0)},
             method="POST" if body is not None else "GET")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:
@@ -313,7 +330,11 @@ class RelayProvider(GeminiProvider):
         if self.allow_pause and not extra:
             payload = ({"allow_pause": True, "resume_id": self.resume_id} if self.resume_id
                        else dict(payload, allow_pause=True))
-        r = self._post(f"{self.url}/v1/" + ("web-search" if web else "step"), payload)
+        try:
+            r = self._send(f"{self.url}/v1/" + ("web-search" if web else "step"), payload)
+        except Cut:
+            self.resume_id = ""            # of an answer that was being held for more points
+            raise
         self.resume_id = ""
         self.sent = r.get("sent")
         self.model = r.get("model", self.model)
@@ -328,6 +349,8 @@ class RelayProvider(GeminiProvider):
         elif (r.get("points_limit") is not None and r.get("points_used", 0) >= r["points_limit"]
               and not r.get("credits")):
             self.quota_reached = "points"
+        if r.get("stopped"):
+            raise Cut("".join(p.get("text", "") for p in r["response"]["candidates"][0]["content"]["parts"]))
         return r["response"]
 
     def public_search(self, query: str) -> dict:
@@ -339,12 +362,14 @@ class RelayProvider(GeminiProvider):
         return self._online("open-page", {"url": url, "look_for": look_for})
 
     def _online(self, what: str, body: dict) -> dict:
-        r = self._post(f"{self.url}/v1/{what}", body)
+        r = self._send(f"{self.url}/v1/{what}", body)
         with self.counting:
             self.spent = getattr(self, "spent", 0) + int(r.get("points") or 0)
             if (r.get("points_limit") is not None and r.get("points_used", 0) >= r["points_limit"]
                     and not r.get("credits")):
                 self.quota_reached = "points"
+        if r.get("stopped"):
+            raise Cut()
         return r
 
     def remember(self, body: dict) -> dict:
@@ -389,7 +414,10 @@ class Answer:
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
     window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
+    stopped: bool = False                                  # by the user, so the text may end in the middle or be empty
 
+
+INTERRUPTED = {"error": "the user interrupted this. See what they added"}
 
 DATE_RULE = re.compile(r"- Questions about a time.*?Say the date range you used in the answer.\n",
                        re.S)
@@ -643,6 +671,7 @@ class Asker:
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
         self.window: dict = {}              # how much of it went along
         self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
+        self.live = Live()                  # how the user stops the answer or adds something to the question
         self.tools = TOOLS
         if not dates:
             self.tools = json.loads(json.dumps(TOOLS))
@@ -822,9 +851,10 @@ class Asker:
             allowed = self.approve_web([{k: row[k] for k in ("page", "query")} for row in asked])
             self.waited += time.monotonic() - t0
             if not allowed:
+                cut = self.live.cut or bool(self.live.added)         # they said something instead
                 for row in asked:
-                    row["declined"] = True
-                told.update((i, {"error": "the user chose not to open this; answer without it"})
+                    row.update({"failed": "stopped"} if cut else {"declined": True})
+                told.update((i, INTERRUPTED if cut else {"error": "the user chose not to open this; answer without it"})
                             for i, row, ask in jobs if ask)
                 jobs = [job for job in jobs if not job[2]]
         if jobs:
@@ -835,7 +865,7 @@ class Asker:
                 try:
                     return (self.provider.open_page(row["page"], row["query"]) if "page" in row
                             else self.provider.public_search(row["query"]))
-                except ProviderError as e:
+                except (ProviderError, Cut) as e:
                     return e
             with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
                 for (i, row, _), found in zip(jobs, pool.map(look, jobs)):
@@ -856,7 +886,8 @@ class Asker:
             return {"error": "say what to look for" if page else "empty query"}
         row = {"page": url, "query": words, "sites": []} if page else {"query": words, "sites": []}
         earlier = [w for w in ans.web if ("page" in w) == page]
-        if any(w["query"].casefold() == words.casefold() and w.get("page") == row.get("page") for w in earlier):
+        if any(w["query"].casefold() == words.casefold() and w.get("page") == row.get("page")
+               and w.get("failed") != "stopped" for w in earlier):
             return {"error": "already looked up; use the earlier result"}
         if len(earlier) >= self.lookups["pages" if page else "searches"]:
             return {"error": f"no more web {'pages' if page else 'searches'} for this question; answer now"}
@@ -870,6 +901,9 @@ class Asker:
             ans.memory["searches"].append(log)
         else:
             ans.memory["more_searches"] = True
+        if isinstance(found, Cut):
+            log["error"], row["failed"] = True, "stopped"
+            return INTERRUPTED
         if isinstance(found, ProviderError):
             log["error"], short = True, getattr(found, "quota", None)
             row["failed"] = "points" if short else "error"
@@ -879,14 +913,18 @@ class Asker:
                  if isinstance(s, dict) and re.match(r"https?://" if page else "https://", str(s.get("url", "")))][:8]
         text = str(found.get("text") or "") if sites else ""
         log["returned"] = len(sites) if text else 0
-        if not text:
-            if page:
-                row["failed"] = "unread"
-                return {"error": "this page can't be read. It may need a sign-in or keep programs out. Don't guess what it says"}
-            return {"results": [], "hint": "nothing reliable found on the web"}
-        row["sites"] = sites
+        if page and not text:
+            row["failed"] = "unread"
+            return {"error": "this page can't be read. It may need a sign-in or keep programs out. Don't guess what it says"}
         shown = [{"title": s["title"], "url": self.addresses.note(s["url"])} for s in sites]
-        return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown}]}
+        if not text:
+            return {"results": [], "hint": "nothing reliable found on the web", **(
+                {"pages": shown, "hint": "the summaries of these pages don't answer it. If one of them could, open it "
+                                         "instead of searching again"} if shown and self.lookups["pages"] else {})}
+        row["sites"] = sites
+        # Without citations it isn't known which page says what. The answer may still use it.
+        loose = {} if found.get("cited", True) else {"note": "it doesn't say which of these pages a fact is from"}
+        return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown, **loose}]}
 
     def _tool_output(self, tool, args, ans, alternatives):
         if tool in scope.MEMORY_NAMES:
@@ -1076,7 +1114,7 @@ class Asker:
         before = redact_for_ai(history[-1][0]) if earlier and history else pairs[-1][0] if pairs else ""
         previous = f"(follow-up to: {before[:600]})\n" if before else ""
         return self.continue_ask(dict(
-            contents=contents, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
+            contents=contents, asked=len(contents) - 1, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off",
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
@@ -1107,7 +1145,8 @@ class Asker:
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
                  + (scope.LONG_CHAT_TOOLS if long else []))
         self.waited = 0.0
-        alternatives = state["alternatives"]
+        alternatives, live = state["alternatives"], self.live
+        live.added[:0] = state.pop("added", [])          # it came when the question was about to be paused
         ans = Answer(**state["answer"])
         state["answer"], self.window = vars(ans), ans.window
         for site in (s for row in ans.web for s in row["sites"]):
@@ -1126,13 +1165,19 @@ class Asker:
                 if getattr(e, "quota", None) or getattr(self.provider, "resume_id", ""):
                     raise
                 # Otherwise the cheap one tries.
+            except Cut:
+                pass                           # the loop sees why
             self.provider.model = auto["hard" if kind == "HARD" else "simple"]
             state["classifier"] = None
             self.say(f"auto: {kind.lower()} question -> {self.provider.model}")
         ans.model = getattr(self.provider, "model", "")
         most, seconds, more = (LONG_STEPS, LONG_SECONDS, 2) if self.assistant else (MAX_STEPS, MAX_SECONDS, 0)
-        for step in range(state["step"], most + more + 1):
+        step = state["step"]
+        while step <= most + more:
             state["step"] = ans.steps = step
+            if live.stopped:
+                ans.stopped = True
+                break
             late = time.monotonic() - started - self.waited > seconds
             if late and not self.assistant:
                 ans.text = scope.localized(
@@ -1145,6 +1190,8 @@ class Asker:
                 # the local records until the user explicitly resumes.
                 raw = reply = contents[-1]
             else:
+                if not getattr(self.provider, "resume_id", ""):      # an answer held for more points knows nothing of it
+                    self._take_added(state, ans)
                 last = step >= most or late
                 # The AI service has the chat in its cache together with the tools. Without them it would read
                 # all of it again, so the assistant keeps them in its last round, unless it goes on searching.
@@ -1156,7 +1203,15 @@ class Asker:
                 t0 = time.monotonic()
                 self.on_stage("request" if step == 1 else "review")
                 self.say(f"[{step}] asking the AI...")
-                raw = self._round(system, offer, state, ans)
+                try:
+                    raw = self._round(system, offer, state, ans)
+                except Cut as cut:
+                    if not live.stopped:
+                        continue               # again, with what the user has added
+                    ans.stopped, ans.model = True, getattr(self.provider, "model", "")
+                    if not (text := _whole_marks(cut.text)):
+                        break
+                    raw = {"role": "model", "parts": [{"text": text}]}
                 self.say(f"    answered in {time.monotonic() - t0:.1f} s")
                 ans.model = getattr(self.provider, "model", "")
                 reply = _model_reply(raw)
@@ -1182,6 +1237,9 @@ class Asker:
                     ans.text = self.addresses.real(_known_citations(ans.text, contents))
                 if ans.text == scope.redirect(prompt, self.lang):
                     ans.memory["blocked"] = True
+                break
+            if live.stopped:                   # so what it asks for is not looked up, or remembered, any more
+                ans.stopped = True
                 break
             if isinstance(self.provider, RelayProvider) and getattr(self.provider, "quota_reached", "") == "points":
                 error = ProviderError("AI quota reached", 429)
@@ -1212,6 +1270,7 @@ class Asker:
                     resp["id"] = c["id"]
                 parts.append({"functionResponse": resp})
             contents.append({"role": "user", "parts": parts})
+            step += 1
         ans.sources = cited_ids(ans.text)
         low = ans.text.lower()
         ans.files = [f for k, f in self._seen_files.items() if k and k in low][:8]
@@ -1222,6 +1281,19 @@ class Asker:
             ans.memory["pages"] = [self.addresses.note(url) for url in dict.fromkeys(pages)][:6]
         return ans
 
+    def _take_added(self, state: dict, ans: Answer) -> None:
+        """What the user has added since the last round goes to the AI as part of the same question."""
+        for item in self.live.take():
+            text = self.addresses.given(item["text"]) if self.assistant else redact_for_ai(item["text"])
+            state["contents"].append({"role": "user", "parts": [{"text": scope.ADDED + text}]})
+            ans.sent.append({"what": "added", "text": text})
+            if item.get("file"):
+                file = self.addresses.given(item["file"])
+                state["contents"][-1]["parts"].append({"text": file})
+                ans.sent.append({"what": "attachment", "text": file})
+                ans.memory["attachment"] = True
+            if item.get("web") == "off":       # its tools stay, or the AI service would have to read all of it again
+                self.web = state["web"] = "off"
 
     def _round(self, system: str, tools: list | None, state: dict, ans: Answer) -> dict:
         """One request. The first one of a question settles how much of a long chat goes along: `contents` is
@@ -1233,7 +1305,8 @@ class Asker:
         def settle(took):
             if not ans.window:
                 ans.window.update(took["window"])
-                said = ["\n".join(p["text"] for p in m["parts"]) for m in contents[took["skip"]:-1]]
+                asked = state.get("asked", len(contents) - 1)
+                said = ["\n".join(p["text"] for p in m["parts"]) for m in contents[took["skip"]:asked]]
                 ans.sent[:0] = ([{"what": "summary of this chat", "text": took["head"]}] if took["head"] else []) + [
                     {"what": "earlier in this chat", "text": f"Q: {q}\nA: {a}"} for q, a in zip(said[::2], said[1::2])]
             contents[:] = scope.shortened(contents, took)
@@ -1243,11 +1316,17 @@ class Asker:
         offered = [{"skip": v["skip"], "head": v["head"], "warm": {
             model: {"idle": max(0, round(began - read["at"], 1)), "keep": read["keep"], "as": read["as"]}
             for model, read in v["reads"].items()}} for v in versions]
+        reply = cut = None
         if isinstance(provider, RelayProvider):
             if provider.resume_id:
                 began = 0                      # an answer from when the question was paused, not a new one
             provider.lengths, provider.sent = offered, None
-            reply = provider.step(system, contents, tools, retries=1)
+            try:
+                reply = provider.step(system, contents, tools, retries=1)
+            except Cut as e:
+                if not provider.sent:          # there was no reply at all
+                    raise
+                cut = e
             sent = provider.sent or {"length": 0, "keep": 300, "as": ""}
             settle(versions[sent["length"]])
         else:                                  # the user's own AI key: no server in between that could choose
@@ -1259,7 +1338,14 @@ class Asker:
             read = {"at": began, "keep": sent["keep"], "as": sent["as"]}
             versions[0]["reads"] = {model: read}
             ans.window.update(read, model=model, memory=bool(self.notebook))
+        if cut:
+            raise cut
         return reply
+
+
+def _whole_marks(text: str) -> str:
+    """An answer that ends in the middle, without half a citation or half a list of memories."""
+    return re.sub(r"\s*\[(?:#|mem)[^\]\n]*\Z", "", text).rstrip()
 
 
 def _known_citations(text: str, contents: list) -> str:

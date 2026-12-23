@@ -289,7 +289,7 @@ class Learner:
         with self.store.lock:
             row = self.store.conn.execute("SELECT title, turns FROM chats WHERE id = ?", (chat,)).fetchone()
         turns = json.loads(row[1] or "[]") if row else []
-        if not turns or row[0] != str(turns[0].get("q") or "").strip()[:80]:
+        if not turns or row[0] != conversation.first_asked(turns[0]).strip()[:80]:
             return []
         out, masked = [], lambda text, size: redact_for_ai(hide(str(text or "")[:2000])).strip()[:size]
         for t in turns[:FIRST]:
@@ -368,7 +368,7 @@ class Learner:
     @staticmethod
     def _telling(turn: dict) -> str:
         """What the user says for themselves in a turn. "" when there is nothing to learn from it."""
-        if not turn.get("answer") or turn.get("online"):
+        if not turn.get("answer") or turn.get("online") or turn.get("stopped"):
             return ""
         said = own_words(str(turn.get("q") or ""))
         # "Forget that I..." must not teach it the same thing again.
