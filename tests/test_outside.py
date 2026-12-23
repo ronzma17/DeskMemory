@@ -350,6 +350,8 @@ def test_reading_microsoft(monkeypatch, tmp_path, new_york):
                   "reminderDateTime": utc("2026-12-24T14:30:00"), "body": {"contentType": "html", "content": "<p>Ask &amp; send</p>"}},
                  {"id": "t2", "title": "Plain", "importance": "normal", "body": {"contentType": "text", "content": "a < b"}}]},
              "/me/todo/lists/L=/tasks/old": {"id": "old", "status": "completed"},
+             "/me/todo/lists/L=/tasks/left out": {"id": "left out", "title": "Still open", "status": "notStarted"},
+             "/me/todo/lists/L=/tasks/gone": 404,
              "/me/todo/lists": {"value": [{"id": "L=", "displayName": "Tasks", "wellknownListName": "defaultList"},
                                           {"id": "F", "displayName": "Flagged", "wellknownListName": "flaggedEmails"}]},
              "/me/calendars/C/calendarView": {"value": [
@@ -362,13 +364,13 @@ def test_reading_microsoft(monkeypatch, tmp_path, new_york):
              "/me/calendars": {"value": [{"id": "C", "name": "Calendar", "hexColor": "#0078d4"}]}}
     calls = graph(monkeypatch, pages)
     questions = lambda: [x for x in calls if "/calendarView?" in x]  # noqa: E731
-    r = microsoft.read(tmp_path, "ab", {"old": "L=", "gone": "L=", "t1": "L=", "far": "other list"})
+    r = microsoft.read(tmp_path, "ab", {"old": "L=", "gone": "L=", "left out": "L=", "t1": "L=", "far": "other list"})
     assert len(questions()) == 7 and all("$select=" + microsoft.EVENT + "&" in x for x in questions())
     a, b = r["window"]
     assert f"startDateTime={microsoft._utc(a)}&" in questions()[0] and f"endDateTime={microsoft._utc(b)}&" in questions()[-1]
     assert (r["state"], r["denied"], r["done"], len(r["lists"])) == ("ok", [], {"old"}, 1)
-    a, b = r["lists"][0]["items"]
-    assert (a["due"], a["time"], a["priority"], a["notes"]) == ("2026-12-24", "09:30", 3, "Ask & send") and (b["due"], b["notes"]) == ("", "a < b")
+    a, b, c = r["lists"][0]["items"]
+    assert c["id"] == "left out" and (a["due"], a["time"], a["priority"], a["notes"]) == ("2026-12-24", "09:30", 3, "Ask & send") and (b["due"], b["notes"]) == ("", "a < b")
     assert [(e["title"], e["item"], e["day"], e["last_day"], e["color"]) for e in r["events"]] == [
         ("Standup", "s", "", "", "#0078d4"), ("Holiday", "e2", "2026-12-25", "2026-12-25", "#0078d4")]
     assert datetime.fromtimestamp(r["events"][0]["start"]).strftime("%H:%M") == "09:00"
@@ -409,9 +411,10 @@ def test_answers_come_compressed_and_a_busy_server_is_asked_again(monkeypatch):
 @pytest.mark.parametrize("todo, calendar, state, denied", [
     (403, 403, "denied", ["reminders", "calendar"]), (401, 401, "denied", ["reminders", "calendar"]), (403, None, "ok", ["reminders"]),
     (None, 401, "ok", ["calendar"]), (None, 404, "ok", ["calendar"]),        # an account without Outlook: its to-dos still come
-    (500, None, "ok", []), (None, 503, "ok", []), (500, 403, "error", None)])
+    (500, None, "ok", []), (None, 503, "ok", []), (500, 403, "error", None), (None, {"value": []}, "ok", [])])
 def test_microsoft_says_no(monkeypatch, tmp_path, todo, calendar, state, denied):
-    graph(monkeypatch, {"/me/todo/lists": todo or {"value": []}, "/me/calendars": calendar or {"value": []}})
+    graph(monkeypatch, {"/me/todo/lists": todo or {"value": []}, "/me/calendars/C": {"value": []},
+                        "/me/calendars": calendar or {"value": [{"id": "C"}]}})
     r = microsoft.read(tmp_path, "ab", {})
     assert (r["state"], r.get("denied")) == (state, denied)
     if state == "ok":

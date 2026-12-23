@@ -111,6 +111,13 @@ def test_reading_a_mac(monkeypatch):
     assert [(e["title"], e["item"], e["calendar"]) for e in r["events"]] == [("Standup", "m/L", "Reminders")]
 
 
+def test_calendars_that_are_still_loading_do_not_empty_our_copy(monkeypatch):
+    fake_eventkit(monkeypatch, {0: 3, 1: 3}, events=[ek("1", "m", "Standup")])
+    monkeypatch.setattr(sys.modules["EventKit"].EKEventStore, "calendarsForEntityType_", lambda self, kind: None)
+    r = mac_eventkit.read(ask=False, since=0)
+    assert (r["state"], r["lists"], r["events"]) == ("ok", [], None)
+
+
 def test_a_mac_asks_only_when_you_clicked(monkeypatch):
     asked = fake_eventkit(monkeypatch, {0: 0, 1: 0}, [ek("1", "a", "One")])
     assert mac_eventkit.read(ask=False, since=0) == {"state": "ask", "denied": ["reminders", "calendar"]} and not asked

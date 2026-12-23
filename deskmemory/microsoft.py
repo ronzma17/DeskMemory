@@ -219,8 +219,8 @@ def _todos(token: str, waiting: dict) -> tuple[list, set]:
     for x, tasks in _open(places, lambda key: _all(f"/me/todo/lists/{key}/tasks", token, **{"$filter": "status ne 'completed'"})):
         lists.append({"id": x["id"], "name": x.get("displayName") or "", "default": x.get("wellknownListName") == "defaultList",
                       "items": [_task(t) for t in tasks]})
-    here, homes = {r["id"] for x in lists for r in x["items"]}, {x["id"] for x in lists}
-    for item, home in waiting.items():                          # not open any more: finished, or deleted?
+    here, homes = {r["id"] for x in lists for r in x["items"]}, {x["id"]: x for x in lists}
+    for item, home in waiting.items():                          # not among the open ones: finished, or deleted?
         if item in here or home not in homes:
             continue
         try:
@@ -231,6 +231,8 @@ def _todos(token: str, waiting: dict) -> tuple[list, set]:
             continue
         if t.get("status") == "completed":
             done.add(item)
+        else:                                                   # neither: Microsoft sometimes leaves some out of a list
+            homes[home]["items"].append(_task(t))
     return lists, done
 
 
@@ -238,7 +240,7 @@ def _utc(local: datetime) -> str:
     return local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _events(token: str, window: tuple[datetime, datetime]) -> list[dict]:
+def _events(token: str, window: tuple[datetime, datetime]) -> list[dict] | None:
     a, b = window
     parts = [(a + timedelta(days=n), min(b, a + timedelta(days=n + WINDOW))) for n in range(0, (b - a).days, WINDOW)]
     out = {}
@@ -256,7 +258,7 @@ def _events(token: str, window: tuple[datetime, datetime]) -> list[dict]:
                                   calendar=c.get("name") or "", color=c.get("hexColor") or "",
                                   place=(e.get("location") or {}).get("displayName") or "", url=e.get("webLink") or "")
             out[found["id"]] = found
-    return list(out.values())
+    return list(out.values()) if calendars else None           # everybody has one: this answer isn't complete
 
 
 def read(data_dir, conn: str, waiting: dict, full: bool = True) -> dict:

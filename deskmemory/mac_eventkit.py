@@ -163,9 +163,8 @@ def read(ask: bool, since: float) -> dict:
                 out["lists"] = list(lists.values())
                 out["done"] = {str(x.calendarItemExternalIdentifier() or x.calendarItemIdentifier()) for x in finished}
         if may[EVENT]:
-            out["events"] = []
             calendars = list(store.calendarsForEntityType_(EVENT) or ())
-            if calendars:
+            if calendars:                                  # none at all: the Mac is still loading them
                 a, b = outside.span(datetime.now())
                 out["events"] = _events(store.eventsMatchingPredicate_(store.predicateForEventsWithStartDate_endDate_calendars_(
                     when(a.timestamp()), when(b.timestamp()), calendars)) or (), {})
