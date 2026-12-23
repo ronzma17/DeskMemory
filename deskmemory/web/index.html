@@ -4703,9 +4703,9 @@ for (const [lang, words] of Object.entries(PRIVACY_TEXT)) Object.assign(I18N[lan
 const IMPORT_TEXT = {
   "en": {
     imT: "Bring in what you already have",
-    imCard: "To-dos, memories from other AIs, and browsing history",
-    imCardCal: "To-dos, calendar, memories from other AIs, and browsing history",
-    imCardMac: "Reminders, calendar, memories from other AIs, and browsing history",
+    imCard: "To-dos and memories from other AIs",
+    imCardCal: "To-dos, calendar, and memories from other AIs",
+    imCardMac: "Reminders, calendar, and memories from other AIs",
     imGo: "Import",
     imStart: "Start",
     imLater: "Not now",
@@ -4748,7 +4748,6 @@ const IMPORT_TEXT = {
     imDenied: "DeskMemory isn’t allowed to read Reminders and Calendar. Allow it in System Settings, then try again.",
     imOpenSet: "Open System Settings",
     imFail: "Couldn’t import. Please try again.",
-    imOff: "Turn on recording in Settings → Privacy first.",
     imOneT: "Bring in your reminders and calendar",
     imOneNote: "One click is enough. Google and Outlook events come along if they’re in this Mac’s Calendar.",
     imOne: "Import now",
@@ -4788,7 +4787,6 @@ const IMPORT_TEXT = {
     imStopped: "Updates stopped. What was imported stays.",
     imAgainLogin: "Sign in again to keep it up to date",
     imAskAgain: "Not allowed on this Mac yet. Import again to keep it up to date.",
-    imWebGo: "Import browsing history",
     imEvents: "Events",
     imAllDay: "All day",
     imItems: "{0} item(s)",
@@ -4796,9 +4794,9 @@ const IMPORT_TEXT = {
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
-    imCard: "待办、其他 AI 的记忆、浏览记录",
-    imCardCal: "待办、日历、其他 AI 的记忆、浏览记录",
-    imCardMac: "提醒事项、日历、其他 AI 的记忆、浏览记录",
+    imCard: "待办、其他 AI 的记忆",
+    imCardCal: "待办、日历、其他 AI 的记忆",
+    imCardMac: "提醒事项、日历、其他 AI 的记忆",
     imGo: "导入",
     imStart: "开始",
     imLater: "以后再说",
@@ -4841,7 +4839,6 @@ const IMPORT_TEXT = {
     imDenied: "DeskMemory 还没有读取提醒事项和日历的权限。请在系统设置里允许，然后重试。",
     imOpenSet: "打开系统设置",
     imFail: "未能导入，请重试。",
-    imOff: "请先在「设置 → 隐私」里开启记录。",
     imOneT: "把提醒事项和日历带过来",
     imOneNote: "点一次就好，Google、Outlook 的日程只要已加到这台 Mac 的日历里，也会一起带来",
     imOne: "一键导入",
@@ -4881,7 +4878,6 @@ const IMPORT_TEXT = {
     imStopped: "已停止更新，导入的内容会保留。",
     imAgainLogin: "需要重新登录才能继续更新",
     imAskAgain: "这台 Mac 还没有允许读取，再导入一次就能继续更新。",
-    imWebGo: "导入浏览记录",
     imEvents: "日程",
     imAllDay: "全天",
     imItems: "{0} 项",
@@ -4889,9 +4885,9 @@ const IMPORT_TEXT = {
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
-    imCard: "待辦、其他 AI 的記憶、瀏覽紀錄",
-    imCardCal: "待辦、行事曆、其他 AI 的記憶、瀏覽紀錄",
-    imCardMac: "提醒事項、行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imCard: "待辦、其他 AI 的記憶",
+    imCardCal: "待辦、行事曆、其他 AI 的記憶",
+    imCardMac: "提醒事項、行事曆、其他 AI 的記憶",
     imGo: "匯入",
     imStart: "開始",
     imLater: "以後再說",
@@ -4934,7 +4930,6 @@ const IMPORT_TEXT = {
     imDenied: "DeskMemory 還沒有讀取提醒事項和行事曆的權限。請在系統設定裡允許，然後重試。",
     imOpenSet: "開啟系統設定",
     imFail: "未能匯入，請重試。",
-    imOff: "請先在「設定 → 隱私」裡開啟記錄。",
     imOneT: "把提醒事項和行事曆帶過來",
     imOneNote: "點一次就好，Google、Outlook 的行程只要已加到這台 Mac 的行事曆裡，也會一起帶來",
     imOne: "一鍵匯入",
@@ -4974,7 +4969,6 @@ const IMPORT_TEXT = {
     imStopped: "已停止更新，匯入的內容會保留。",
     imAgainLogin: "需要重新登入才能繼續更新",
     imAskAgain: "這台 Mac 還沒有允許讀取，再匯入一次就能繼續更新。",
-    imWebGo: "匯入瀏覽紀錄",
     imEvents: "行程",
     imAllDay: "整天",
     imItems: "{0} 項",
@@ -7134,7 +7128,7 @@ function renderToday(r, writing) {
   wireGift();
   wireImportCard();
 }
-// ---- bring in what you already have (12-23): what another AI remembers, reminders on a Mac, browsing history.
+// ---- bring in what you already have (12-23): what another AI remembers, reminders and to-dos from other apps.
 // Read on this computer. No AI is asked, so it costs nothing.
 const IM_AI = { chatgpt: ["ChatGPT", "https://chatgpt.com/"], claude: ["Claude", "https://claude.ai/new"],
   gemini: ["Gemini", "https://gemini.google.com/app"], other: ["", ""] };
@@ -7264,17 +7258,9 @@ function drawImportHub() {
   importStep(`<h1>${t("imT")}</h1><p class="meta">${t("imPick")}</p>
     ${sources}
     ${row(IM_CHAT, t("imAI"), t("imAINote"), button(["imStart", "ai"]))}
-    <div class="imfoot" id="imHub">${settings.capture_supported ? `<button class="btn sm" id="imGoWeb">${t("imWebGo")}</button>` : `<span></span>`}<button class="btn" id="imClose">${t("close")}</button></div>`);
+    <div class="imfoot" id="imHub"><span></span><button class="btn" id="imClose">${t("close")}</button></div>`);
   $("modalBody").querySelectorAll("[data-do]").forEach(b => b.onclick = () => IM_DO[b.dataset.do](b.dataset.what));
   $("imClose").onclick = importClose;
-  if ($("imGoWeb")) $("imGoWeb").onclick = async () => {
-    if (!settings.capture_enabled) return toast(t("imOff"));
-    if (!await privacyChoice(t("pastImport"), t("pastDetail"), t("pastImport"), t("cancel"))) return;
-    const b = $("imGoWeb"); if (b) b.disabled = true;
-    const r = await api("/api/history/import-past", { confirmed:true }).catch(() => null);
-    if (b) b.disabled = false;
-    toast(Number.isInteger(r?.visits) && Number.isInteger(r?.downloads) ? t("pastResult", r.visits, r.downloads) : t("pastError"));
-  };
 }
 function importAI() {
   let source = "";
