@@ -64,7 +64,8 @@ def test_welcome_waits_for_confirmation_before_saving_ai_choice(desktop, choice)
     primary = page.locator("#welNext")
     playwright.expect(primary).to_be_focused()
     playwright.expect(primary).to_have_text("开启记录和 AI 自动整理")
-    playwright.expect(page.locator("#welSay .consent")).to_contain_text("AI 服务商")
+    for word in ("AI 服务商", "Claude 或 Gemini", "不发截图", "不会出售", "训练 AI", "可能有遗漏"):
+        playwright.expect(page.locator("#welSay .consent")).to_contain_text(word)
     for button in ("#welNext", "#welLocal", "#welNo"):
         playwright.expect(page.locator(button)).to_be_in_viewport(ratio=1)
     assert page.evaluate("[settings.capture_enabled, changes]") == [None, []]
@@ -94,7 +95,7 @@ def test_only_general_controls_automatic_ai_and_remembers_the_choice(desktop):
         assert page.evaluate("changes") == before
 
     playwright.expect(switch).not_to_be_checked()
-    for word in ("每日小结", "周报", "待办", "还没回复的邮件", "AI 服务商"):
+    for word in ("每日小结", "周报", "待办", "还没回复的邮件", "AI 服务商", "不发截图", "不会出售", "训练 AI"):
         playwright.expect(page.locator("#autoAIDesc")).to_contain_text(word)
     switch.click()
     page.locator("dialog.privacyChoice [data-no]").click()
