@@ -1,7 +1,7 @@
 """Reading Apple's reminders and calendar (mac_eventkit.py). Made-up content only."""
 import contextlib
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import pytest
@@ -33,10 +33,16 @@ def test_apple_repeats(rules, expected):
 
 def test_apple_dates_and_priorities():
     unset = 2 ** 63 - 1
-    parts = lambda h, m: obj(year=2026, month=12, day=5, hour=h, minute=m)  # noqa: E731
-    assert mac_eventkit._due(parts(9, 5)) == ("2026-12-05", "09:05")
+
+    def parts(h, m, zone=None, moment=None):
+        return obj(year=2026, month=12, day=5, hour=h, minute=m, timeZone=zone, date=moment)
+    assert mac_eventkit._due(parts(9, 5)) == ("2026-12-05", "09:05")                     # the same clock time everywhere
     assert mac_eventkit._due(parts(unset, unset)) == ("2026-12-05", "")
     assert mac_eventkit._due(None) == ("", "")
+    here = obj(timeIntervalSince1970=datetime(2026, 12, 4, 20, 5).timestamp())           # set while travelling
+    assert mac_eventkit._due(parts(9, 5, "Asia/Shanghai", here)) == ("2026-12-04", "20:05")
+    assert mac_eventkit._due(parts(unset, unset, "Asia/Shanghai", here)) == ("2026-12-05", "")      # a day stays that day
+    assert mac_eventkit._due(parts(9, 5, "Asia/Shanghai")) == ("2026-12-05", "09:05")
     assert [mac_eventkit._priority(n) for n in (0, 1, 5, 9)] == [0, 3, 2, 1]
 
 
@@ -134,6 +140,16 @@ def test_a_mac_that_said_no(monkeypatch):
 def test_apple_still_calls_it_that():
     """The names and numbers we use, on a real Mac. Nobody is asked for permission."""
     import EventKit
+    from Foundation import NSCalendar, NSCalendarIdentifierGregorian, NSDateComponents, NSTimeZone
+    parts = NSDateComponents.alloc().init()
+    parts.setCalendar_(NSCalendar.calendarWithIdentifier_(NSCalendarIdentifierGregorian))
+    parts.setTimeZone_(NSTimeZone.timeZoneWithName_("Asia/Shanghai"))
+    assert mac_eventkit._due(parts) == ("", "")
+    parts.setYear_(2026), parts.setMonth_(12), parts.setDay_(5)
+    assert mac_eventkit._due(parts) == ("2026-12-05", "")
+    parts.setHour_(9), parts.setMinute_(5)
+    here = datetime(2026, 12, 5, 9, 5, tzinfo=timezone(timedelta(hours=8))).astimezone()
+    assert mac_eventkit._due(parts) == (f"{here:%Y-%m-%d}", f"{here:%H:%M}")
     assert (EventKit.EKEntityTypeEvent, EventKit.EKEntityTypeReminder) == (mac_eventkit.EVENT, mac_eventkit.REMINDER)
     assert (EventKit.EKAuthorizationStatusNotDetermined, EventKit.EKAuthorizationStatusFullAccess) == (mac_eventkit.NOT_ASKED, mac_eventkit.FULL)
     assert (EventKit.EKEventStatusCanceled, EventKit.EKParticipantStatusDeclined) == (mac_eventkit.CANCELED, mac_eventkit.DECLINED)

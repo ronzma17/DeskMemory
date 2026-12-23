@@ -23,6 +23,10 @@ def _due(parts) -> tuple[str, str]:
     if parts is None or max(parts.year(), parts.month(), parts.day()) > UNSET:
         return "", ""
     timed = max(parts.hour(), parts.minute()) < UNSET
+    moment = parts.date() if timed and parts.timeZone() is not None else None
+    if moment is not None:                                 # it can be set in another time zone: what that is here
+        here = datetime.fromtimestamp(moment.timeIntervalSince1970())
+        return f"{here:%Y-%m-%d}", f"{here:%H:%M}"
     return (f"{parts.year():04d}-{parts.month():02d}-{parts.day():02d}",
             f"{parts.hour():02d}:{parts.minute():02d}" if timed else "")
 
