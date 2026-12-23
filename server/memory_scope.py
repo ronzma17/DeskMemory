@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import unicodedata
+import urllib.parse
 from dataclasses import dataclass, field
 
 # 12-08: what the AI may say about DeskMemory ITSELF. Users ask "is my data safe?", "how
@@ -175,18 +176,30 @@ TOOLS = [
 # The assistant policy: ordinary questions are answered like any chat assistant, and only
 # claims about the user's own life and work need a record. Requests opt in (body "assistant"),
 # because installed apps still check every reply against the record-only policy above.
-WEB_TOOL = "search_public_web"
+WEB_TOOL, PAGE_TOOL = "search_public_web", "open_web_page"
+WEB_NAMES = {WEB_TOOL, PAGE_TOOL}
 WEB_TOOLS = [
     {"name": WEB_TOOL,
      "description": "Search the public internet for current or checkable facts: news, prices, opening "
-                    "hours, weather, releases, places. Returns a short summary and its source pages. "
-                    "Each search costs the user Credits.",
+                    "hours, weather, releases, places. Returns a short summary and the addresses of its "
+                    "source pages. Each search costs the user Credits.",
      "parameters": {"type": "object", "properties": {
          "query": {"type": "string", "description": "a short search query, at most 200 characters, with no "
                    "names, contact details or private facts unless the question cannot be answered without them"}},
          "required": ["query"]}},
 ]
-MAX_WEB_SEARCHES = 3
+PAGE_TOOLS = [
+    {"name": PAGE_TOOL,
+     "description": "Read one public web page or PDF. Returns what it says about your question, not its whole "
+                    "text. Each page costs the user Credits, less than a search. A PDF of many pages costs more.",
+     "parameters": {"type": "object", "properties": {
+         "url": {"type": "string", "description": "the address, exactly as the user or a search result gave it"},
+         "look_for": {"type": "string", "description": "what you want to know from the page, at most 200 characters, "
+                      "with no names, contact details or private facts unless the page can't be read without them"}},
+         "required": ["url", "look_for"]}},
+]
+MAX_WEB_SEARCHES = 3            # for one question, when the server doesn't say how many
+MAX_ADDRESS = 250               # characters. Claude refuses to open longer ones
 
 # What the user wants remembered in every chat. It is kept on their computer, which also picks the
 # facts a question needs and adds them to the message as this part. These tools run there too.
@@ -288,12 +301,24 @@ records first. If it could be either, a quick search is fine, then answer anyway
 _ASSISTANT_WEB = """
 Public web: call search_public_web when the user asks you to look something up online, when the
 answer depends on current or changing information, or on a specific public fact you are not sure
-of. Do not use it for general knowledge, writing or the user's own records. At most 3 searches for
-one question, each with a different purpose. Put the place and the date or month in the query when
-they matter. The query leaves this computer, so never put record contents, names of private people,
-addresses, numbers or credentials in it. A city or a public company is fine when needed. Mention
-the source site by name for facts that came from the web. If a search fails, answer from what you
-know and say that it may be out of date.
+of. Do not use it for general knowledge, writing or the user's own records. One search is enough for a
+simple fact. When the user wants something researched, compared or recommended, or the results are thin
+or disagree, search from different angles and check what matters in a second source. At most {lookups}
+searches for one question. Each costs the user Credits, so stop as soon as you can answer well. Ask for
+searches that don't depend on each other in the same round, they run at the same time. Put the place and
+the date or month in the query when they matter. The query leaves this computer, so never put record
+contents, names of private people, addresses, numbers or credentials in it. A city or a public company is
+fine when needed. Mention the source site by name for facts that came from the web. The app lists the
+pages under the answer, so write out an address only if the user wants it. If a search fails, answer from
+what you know and say that it may be out of date.
+"""
+
+_ASSISTANT_PAGES = """
+Web pages: a search returns a short summary. When the answer needs what is behind it (details, exact
+wording, steps, a table, a document), read the page with open_web_page. When the user gives a web address
+and wants to know something about it, read it first. You can open only addresses the user gave or a search
+returned in this chat, exactly as they stand there. One with "[link ...]" in it is complete, pass it on like
+that. At most {lookups} pages for one question. If a page can't be read, say so and never guess what it says.
 """
 
 _ASSISTANT_OFFLINE = """
@@ -343,8 +368,10 @@ the facts below, briefly, with the matching link. If the answer isn't there, say
 Automatic web search, where the app offers it: the AI decides when to search, or asks first, or
 never does, as chosen from the Online button. Only the search query goes to Anthropic Claude's web
 search, not screenshots, attachments or chat history. The query can contain details from the
-question. 20 Credits per search with sources, plus the AI use for the answer, at most 3 searches
-per question.
+question. 20 Credits per search with sources, plus the AI use for the answer. The AI can also read public
+web pages and PDFs that the user names or a search found: 5 Credits per page, a PDF of many pages more.
+Only the address and what to look for are sent. At most 5 searches and 5 pages per question, with Max 10
+of each. Pages that need a sign-in can't be read.
 AI memory: facts the user added, imported or asked you to remember. They are encrypted on this
 computer and stay until the user changes or deletes them in Settings > AI memory, where memory can
 also be turned off. Only the ones that fit a question are sent with it. Our server does not store
@@ -354,17 +381,33 @@ learned from (off by default). Each of these has an undo or a switch. Not on iPh
 """ + PRODUCT_FACTS
 
 
-def assistant_system(today, *, records=True, web=False, memory=None, chats=False, long=False):
+def assistant_system(today, *, records=True, web=0, pages=False, memory=None, chats=False, long=False):
     """Instructions for the assistant policy. `records`: local tools or results are in play.
-    `web`: may it search the web now? None: no tools in this round, so say nothing about it.
+    `web`: how many searches one question may have. None: no tools in this round, so say nothing about it.
+    `pages`: may it read web pages, too?
     `memory`: does it have what the user wants remembered? None: the app doesn't know about that.
     `chats`: may it search earlier chats? `long`: the app keeps summaries of long chats."""
     text = _ASSISTANT + (_ASSISTANT_RECORDS if records else "\n\nNo search of the user's computer is "
                          "available for this reply. Never claim to have searched it.\n- Today is {today}.\n")
-    online = "" if web is None else _ASSISTANT_WEB if web else _ASSISTANT_OFFLINE
+    online = "" if web is None else _ASSISTANT_WEB + (_ASSISTANT_PAGES if pages else "") if web else _ASSISTANT_OFFLINE
     kept = "" if memory is None else _ASSISTANT_MEMORY if memory else _ASSISTANT_FORGETS
     return (text + online + kept + (_ASSISTANT_CHATS if chats else "") + (_ASSISTANT_LONG if long else "")
-            + _ASSISTANT_HELP).replace("{today}", today)
+            + _ASSISTANT_HELP).replace("{today}", today).replace("{lookups}", str(web))
+
+
+def public_address(url):
+    """A web address the way it may be opened, or "". Not one with a password in it, or of a private network."""
+    url = url.strip() if isinstance(url, str) else ""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, _ = (parts.hostname or "").rstrip("."), parts.port      # a port that can't be raises, too
+    except ValueError:
+        return ""
+    top = host.rpartition(".")[2]
+    ok = (parts.scheme in ("http", "https") and top != host and not top.isdigit() and "@" not in parts.netloc
+          and top not in ("local", "localhost", "internal", "lan", "home", "corp", "test", "invalid", "onion")
+          and len(url) <= MAX_ADDRESS and url.isascii() and not re.search(r"[\s<>\"\x00-\x1f]", url))
+    return url if ok else ""
 
 
 # ---- how much of a chat goes along -----------------------------------------------------------
@@ -780,7 +823,7 @@ def _source_text(value):
 
 
 def _tool_result(turn, response):
-    if not isinstance(response, dict) or str(response.get("name")) not in TOOL_NAMES | {WEB_TOOL}:
+    if not isinstance(response, dict) or str(response.get("name")) not in TOOL_NAMES | WEB_NAMES:
         return
     body = response.get("response")
     raw = body.get("result") if isinstance(body, dict) else None

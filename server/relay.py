@@ -43,6 +43,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+import anyio
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -817,7 +818,7 @@ def _diary_reserve(quote, used):
     return {"micros": estimate(low), "max_output": low}
 
 
-def _lease_change(active, ticket, reservation, read, diary=None, member_only=False):
+def _lease_change(active, ticket, reservation, read, diary=None, member_only=False, web=False):
     # Leases expire if a worker dies. Never store prompts or AI responses here.
     now = time.time()
     live = {k: v for k, v in active.items() if v["expires"] > now and k != ticket}
@@ -827,7 +828,8 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
     busy = HTTPException(503, "Another answer is in progress. Please try again shortly.")
     if member_only and limit - read(period) < cost:
         raise HTTPException(429, "Insufficient subscription points")
-    if len(live) >= 2 or (member_only and live):
+    # One answer may look up several things on the web at once. They have places of their own.
+    if sum(bool(v.get("web")) == web for v in live.values()) >= (WEB_AT_ONCE if web else 2) or (member_only and live):
         raise busy
     if cost:
         balance = max(0, limit - read(period))
@@ -841,7 +843,7 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
         # Preserve the last-answer policy, but that answer must run alone.
         if held and held + cost > balance:
             raise busy
-    hold = {"expires": now + 330, "cost": cost}       # longer than any answer may take
+    hold = {"expires": now + 330, "cost": cost, **({"web": True} if web else {})}      # longer than any answer may take
     if diary:
         # Hold capacity only while the provider is running. A failed request
         # releases its own ticket, and a stopped worker's ticket expires.
@@ -989,12 +991,12 @@ class Usage:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(acct), user))
             return result
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False):
         key = _hashed("inflight", user)
         with self.lock, self.db:
             # Take the SQLite writer lock before reading balances.
             self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
-            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only)
+            live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only, web)
             if live:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
             else:
@@ -1335,7 +1337,7 @@ class FirestoreUsage:
             return result
         return update(self.db.transaction())
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False):
         from google.cloud import firestore
         ref = self._ref(user, "inflight")
 
@@ -1347,7 +1349,7 @@ class FirestoreUsage:
                     return sum(_live_rewards(data.get("lots", {})).values())
                 return data.get("n", 0)
             active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
-            live = _lease_change(active, ticket, reservation, read, diary, member_only)
+            live = _lease_change(active, ticket, reservation, read, diary, member_only, web)
             tx.set(ref, {"user": user, "day": "inflight", "leases": live})
             return live.get(ticket, {}).get("max_output")
         return change(self.db.transaction())
@@ -5121,6 +5123,9 @@ LEGACY_WEB_SURCHARGE = 14
 
 EMPTY_SEARCHES_DAILY = 30     # searches without sources are nearly free to the user, not to us
 CLAUDE_SEARCH_USD = 0.01      # per search, on top of tokens (platform.claude.com, 2026-12)
+WEB_PAGE_POINTS = 5           # opening a page costs us only tokens. A long PDF costs more, and is charged as such
+WEB_LOOKUPS = {"max": 10}     # searches for one question, and as many pages. The other plans: 5
+WEB_AT_ONCE = 6
 
 
 def _assistant_on():
@@ -5144,20 +5149,25 @@ def _features(plan):
 
 def _assistant_tools(features):
     """What the assistant may ask the app to run, besides the searches of this computer."""
-    return ((scope.WEB_TOOLS if "auto_web" in features else [])
+    return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
             + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS)
 
 
+def _web_lookups(plan):
+    return WEB_LOOKUPS.get(plan["name"], 5) if "auto_web" in _features(plan) else 0
+
+
 def _assistant_offer(plan, choices):
     """What /v1/me tells the apps that can use it: the names of the newer models, who answers when the
-    choice is left to us, and how much of a chat to send along."""
+    choice is left to us, how much of a chat to send along, and how much one question may look up online."""
     if "assistant" not in _features(plan):
         return {}
-    chat = chat_tokens(plan)
+    chat, web = chat_tokens(plan), _web_lookups(plan)
     return {"newer_models": {old: new for old, new in NEWER.items() if old in allowed_models()},
             "assistant_model": listed(m := assistant_model(plan, {}, choices), choices) or m,
-            **({"chat": chat} if chat else {})}
+            **({"chat": chat} if chat else {}),
+            **({"web": {"searches": web, "pages": web}} if web else {})}
 
 
 def _web_queries(grounding):
@@ -5225,7 +5235,7 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz, features=()):
+def _memory_request(upstream, tz, features=(), lookups=0):
     """Build Ask/Chat instructions and function definitions here, including for old clients."""
     assistant = "assistant" in features
     contents = upstream.get("contents", [])
@@ -5261,8 +5271,8 @@ def _memory_request(upstream, tz, features=()):
     if tools:
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
-        known = scope.TOOLS + (scope.WEB_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS + scope.LONG_CHAT_TOOLS
-                               if assistant else [])
+        known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
+                               + scope.LONG_CHAT_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5282,9 +5292,10 @@ def _memory_request(upstream, tz, features=()):
               else scope.NO_TOOLS + f"\nToday is {today}.")
     if assistant:
         # The last round has no tools, but may have to answer from web results or memories.
-        web = scope.WEB_TOOL in names if tools else None
+        web = (lookups if scope.WEB_TOOL in names else 0) if tools else None
         memory = turn.remembers or (bool(names & scope.MEMORY_NAMES) if tools else None)
         system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web, memory=memory,
+                                        pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
                                         long=bool(tools) and scope.THIS_CHAT_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
@@ -5407,7 +5418,7 @@ def _resume_answer(user, plan, online, token, tz):
 ANSWER_WAIT = 240          # seconds for Claude or Gemini to answer. Cloud Run ends a request after 300
 STAND_IN_WAIT = 100
 LOST_DAILY = 10            # answers nobody was there to receive any more: not charged, up to this many a day
-_answer_threads = None     # their own, so that sign-ins don't have to wait for somebody's long answer
+_answer_threads = anyio.CapacityLimiter(80)     # their own, so that sign-ins don't have to wait for somebody's long answer
 _answering = set()
 
 
@@ -5415,9 +5426,6 @@ async def _kept_alive(work):
     """For an app that waits as long as it takes (keep_alive): a space every few seconds, then the reply.
     So no proxy on the way thinks the connection is dead, and spaces before JSON mean nothing.
     The status line is gone by then: an error says {"status": 503, ...} in the reply itself."""
-    import anyio
-    global _answer_threads
-    _answer_threads = _answer_threads or anyio.CapacityLimiter(80)
     gone = threading.Event()
 
     async def run():
@@ -5524,7 +5532,7 @@ async def step(request: Request, authorization: str | None = Header(None),
             "Include the full ID#tag if supplied. Never substitute a peak or current rank for rank at match time. "
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
-        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else ())
+        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan))
     if turn:
         notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
                                  assistant=turn.assistant)
@@ -5596,46 +5604,56 @@ async def step(request: Request, authorization: str | None = Header(None),
 
 
 @app.post("/v1/public-search")
-async def public_search(request: Request, authorization: str | None = Header(None),
-                        x_tz_offset: str | None = Header(None)):
-    """One web search the assistant asked for. Receives the query only, never the chat."""
+@app.post("/v1/open-page")
+async def look_online(request: Request, authorization: str | None = Header(None),
+                      x_tz_offset: str | None = Header(None)):
+    """One web search, or one page the user named or a search found (their app sees to that). Receives the
+    query, or the address and what to look for, never the chat."""
     if notice := await run_in_threadpool(_paused, "ai"):
         return notice
     user = user_of(authorization)
-    query = (await _body(request)).get("query")
-    if not isinstance(query, str) or not 0 < len(query.strip()) <= 300:
-        raise HTTPException(400, "Send a short search query")
+    body, page = await _body(request), request.url.path == "/v1/open-page"
+    words, url = body.get("look_for" if page else "query"), scope.public_address(body.get("url"))
+    if not isinstance(words, str) or not 0 < len(words.strip()) <= 300 or page and not url:
+        raise HTTPException(400, "Send the address of a public page and what to look for" if page else
+                                 "Send a short search query")
     plan = plan_of(user, account(user))
     if "auto_web" not in _features(plan):
         raise HTTPException(402, "Web search is not available for this account")
-    return await run_in_threadpool(_public_search, user, plan, " ".join(query.split()), tz_of(x_tz_offset))
+    return await anyio.to_thread.run_sync(_look_online, user, plan, " ".join(words.split()), url if page else "",
+                                          tz_of(x_tz_offset), limiter=_answer_threads)
 
 
-def _public_search(user, plan, query, tz):
+def _look_online(user, plan, words, url, tz):
+    """Search the web for the words, or read the page at `url` with them in mind, and charge for it."""
     usage, period, day = get_usage(), _points_period(plan), period_key("day")
+    price = WEB_PAGE_POINTS if url else WEB_QUERY_POINTS
     used = usage.used(user, period)
     balance = max(0, plan["points"] - used) + usage.used(user, "lesson-left") + credits_left(user)
-    if balance < WEB_QUERY_POINTS:
-        return _insufficient(True, WEB_QUERY_POINTS)
-    if usage.used(user, "web-empty-" + day) >= EMPTY_SEARCHES_DAILY:
+    if balance < price:
+        return _insufficient(True, price)
+    if not url and usage.used(user, "web-empty-" + day) >= EMPTY_SEARCHES_DAILY:
         raise HTTPException(429, "Too many web searches without results today")
     free = plan["name"] not in PAID and used < plan["points"]
     if free and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
         raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow, or go Pro.")
     ticket = os.urandom(16).hex()
-    usage.lease(user, ticket, (period, plan["points"], WEB_QUERY_POINTS))
+    usage.lease(user, ticket, (period, plan["points"], price), web=True)
     try:
         today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
-        status, found = _anthropic().web_search(HAIKU, query, env("ANTHROPIC_API_KEY"), today=today)
+        key, ai = env("ANTHROPIC_API_KEY"), _anthropic()
+        status, found = (ai.read_page(HAIKU, url, words, key, today=today) if url else
+                         ai.web_search(HAIKU, words, key, today=today))
         if status != 200:                  # never pass on our own key's 401 as the user's
+            print(f"[web] {'page' if url else 'search'} failed ({status})", flush=True)
             raise HTTPException(status if status in (429, 503, 504) else 502, "web search failed")
         meta = found["usage"]
         usd, points = request_cost(HAIKU, meta)
         usd += CLAUDE_SEARCH_USD * found["searches"]
         sourced = bool(found["text"] and found["sources"])
         if sourced:
-            points = WEB_QUERY_POINTS
-        else:
+            points = max(price, math.ceil(usd / point_usd() - 1e-9))       # never less than it cost: a long PDF
+        elif not url:
             usage.charge(user, 1, "web-empty-" + day)
         charged, from_pack = usage.settle_answer(user, period, plan["points"], points, breakdown=True)
         _record_member_cost(usage, user, plan, period, usd, charged, from_pack)
