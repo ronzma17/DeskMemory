@@ -161,13 +161,11 @@ def test_picking_how_often_in_settings_makes_it_the_users(tmp_path):
 
 
 def test_what_suits_this_pc():
-    assert advice.suggest({"ram": 16 * GB, "cores": 8, "free": 300 * GB, "up_rate": 5_000_000}) == {}
-    s = advice.suggest({"ram": 4 * 2 ** 30, "cores": 2, "free": 9 * GB, "up_rate": 300_000})
+    assert advice.suggest({"ram": 16 * GB, "cores": 8, "free": 300 * GB}) == {}
+    s = advice.suggest({"ram": 4 * 2 ** 30, "cores": 2, "free": 9 * GB})
     assert s["capture_every"]["value"] == 10 and s["capture_every"]["why"][0] == "ram"
     assert s["every"] == {"value": 1, "why": ["free", "9 GB"]}
-    assert s["cloud_every_min"]["value"] == 180
-    assert advice.suggest({"free": 40 * GB, "up_rate": 1_000_000}) == {
-        "every": {"value": 3, "why": ["free", "40 GB"]}, "cloud_every_min": {"value": 60, "why": ["up", "8 Mbit/s"]}}
+    assert advice.suggest({"free": 40 * GB}) == {"every": {"value": 3, "why": ["free", "40 GB"]}}
     assert advice.suggest({}) == {}                                # can't tell: no advice
 
 
@@ -220,20 +218,19 @@ def test_a_new_user_hears_about_the_pc_from_day_three(tmp_path, monkeypatch):
 
 def test_suggestions_for_a_light_pc_once_per_setting(tmp_path, monkeypatch):
     api = api_of(tmp_path)
-    monkeypatch.setattr(advice, "facts", lambda d, s=None: {"ram": 4 * 2 ** 30, "cores": 4, "free": 300 * GB, "up_rate": 300_000})
+    monkeypatch.setattr(advice, "facts", lambda d: {"ram": 4 * 2 ** 30, "cores": 4, "free": 300 * GB})
+    with api.store.lock:                                                 # left by a version that still had the choice
+        assert jobs.notice(api.store, "pcfit", ["cloud_every_min", "180", "up", "1.2 Mbit/s"], 0)
+    assert api.notices() == {"items": [], "unread": 0}
+    api.notice_op({"op": "read", "all": True})
     s = Settings()
-    s.cloud_mode = "convenient"
     with api.store.lock:
         assert advice.tell(api.store, tmp_path, s) == ["capture_every"]
-        assert advice.tell(api.store, tmp_path, s) == []                # the cloud one waits until that's read
     api.notice_op({"op": "read", "all": True})
     with api.store.lock:
-        assert advice.tell(api.store, tmp_path, s) == ["cloud_every_min"]
-    api.notice_op({"op": "read", "all": True})
-    with api.store.lock:
-        assert advice.tell(api.store, tmp_path, s) == []                # each once, ever
+        assert advice.tell(api.store, tmp_path, s) == []                # once, ever
     items = api.notices()["items"]
-    assert [x["args"][:2] for x in items] == [["cloud_every_min", "180"], ["capture_every", "10"]]
+    assert [x["args"][:2] for x in items] == [["capture_every", "10"]]
     s2 = Settings()
     s2.capture_every = 3                                                 # they picked one: no advice
     api2 = api_of(tmp_path / "b")
