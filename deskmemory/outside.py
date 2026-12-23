@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import sys
@@ -65,6 +66,9 @@ CREATE TABLE IF NOT EXISTS outside_todos (
 EVENT = ("id", "source", "item", "calendar", "color", "title", "place", "url", "all_day", "start", "until", "day", "last_day")
 SOURCES = ("apple", "microsoft", "google", "iphone", "dida", "ticktick", "todoist")
 ACCOUNTS = ("microsoft", "google", "dida", "ticktick", "todoist")          # you sign in to these in the browser
+# Nobody has signed in to these with a real account yet, so the app doesn't offer them. Take a name out once that worked.
+# To try them, start DeskMemory with DESKMEMORY_TRY_IMPORTS=1.
+UNTRIED = () if os.environ.get("DESKMEMORY_TRY_IMPORTS") else ("dida", "ticktick", "todoist")
 CONNECTED = "outside"        # meta: {source: {"id", "since", "at", "full", "state", "denied", "lists": [the lists made for it]}}
 PHONE = "outside_iphone"     # meta: {"id": the connection the iPhone made last, "ask": new when the phone should show its Import page}
 SPAN = 365                   # days of calendar kept up to date, back and ahead
