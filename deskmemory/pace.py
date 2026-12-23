@@ -119,6 +119,16 @@ TELL_ANY_EVERY = 86400        # any of them: at most once a day
 REASONS = ("battery", "battery_low", "fullscreen", "busy", "paused", "slow", "upload_game", "upload_call")
 
 
+def _low_memory() -> bool:
+    """Only describe low available memory if measured when the notice is created."""
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+        return 0 <= memory.available * 10 < memory.total
+    except (ImportError, OSError, RuntimeError, AttributeError, TypeError, ValueError):
+        return False
+
+
 def announce(store, reason: str, now: float | None = None, *, interval: float | None = None) -> bool:
     """One note in the speaker that DeskMemory slowed down / paused and why (12-10). Strictly
     rare: each reason once a week, any of them once a day, and never while one is still
@@ -141,6 +151,9 @@ def announce(store, reason: str, now: float | None = None, *, interval: float | 
     # Users can change these intervals. Keep the value in effect when the notice was sent.
     if reason in ("battery", "fullscreen") and interval is not None:
         args.append(str(int(interval)))
+    elif reason == "slow" and _low_memory():
+        # A one-time observation, not a new pacing rule or a separate weekly allowance.
+        args.append("low_memory")
     items.append({"id": secrets.token_hex(4), "kind": "pace", "args": args, "ts": now, "read": False})
     told[reason] = told["_any"] = now
     store.set_meta("notices", json.dumps(items[-50:]))

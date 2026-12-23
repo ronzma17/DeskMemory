@@ -35,7 +35,8 @@ from .mac_native import ProtectedDesktop, ScreenAccessRequired
 
 
 SLOW_SAY = {"battery": "on battery", "battery_low": "battery low", "fullscreen": "something is full screen",
-            "busy": "the computer is busy", "slow": "screenshots take long", "paused": "paused, the computer is busy",
+            "busy": "high CPU usage", "slow": "slower response detected", "paused": "paused, high CPU usage",
+            "paused_cleanup": "paused during storage cleanup",
             "paused_fullscreen": "paused while something is full screen",
             "paused_disk": "paused, the disk is almost full"}
 DISK_STOP = 1 << 30        # 12-11: less free than 1 GB: no screenshots (Windows itself needs the room)
@@ -600,7 +601,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
             if compacting.is_set():
-                slow = "paused"
+                slow = "paused_cleanup"
             if started - disk_at >= DISK_CHECK_SEC:
                 disk_at = started
                 free = jobs.free_bytes(cfg.data_dir)
@@ -631,12 +632,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 langs.switch()
             changed = last_win is not None and last_win != (app, hash(title))
             last_win = (app, hash(title))
-            if slow in ("fullscreen", "busy", "slow", "paused", "paused_fullscreen"):
+            if slow in ("fullscreen", "busy", "slow") or slow.startswith("paused"):
                 switched = False          # the PC needs the room: window switches wait their turn too
             if slow.startswith("paused"):
                 control.status = ("not capturing: something is full screen" if slow == "paused_fullscreen"
                                   else "not capturing: the disk is almost full" if slow == "paused_disk"
-                                  else "not capturing: the computer is busy")
+                                  else "not capturing: storage cleanup" if slow == "paused_cleanup"
+                                  else "not capturing: high CPU usage")
             due = switched or started - last_grab >= every
             if settings.smart_storage and not cfg.interval_fixed and not slow:
                 due = timing.due(started, last_grab, every, switched=switched, changed=changed, new_app=new_app)

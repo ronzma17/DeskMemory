@@ -69,6 +69,44 @@ def test_notices_save_custom_intervals_but_not_paused_infinity():
     assert store.notes()[0]["args"] == ["paused"]
 
 
+def test_slow_notice_only_mentions_observed_low_memory(monkeypatch):
+    from types import SimpleNamespace
+    import psutil
+
+    for available, total, extra in [(9, 100, ["low_memory"]), (10, 100, []),
+                                    (80, 100, []), (0, 0, []), (None, 100, [])]:
+        memory = SimpleNamespace(available=available, total=total)
+        monkeypatch.setattr(psutil, "virtual_memory", lambda: memory)
+        store = Meta()
+        assert pace.announce(store, "slow", 1e9)
+        assert store.notes()[0]["args"] == ["slow", *extra]
+
+    def unavailable():
+        raise OSError("memory reading unavailable")
+
+    monkeypatch.setattr(psutil, "virtual_memory", unavailable)
+    store = Meta()
+    assert pace.announce(store, "slow", 1e9)
+    assert store.notes()[0]["args"] == ["slow"]
+
+
+def test_memory_check_is_only_for_eligible_slow_notices(monkeypatch):
+    from unittest.mock import Mock
+    check = Mock(return_value=True)
+    monkeypatch.setattr(pace, "_low_memory", check)
+    for reason in ("busy", "paused", "battery", "fullscreen"):
+        assert pace.announce(Meta(), reason, 1e9)
+    check.assert_not_called()
+    store = Meta()
+    assert pace.announce(store, "slow", 1e9)
+    store.set_meta("notices", "[]")
+    check.return_value = False
+    assert not pace.announce(store, "slow", 1e9 + 2 * DAY)
+    check.assert_called_once_with()
+    assert pace.announce(store, "slow", 1e9 + 7 * DAY)
+    assert store.notes()[0]["args"] == ["slow"]
+
+
 def test_localized_pace_messages_use_actual_interval_and_handle_legacy_notes():
     import shutil
     import subprocess
@@ -94,7 +132,8 @@ for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
     if (LANG === "zh-Hant") assert(title.startsWith("偵測到") && title.includes("，已"));
     assert(!/为避免|為避免|为了|為了|为节省|為節省|to avoid|to prevent|to save battery/i.test(title + body));
     assert(body.includes(I18N[LANG].pcRare));
-    assert(!/pcB_|CPU|undefined|\{0\}/.test(body));
+    assert(!/pcB_|undefined|\{0\}/.test(body));
+    assert.equal(title.includes("CPU"), reason === "busy" || reason === "paused");
     assert.deepEqual(action[1](), ["general","pcCard"]);
   }
   for (const [reason, seconds] of [["fullscreen",15], ["battery",10]]) {
@@ -105,6 +144,12 @@ for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
     assert(!message(reason,"<img>").includes("<img>"));
   }
   assert(message("slow").includes("20"));
+  const normal = NT.pace(["slow"]), low = NT.pace(["slow", "low_memory"]);
+  assert(low[1].includes("10%") && /memory|内存|記憶體/.test(low[1]));
+  assert.equal(low[2], normal[2]);
+  assert(!/CPU|\bmemory\b|内存|記憶體|处理截图|處理截圖|screenshot slowdown/i.test(normal[1] + normal[2]));
+  assert.equal(NT.pace(["slow","other"])[1], normal[1]);
+  assert(!NT.pace(["unknown"])[1].includes("CPU"));
   assert(!/lag|卡顿|卡頓/.test(NT.pace(["slow"])[1] + message("slow")));
   assert(!/average|平均|3 秒/.test(message("slow")));
   assert(message("busy").includes("30"));
