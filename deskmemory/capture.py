@@ -69,26 +69,53 @@ def pick_monitor(monitor_index: int, monitors: list[dict]) -> int:
     return monitor_index if 0 <= monitor_index < len(monitors) else 1
 
 
-def grab_screen(monitor_index: int = FOLLOW, game: bool = False) -> tuple[Image.Image, int, int]:
+class GameScreen:
+    """Screenshots while a game is in front, without holding it up (dxgi.py). Stays open from one to the next."""
+
+    RETRY = 60                              # seconds, after it didn't work on this PC
+
+    def __init__(self) -> None:
+        self.screen, self.retry_at = None, 0.0
+
+    def grab(self) -> tuple[Image.Image, int, int]:
+        """Raises OSError where this can't work."""
+        import sys
+        from . import dxgi
+        from .display import front_window_center
+        if sys.platform != "win32" or time.monotonic() < self.retry_at:
+            raise dxgi.Unavailable("not on this PC")
+        point = front_window_center() or (0, 0)
+        if self.screen and not self.screen.shows(point):
+            self.close()
+        kept = self.screen
+        try:
+            self.screen = kept or dxgi.Screen(point)
+            return self.screen.picture()
+        except OSError:
+            self.close()
+            if kept:                        # the game changed the screen's size, say: once more, from the start
+                return self.grab()
+            self.retry_at = time.monotonic() + self.RETRY
+            raise
+
+    def close(self) -> None:
+        if self.screen:
+            self.screen.close()
+        self.screen = None
+
+
+def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
     """Screenshot + the monitor's top-left corner on the desktop.
 
     Window positions from Windows are in desktop coordinates; with two screens
     the primary one may not start at (0, 0), so we need the offset to line them up.
     With two screens it photographs the one you are working on (12-08: before, always
     the main one, so a window on screen 2 was saved with a picture of screen 1).
-    game: one is running, so take the picture the way that doesn't hold it up (dxgi.py), if that works here.
     """
     import sys
     if sys.platform == "darwin":            # 12-13: ScreenCaptureKit, the main display, real pixels
         from .mac_native import grab_display
         return grab_display(monitor_index)
-    if game and sys.platform == "win32" and monitor_index == FOLLOW:
-        from . import dxgi
-        from .display import front_window_center
-        try:
-            return dxgi.grab(front_window_center() or (0, 0))
-        except OSError:                     # the usual way still works
-            pass
     with new_mss() as sct:
         monitor = sct.monitors[pick_monitor(monitor_index, sct.monitors)]
         raw = sct.grab(monitor)

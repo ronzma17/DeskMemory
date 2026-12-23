@@ -56,7 +56,7 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None
     grabs = []
     rnd = random.Random(1)
 
-    def grab(_mon, game=False):
+    def grab(_mon):
         app, title, pic = script(clock.t - start)
         grabs.append((round(clock.t - start), app))
         if video:                                    # every frame very different
@@ -259,6 +259,46 @@ def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch)
         now[:] = [t]
         return ("tower.exe", "Tower", int(t)) if 10 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
     monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors[:3], game=lambda: 10 <= now[0] < 60))
+    s = load_settings(tmp_path)
+    s.pace_fullscreen = -1
+    save_settings(tmp_path, s)
     times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
     assert not [t for t in times if 10 <= t < 60]
     assert 60 in times and [t for t in times if t > 60]
+
+
+@pytest.mark.parametrize("choice, works, usual_way", [(15, True, False), (15, False, False), (0, True, False), (0, False, True)])
+def test_screenshots_of_a_game_are_taken_the_way_it_does_not_feel(tmp_path, monkeypatch, choice, works, usual_way):
+    from deskmemory import busy
+    now, quiet, taken, closed = [0], [], [], []
+
+    class Screen:
+        def grab(self):
+            taken.append(round(now[0]))
+            if not works:
+                raise OSError("not on this PC")
+            return Image.new("RGB", (160, 90), (int(now[0]) * 4, 90, 160)), 0, 0
+
+        def close(self):
+            closed.append(round(now[0]))
+
+    class Quiet:
+        def set(self, on):
+            if quiet[-1:] != [on]:
+                quiet.append(on)
+
+    def script(t):
+        now[:] = [t]
+        return ("tower.exe", "Tower", int(t)) if 30 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
+    real = recorder.Pace
+    monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors[:3], game=lambda: 30 <= now[0] < 60))
+    monkeypatch.setattr(recorder, "GameScreen", Screen)
+    monkeypatch.setattr(busy, "Quiet", Quiet)
+    s = load_settings(tmp_path)
+    s.pace_fullscreen = choice
+    save_settings(tmp_path, s)
+    times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
+    assert len(taken) >= 2 and all(30 <= t < 60 for t in taken)
+    assert all(b - a >= choice for a, b in zip(taken, taken[1:]))
+    assert any(30 <= t < 60 for t in times) == usual_way         # never the usual way, unless they asked for no difference
+    assert quiet == [False, True, False] and not [t for t in closed if 30 <= t < 60]

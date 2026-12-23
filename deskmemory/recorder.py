@@ -13,7 +13,7 @@ from pathlib import Path
 import psutil
 from PIL import Image, ImageDraw
 
-from .capture import ChangeDetector, FrameRetries, LocalChanges, grab_screen
+from .capture import FOLLOW, ChangeDetector, FrameRetries, GameScreen, LocalChanges, grab_screen
 from .config import Config
 from .browser import BrowserWatcher, find_profiles
 from .files import FileWatcher, default_watch_roots
@@ -387,6 +387,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
+    game_screen, quiet = GameScreen(), busy.Quiet()      # 12-23: a game in front must not feel any of this
     slow_said = ""
     slow_since, slow_told = 0.0, ""      # told the user (the speaker) about this slow-down yet?
 
@@ -440,6 +441,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     def require_permitted():
         if not permitted():
             raise _FrameCancelled()
+
+    def picture():
+        if pacer.playing and cfg.monitor == FOLLOW:
+            try:
+                return game_screen.grab()
+            except OSError:
+                if pacer.careful:        # none rather than one that makes the game skip frames
+                    control.status = "not capturing: a game is in front"
+                    raise _FrameCancelled()
+        return grab_screen(cfg.monitor)
 
     # keep rules: 12-11: not right at start (it made every page wait while the app was opening,
     # e.g. just after a merge brought thousands of old screenshots to shrink), then once an hour
@@ -605,6 +616,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 pacing.reset()
                 media.reset()
                 timing.reset()
+                game_screen.close()
+                quiet.set(False)
                 last_surface = None
                 control.status = "paused"
                 control.stop.wait(1.0)
@@ -626,8 +639,11 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 every *= 3
             pacer.tick()
             pacer.prefs = settings
+            quiet.set(pacer.playing)
             langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
+            if not pacer.playing or slow in ("paused_game", "paused_fullscreen"):
+                game_screen.close()
             if compacting.is_set():
                 slow = "paused_cleanup"
             if started - disk_at >= DISK_CHECK_SEC:
@@ -709,7 +725,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                     before = visible_windows()
                     if not permitted():
                         raise _FrameCancelled()
-                    img, ox, oy = grab_screen(cfg.monitor, game=True) if pacer.playing else grab_screen(cfg.monitor)
+                    img, ox, oy = picture()
                     windows = visible_windows()
                     if not permitted() or active_window() != (app, title):
                         raise _FrameCancelled()
@@ -783,8 +799,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 require_permitted()
                                 t0 = time.perf_counter()
                                 phase = "ocr"
-                                with busy.few_cores() if pacer.playing else suppress():
-                                    text, lines = ocr.recognize_full(img, langs.pick(title))
+                                text, lines = ocr.recognize_full(img, langs.pick(title))
                                 require_permitted()
                                 phase = "database"
                                 ocr_ms = (time.perf_counter() - t0) * 1000
@@ -872,7 +887,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     st["kept"] += 1
                                     print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} | "
                                           f"{len(text)} chars, OCR {ocr_ms:.0f} ms")
-                                pacer.took(time.monotonic() - started)
+                                if not pacer.playing:            # it takes its time then, on purpose
+                                    pacer.took(time.monotonic() - started)
                             except _StillDeferred:
                                 retries.reset()
                                 st["skipped_same"] += 1
@@ -996,6 +1012,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        game_screen.close()
+        quiet.set(False)
         control.paused.persist(store)
         store.pause_end(time.time())  # quitting while paused ends the pause
         control.status = "stopped"

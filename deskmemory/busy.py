@@ -250,33 +250,31 @@ class background:
         return False
 
 
-class few_cores:
-    """with busy.few_cores(): ...  the whole program on a few processor cores at the lowest priority. The text
-    recognition starts as many threads as there are cores, and this is the only way to reach them: with a game
-    running it would otherwise take all of them at once for a moment."""
+class Quiet:
+    """While a game is in front, the whole program keeps to a few processor cores at the lowest priority.
+    The text recognition starts as many threads as there are cores, and this is the only way to reach them:
+    it would otherwise take all of them at once for a moment."""
 
-    def __init__(self, cores: int = 2):
-        self.cores, self.before = cores, None
+    CORES = 2
 
-    def __enter__(self):
-        if IS_WIN:
+    def __init__(self) -> None:
+        self.before = None
+
+    def set(self, on: bool) -> None:
+        if not IS_WIN or on == (self.before is not None):
+            return
+        import psutil
+        me = psutil.Process()
+        if on:
             try:
-                import psutil
-                me = psutil.Process()
                 self.before = me.cpu_affinity(), me.nice()
-                me.cpu_affinity(self.before[0][-self.cores:])
-                me.nice(psutil.IDLE_PRIORITY_CLASS)
-            except Exception:
+            except (psutil.Error, OSError):
+                return
+            cores, nice = self.before[0][-self.CORES:], psutil.IDLE_PRIORITY_CLASS
+        else:
+            (cores, nice), self.before = self.before, None
+        for change, to in ((me.cpu_affinity, cores), (me.nice, nice)):
+            try:
+                change(to)
+            except (psutil.Error, OSError, ValueError):
                 pass
-        return self
-
-    def __exit__(self, *exc):
-        if self.before:
-            import psutil
-            me = psutil.Process()
-            for put_back, value in ((me.cpu_affinity, self.before[0]), (me.nice, self.before[1])):
-                try:
-                    put_back(value)
-                except Exception:
-                    pass
-        return False

@@ -4,7 +4,6 @@ import sys
 import types
 
 import pytest
-from PIL import Image
 
 from deskmemory import busy, capture, dxgi
 
@@ -15,8 +14,8 @@ class Card:
     """COM objects whose methods are Python functions: {number: (argument types, function)}."""
     W, H, ROW = 6, 4, 32                                  # a row is longer than its pixels, as on real cards
 
-    def __init__(self, monkeypatch, rotation=1, busy_maps=2, fail=0):
-        self.keep, self.released, self.made, self.maps, self.frames = [], 0, 0, busy_maps, 0
+    def __init__(self, monkeypatch, rotation=1, busy_maps=2, fail=0, answers=("mouse", "new")):
+        self.keep, self.released, self.made, self.maps, self.answers = [], 0, 0, busy_maps, list(answers)
         self.log = []
         self.pixels = (ctypes.c_ubyte * (self.ROW * self.H))()
         for y in range(self.H):
@@ -31,9 +30,18 @@ class Card:
             return 0
 
         def acquire(_, ms, info, out):
-            self.frames += 1
-            ctypes.cast(info, ctypes.POINTER(dxgi._FrameInfo)).contents.presented = 0 if self.frames == 1 else 5
+            answer = self.answers.pop(0) if self.answers else dxgi.TIMEOUT
+            if isinstance(answer, int):
+                return ctypes.c_int32(answer).value
+            self.log.append(answer)
+            ctypes.cast(info, ctypes.POINTER(dxgi._FrameInfo)).contents.presented = 5 if answer == "new" else 0
             return self.give(out, frame())
+
+        def slice_(_, to, sub, x, y, z, texture, sub2, box):
+            b = ctypes.cast(box, ctypes.POINTER(dxgi._Box)).contents
+            assert (x, y, b.left, b.right) == (0, b.top, 0, self.W)
+            self.log.append((b.top, b.bottom))
+            return 0
 
         def map_(_, res, sub, kind, flags, at):
             assert (kind, flags) == (1, 0x100000)
@@ -63,9 +71,11 @@ class Card:
         self.build(screen, self.methods[screen.value])
         card = self.thing({7: first(screen)})
         factory = self.thing({12: first(card)})
-        device = self.thing({5: ((PTR, PTR, PTR), new_texture)})
+        device = self.thing({5: ((PTR, PTR, PTR), new_texture), 10: ((ctypes.c_int32,), lambda _, n: self.log.append(n) or 0)})
+        self.methods[device.value][0] = ((PTR, PTR), lambda _, i, o: self.give(o, device))
+        self.build(device, self.methods[device.value])
         context = self.thing({14: ((PTR, U32, U32, U32, PTR), map_), 15: ((PTR, U32), lambda *a: self.log.append("unmap") or 0),
-                              47: ((PTR, PTR), lambda *a: self.log.append("copy") or 0), 111: ((), lambda _: 0)})
+                              46: ((PTR, U32, U32, U32, U32, PTR, U32, PTR), slice_), 111: ((), lambda _: 0)})
         lib = types.SimpleNamespace(
             dxgi=types.SimpleNamespace(CreateDXGIFactory1=lambda i, o: self.give(ctypes.addressof(o._obj), factory)),
             d3d11=types.SimpleNamespace(D3D11CreateDevice=lambda *a: self.give(ctypes.addressof(a[7]._obj), device)
@@ -103,61 +113,80 @@ class Card:
 
 def test_the_picture_its_place_and_nothing_left_open(monkeypatch):
     card, naps = Card(monkeypatch), []
-    img, left, top = dxgi.grab((-3, 2), sleep=naps.append)
+    screen = dxgi.Screen((-3, 2), sleep=naps.append)
+    img, left, top = screen.picture()
     assert (img.size, img.mode, left, top) == ((6, 4), "RGB", -6, 0)
     assert img.getpixel((0, 0)) == (10, 20, 30) and img.getpixel((5, 3)) == (15, 23, 30)
-    assert len(naps) == 2                                 # asked again instead of waiting for the card
-    assert card.log == ["frame back", "copy", "frame back", "unmap"]
+    assert card.log[0] == -7                              # after everyone else's work
+    assert card.log[1:] == ["mouse", "frame back", "new", (0, 1), (1, 2), (2, 3), (3, 4), "unmap"]
+    assert naps.count(.004) == 2                          # asked again instead of waiting for the card
+    screen.close()
+    assert card.log[-1] == "frame back" and card.released == card.made
+
+
+def test_it_stays_open_and_keeps_the_frame_until_the_next_picture(monkeypatch):
+    card = Card(monkeypatch, busy_maps=0, answers=["new"])
+    monkeypatch.setattr(dxgi, "WAIT", 0)
+    screen = dxgi.Screen((-3, 2), sleep=lambda s: None)
+    first = screen.picture()[0]
+    assert "frame back" not in card.log                   # Windows copies nothing while it is ours
+    made = card.made
+    assert screen.picture()[0].tobytes() == first.tobytes() and card.made == made      # nothing moved: the same picture
+    card.answers.append("new")
+    screen.picture()
+    assert card.made == made + 2                          # the frame and its texture, not our own copy again
+    screen.close()
+    screen.close()
     assert card.released == card.made
 
 
 def test_where_it_cannot_work_everything_is_let_go(monkeypatch):
-    for options, point in (({"rotation": 2}, (-3, 2)), ({"fail": ctypes.c_int32(0x887A0004).value}, (-3, 2)), ({}, (50, 50))):
+    denied = ctypes.c_int32(0x887A0004).value
+    for options, point in (({"rotation": 2}, (-3, 2)), ({"fail": denied}, (-3, 2)), ({}, (50, 50))):
         card = Card(monkeypatch, **options)
         with pytest.raises(dxgi.Unavailable):
-            dxgi.grab(point)
+            dxgi.Screen(point)
         assert card.released == card.made
+
+
+def test_a_new_screen_size_opens_it_again_once(monkeypatch):
+    from deskmemory import display
+    lost, at = 0x887A0026, [(-3, 2)]
+    monkeypatch.setattr(display, "front_window_center", lambda: at[0])
+    monkeypatch.setattr(sys, "platform", "win32")
+    card = Card(monkeypatch, busy_maps=0, answers=["new", lost, "new", lost, lost])
+    game = capture.GameScreen()
+    game.grab()
+    first = game.screen
+    game.grab()
+    assert game.screen is not first                       # the game changed the resolution
+    for _ in range(2):                                    # lost for good: asked again a minute later, not every time
+        with pytest.raises(OSError):
+            game.grab()
+    assert game.screen is None and not card.answers and card.released == card.made
+    game.retry_at = 0
+    card.answers.append("new")
+    game.grab()
+    at[0] = (50, 50)                                      # the window went to a screen that isn't there
+    with pytest.raises(OSError):
+        game.grab()
+    game.close()
+    assert card.released == card.made
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows")
 def test_the_real_one_shows_what_the_usual_way_shows():
     usual, left, top = capture.grab_screen()
+    screen = dxgi.Screen((left + 1, top + 1))
     try:
-        img, x, y = dxgi.grab((left + 1, top + 1))
-    except dxgi.Unavailable as e:
-        pytest.skip(str(e))
-    assert (img.size, x, y) == (usual.size, left, top)
+        for _ in range(3):
+            img, x, y = screen.picture()
+            assert (img.size, x, y) == (usual.size, left, top)
+    finally:
+        screen.close()
 
 
-def test_only_a_game_takes_the_new_way_and_the_old_one_catches_it(monkeypatch):
-    from deskmemory import display
-    calls = []
-
-    class Mss:
-        monitors = [{}, {"left": 0, "top": 0, "width": 2, "height": 2}]
-        __enter__ = lambda self: self                     # noqa: E731
-        __exit__ = lambda self, *exc: False               # noqa: E731
-
-        def grab(self, monitor):
-            calls.append("gdi")
-            return types.SimpleNamespace(size=(2, 2), bgra=bytes(16))
-
-    def new(point):
-        calls.append("dxgi")
-        if len(calls) > 2:
-            raise dxgi.Unavailable("no")
-        return Image.new("RGB", (2, 2)), 0, 0
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(display, "front_window_center", lambda: (1, 1))
-    monkeypatch.setattr(capture, "new_mss", Mss)
-    monkeypatch.setattr(dxgi, "grab", new)
-    capture.grab_screen()
-    capture.grab_screen(game=True)
-    capture.grab_screen(game=True)
-    assert calls == ["gdi", "dxgi", "dxgi", "gdi"]
-
-
-def test_few_cores_are_given_back(monkeypatch):
+def test_the_program_keeps_to_two_cores_and_gets_the_others_back(monkeypatch):
     import psutil
     state = {"cores": list(range(8)), "nice": 16384}
 
@@ -174,7 +203,10 @@ def test_few_cores_are_given_back(monkeypatch):
     monkeypatch.setattr(busy, "IS_WIN", True)
     monkeypatch.setattr(psutil, "Process", Me)
     monkeypatch.setattr(psutil, "IDLE_PRIORITY_CLASS", 64, raising=False)
-    with pytest.raises(ValueError), busy.few_cores():
+    quiet = busy.Quiet()
+    for _ in range(2):
+        quiet.set(True)
         assert state == {"cores": [6, 7], "nice": 64}
-        raise ValueError
-    assert state == {"cores": list(range(8)), "nice": 16384}
+    for _ in range(2):
+        quiet.set(False)
+        assert state == {"cores": list(range(8)), "nice": 16384}
