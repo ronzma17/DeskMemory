@@ -4624,8 +4624,8 @@ for (const [lang, words] of Object.entries(PRIVACY_TEXT)) Object.assign(I18N[lan
 const IMPORT_TEXT = {
   "en": {
     imT: "Bring in what you already have",
-    imCard: "Memories from other AIs and browsing history",
-    imCardPhone: "Reminders and calendar from your iPhone, memories from other AIs, and browsing history",
+    imCard: "To-dos, memories from other AIs, and browsing history",
+    imCardCal: "To-dos, calendar, memories from other AIs, and browsing history",
     imCardMac: "Reminders, calendar, memories from other AIs, and browsing history",
     imGo: "Import",
     imStart: "Start",
@@ -4670,8 +4670,6 @@ const IMPORT_TEXT = {
     imOpenSet: "Open System Settings",
     imFail: "Couldn’t import. Please try again.",
     imOff: "Turn on recording in Settings → Privacy first.",
-    imCardMS: "Microsoft To Do, Outlook calendar, memories from other AIs, and browsing history",
-    imCardMSPhone: "To-dos and calendar from Microsoft or your iPhone, memories from other AIs, and browsing history",
     imOneT: "Bring in your reminders and calendar",
     imOneNote: "One click is enough. Google and Outlook events come along if they’re in this Mac’s Calendar.",
     imOne: "Import now",
@@ -4680,8 +4678,10 @@ const IMPORT_TEXT = {
     imRunAppleNote: "If your Mac asks, allow access to Reminders and Calendar.",
     imRunMS: "Sign in in your browser",
     imRunMSNote: "Your to-dos and calendar are imported right after.",
+    imRunTodosNote: "Your to-dos are imported right after.",
     imGot: "Imported reminders: {0}, events: {1}",
     imGotRem: "Imported reminders: {0}",
+    imGotTodos: "Imported to-dos: {0}",
     imGotEv: "Imported events: {0}",
     imGotNone: "Nothing to import yet",
     imAuto: "New ones are added automatically",
@@ -4693,6 +4693,7 @@ const IMPORT_TEXT = {
     imApple: "Reminders and calendar",
     imAppleNote: "From this Mac, one click is enough",
     imMSNote: "To Do and Outlook calendar",
+    imTodos: "To-dos",
     imPhoneNote: "Reminders and calendar, one tap on your phone",
     imPhoneOn: "Updates when you open the iPhone app",
     imScan: "Scan code",
@@ -4714,13 +4715,13 @@ const IMPORT_TEXT = {
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
-    imCard: "其他 AI 的记忆、浏览记录",
-    imCardPhone: "iPhone 的提醒事项和日历、其他 AI 的记忆、浏览记录",
+    imCard: "待办、其他 AI 的记忆、浏览记录",
+    imCardCal: "待办、日历、其他 AI 的记忆、浏览记录",
     imCardMac: "提醒事项、日历、其他 AI 的记忆、浏览记录",
     imGo: "导入",
     imStart: "开始",
     imLater: "以后再说",
-    imPick: "提醒事项和日历以后会自动更新，原来的内容不会改动。",
+    imPick: "待办和日历以后会自动更新，原来的内容不会改动。",
     imAgain: "以后可在「设置 → 通用」里再打开",
     imAI: "其他 AI 的记忆",
     imAINote: "ChatGPT、Claude、Gemini 等",
@@ -4760,8 +4761,6 @@ const IMPORT_TEXT = {
     imOpenSet: "打开系统设置",
     imFail: "未能导入，请重试。",
     imOff: "请先在「设置 → 隐私」里开启记录。",
-    imCardMS: "Microsoft To Do、Outlook 日历、其他 AI 的记忆、浏览记录",
-    imCardMSPhone: "Microsoft 或 iPhone 的待办和日历、其他 AI 的记忆、浏览记录",
     imOneT: "把提醒事项和日历带过来",
     imOneNote: "点一次就好，Google、Outlook 的日程只要已加到这台 Mac 的日历里，也会一起带来",
     imOne: "一键导入",
@@ -4770,8 +4769,10 @@ const IMPORT_TEXT = {
     imRunAppleNote: "如果 Mac 询问，请允许访问提醒事项和日历。",
     imRunMS: "请在浏览器里登录",
     imRunMSNote: "登录后会自动导入待办和日历。",
+    imRunTodosNote: "登录后会自动导入待办。",
     imGot: "已导入 {0} 条提醒事项、{1} 个日程",
     imGotRem: "已导入 {0} 条提醒事项",
+    imGotTodos: "已导入 {0} 条待办",
     imGotEv: "已导入 {0} 个日程",
     imGotNone: "目前没有可导入的内容",
     imAuto: "以后有新的，会自动更新",
@@ -4783,6 +4784,7 @@ const IMPORT_TEXT = {
     imApple: "提醒事项和日历",
     imAppleNote: "这台 Mac 上的，点一次就好",
     imMSNote: "To Do 和 Outlook 日历",
+    imTodos: "待办",
     imPhoneNote: "提醒事项和日历，手机上点一次",
     imPhoneOn: "手机上打开时更新",
     imScan: "扫码",
@@ -4804,13 +4806,13 @@ const IMPORT_TEXT = {
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
-    imCard: "其他 AI 的記憶、瀏覽紀錄",
-    imCardPhone: "iPhone 的提醒事項和行事曆、其他 AI 的記憶、瀏覽紀錄",
+    imCard: "待辦、其他 AI 的記憶、瀏覽紀錄",
+    imCardCal: "待辦、行事曆、其他 AI 的記憶、瀏覽紀錄",
     imCardMac: "提醒事項、行事曆、其他 AI 的記憶、瀏覽紀錄",
     imGo: "匯入",
     imStart: "開始",
     imLater: "以後再說",
-    imPick: "提醒事項和行事曆以後會自動更新，原來的內容不會更動。",
+    imPick: "待辦和行事曆以後會自動更新，原來的內容不會更動。",
     imAgain: "以後可在「設定 → 一般」裡再開啟",
     imAI: "其他 AI 的記憶",
     imAINote: "ChatGPT、Claude、Gemini 等",
@@ -4850,8 +4852,6 @@ const IMPORT_TEXT = {
     imOpenSet: "開啟系統設定",
     imFail: "未能匯入，請重試。",
     imOff: "請先在「設定 → 隱私」裡開啟記錄。",
-    imCardMS: "Microsoft To Do、Outlook 行事曆、其他 AI 的記憶、瀏覽紀錄",
-    imCardMSPhone: "Microsoft 或 iPhone 的待辦和行事曆、其他 AI 的記憶、瀏覽紀錄",
     imOneT: "把提醒事項和行事曆帶過來",
     imOneNote: "點一次就好，Google、Outlook 的行程只要已加到這台 Mac 的行事曆裡，也會一起帶來",
     imOne: "一鍵匯入",
@@ -4860,8 +4860,10 @@ const IMPORT_TEXT = {
     imRunAppleNote: "如果 Mac 詢問，請允許取用提醒事項和行事曆。",
     imRunMS: "請在瀏覽器裡登入",
     imRunMSNote: "登入後會自動匯入待辦和行事曆。",
+    imRunTodosNote: "登入後會自動匯入待辦。",
     imGot: "已匯入 {0} 項提醒事項、{1} 個行程",
     imGotRem: "已匯入 {0} 項提醒事項",
+    imGotTodos: "已匯入 {0} 項待辦",
     imGotEv: "已匯入 {0} 個行程",
     imGotNone: "目前沒有可匯入的內容",
     imAuto: "以後有新的，會自動更新",
@@ -4873,6 +4875,7 @@ const IMPORT_TEXT = {
     imApple: "提醒事項和行事曆",
     imAppleNote: "這台 Mac 上的，點一次就好",
     imMSNote: "To Do 和 Outlook 行事曆",
+    imTodos: "待辦",
     imPhoneNote: "提醒事項和行事曆，手機上點一次",
     imPhoneOn: "手機上開啟時更新",
     imScan: "掃碼",
@@ -7064,25 +7067,28 @@ const IM_PHONE = IM_ICON(`<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><
 // [icon, title, note, while it's connecting: a title and what to do, the button]
 const IM_FROM = { apple: [IM_TODO, "imApple", "imAppleNote", "imRunApple", "imRunAppleNote", "imOne"],
   microsoft: [IM_MS, "Microsoft", "imMSNote", "imRunMS", "imRunMSNote", "imLogin"],
-  iphone: [IM_PHONE, "iPhone", "imPhoneNote", "imRunPhone", "imRunPhoneNote", "imGo"] };
+  iphone: [IM_PHONE, "iPhone", "imPhoneNote", "imRunPhone", "imRunPhoneNote", "imGo"],
+  ...Object.fromEntries([["dida", "滴答清单"], ["ticktick", "TickTick"], ["todoist", "Todoist"]].map(([x, name]) =>
+    [x, [IM_TODO, name, "imTodos", "imRunMS", "imRunTodosNote", "imLogin"]])) };
 let imTimer = null, imRun = 0;
 // Reminders and calendars (outside.py): what this computer offers, what is connected, and the connection being made now.
 let imState = { offer: [], connected: {}, job: {} }, imWatched = 0;
 const imSend = (action, source) => api("/api/import", { action, source }).then(r => { if (r?.connected) imState = r; return r; });
 const imLoad = () => imSend("sources").catch(() => null);
 const imNewest = () => Object.entries(imState.connected).filter(([x]) => imState.offer.includes(x)).sort((a, b) => b[1].since - a[1].since)[0];
-const imGot = (c) => c.todos && c.events ? t("imGot", c.todos, c.events) : c.todos ? t("imGotRem", c.todos) : c.events ? t("imGotEv", c.events) : t("imGotNone");
+const imGot = (source, c) => c.todos && c.events ? t("imGot", c.todos, c.events) : c.events ? t("imGotEv", c.events)
+  : c.todos ? t(IM_FROM[source][2] === "imTodos" ? "imGotTodos" : "imGotRem", c.todos) : t("imGotNone");
 // [what to say, the button that helps: [label, one of IM_DO, for what]]
 function imTrouble(source) {
   const c = imState.connected[source], job = imState.job.source === source ? imState.job.state : "";
   const parts = c?.state === "denied" ? ["reminders", "calendar"] : c ? c.denied : job && imState.job.denied || [];
   if (!c && !job || c && c.state === "ok" && !parts.length) return null;
   if (c?.state === "ask") return [t("imAskAgain"), ["imOne", "connect", source]];
-  if (source === "microsoft") {
+  if (IM_FROM[source][5] === "imLogin") {
     const login = c && ["imLogin", "connect", source];
     if (c?.state === "signin") return [t("imAgainLogin"), login];
     if (parts.length === 1) return [t("imMSNo", parts[0] === "calendar" ? t("imMSCal") : "To Do")];
-    return parts.length ? [t("imMSNo", t("imMSNote")), login] : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
+    return parts.length ? [t("imMSNo", t(IM_FROM[source][2])), login] : [t(["denied", "timeout", "signin"].includes(job) ? "imNoLogin" : "imFail")];
   }
   if (c ? parts.length === 2 : job === "denied") return [t("imDenied"), ["imOpenSet", "allow", "reminders"]];
   return parts.length ? [t(parts[0] === "calendar" ? "imNoCal" : "imNoRem"), ["imOpenSet", "allow", parts[0]]] : c ? null : [t("imFail")];
@@ -7090,7 +7096,7 @@ function imTrouble(source) {
 const imMac = () => IS_MAC || imState.offer.includes("apple");
 // Until the iPhone app is in the App Store, only people who have it see the iPhone here.
 const imPhone = () => imState.scan || imState.offer.includes("iphone") || !!imState.connected.iphone;
-const imWhat = () => t("imCard" + (imMac() ? "Mac" : (imState.offer.includes("microsoft") ? "MS" : "") + (imPhone() ? "Phone" : "")));
+const imWhat = () => t("imCard" + (imMac() ? "Mac" : imState.offer.includes("microsoft") || imPhone() ? "Cal" : ""));
 const IM_DO = { connect: importConnect, undo: importUndo, ai: () => importAI(), phone: () => { importClose(); phonePage.open(); },
   allow: (what) => api("/api/system/open", { what:"mac_" + what }).catch(showErr),
   stop: (source) => imSend("stop", source).then(() => { toast(t("imStopped")); imPaint(); }).catch(() => toast(t("imFail"))) };
@@ -7113,7 +7119,7 @@ function imPaintCard() {
   const job = imState.job, [source, c] = imNewest() || [], bad = imTrouble(source || "apple"), help = bad?.[1];
   const helps = help && [help[0], () => IM_DO[help[1]](help[2])];
   if (job.running) return draw(...IM_FROM[job.source].slice(3, 5).map(x => t(x)), [job.source === "iphone" && ["imMore", importHub]]);
-  if (c) return draw(imGot(c), bad ? bad[0] : t("imAuto"), [helps, c.todos || c.events ? ["imSee", () => importSee(c)] : ["imMore", importHub],
+  if (c) return draw(imGot(source, c), bad ? bad[0] : t("imAuto"), [helps, c.todos || c.events ? ["imSee", () => importSee(c)] : ["imMore", importHub],
     ["imUndo", () => importUndo(source)]]);
   if (imMac()) return draw(t("imOneT"), bad ? bad[0] : t("imOneNote"), [helps, ["imOne", () => importConnect("apple"), true], ["imMore", importHub]]);
   draw(t("imT"), imWhat(), [["imGo", importHub, true],
@@ -7164,13 +7170,14 @@ function importHub() { imLoad().then(imPaint); drawImportHub(); }
 function drawImportHub() {
   const row = (icon, title, note, buttons) => `<div class="imsrc">${icon}<div><b>${esc(title)}</b><span>${esc(note)}</span></div><span class="imdo">${buttons}</span></div>`;
   const button = ([label, does, what = ""]) => `<button class="btn sm${["connect", "ai", "phone"].includes(does) ? " dark" : ""}" data-do="${does}" data-what="${what}">${t(label)}</button>`;
-  const sources = Object.keys(IM_FROM).filter(x => imState.offer.includes(x) || imState.connected[x] || x === "apple" && IS_MAC || x === "iphone" && imPhone()).map(x => {
+  const sources = Object.keys(IM_FROM).filter(x => imState.connected[x] || x === "apple" && IS_MAC || x === "iphone" && imPhone()
+    || imState.offer.includes(x) && (x !== "dida" || LANG === "zh-Hans")).map(x => {               // 滴答清单 = TickTick in mainland China
     // here = this computer can read it, or that iPhone is paired. What came from a Mac or a phone is also in a backup.
     const c = imState.connected[x], here = imState.offer.includes(x), bad = here && imTrouble(x), phone = x === "iphone";
     const [icon, title, note, wait, waitNote, start] = IM_FROM[x], scan = phone && !here && ["imScan", "phone"];
-    const got = c && (here ? t(phone ? "imPhoneOn" : "imOnNote") + " · " : "") + imGot(c);
+    const got = c && (here ? t(phone ? "imPhoneOn" : "imOnNote") + " · " : "") + imGot(x, c);
     const does = [bad?.[1], scan, ...(c ? [here && ["imStop", "stop", x], ["imUndo", "undo", x]] : [!scan && [start, "connect", x]])];
-    return imState.job.running && imState.job.source === x ? row(icon, t(title), t(x === "microsoft" ? wait : waitNote), loading(""))
+    return imState.job.running && imState.job.source === x ? row(icon, t(title), t(start === "imLogin" ? wait : waitNote), loading(""))
       : row(icon, t(title), bad ? bad[0] : got || t(note), does.filter(Boolean).map(button).join(""));
   }).join("");
   importStep(`<h1>${t("imT")}</h1><p class="meta">${t("imPick")}</p>
