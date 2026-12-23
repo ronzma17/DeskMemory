@@ -73,11 +73,17 @@ def test_automatic_model_reads_the_question_only(maxed):
     plan = r.plan_of(USER, r.account(USER))
     choices = r.selectable(plan)
 
-    def model(*parts):
-        return r.auto_model(plan, {"contents": [msg("user", *parts)]}, choices)
+    def model(*parts, choose=r.auto_model):
+        return choose(plan, {"contents": [msg("user", *parts)]}, choices)
     assert model("早上好", "Memories: mem1 (2026-01-01) 喜欢写报告，找资料") == model("早上好") == r.CARBON
-    assert model("记住我妈不吃辣") == model("please remember I'm vegetarian") == model("忘掉我以前的地址") == r.HAIKU
-    assert model("记住我妈不吃辣，然后分析一下这家店的菜单") == r.CARBON
+
+    def assistant(*parts):
+        return model(*parts, choose=r.assistant_model)
+    note = "记住我妈不吃辣"
+    assert assistant(note) == assistant("please remember I'm vegetarian") == assistant("忘掉我以前的地址") == r.HAIKU
+    assert assistant(scope.EARLIER + "聊过旅行", note, "Memories: mem1 (2026-01-01) 怎么找资料") == r.HAIKU
+    for question in ("记住我妈不吃辣，然后分析一下这家店的菜单", "你记住我妈不吃什么了吗", "早上好", "x", note * 20):
+        assert assistant(question) == "claude-opus-5-6"
 
 
 def test_remember_costs_the_member_nothing_and_counts_for_us(maxed):

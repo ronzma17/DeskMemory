@@ -15,6 +15,12 @@ tool loop and the billing don't change at all.
 Claude gives every tool call an id; it goes back to the app inside functionCall.id, and the
 app already sends that id back in its functionResponse (ask.py), so answers pair up exactly.
 Calls without an id (a conversation that started on Gemini) get one made up from their place.
+
+For the assistant the relay adds body["options"], which Gemini never gets to see:
+    effort   how long Claude thinks: low, medium or high
+    keep     seconds the beginning of the chat stays in Claude's cache (300 or 3600)
+Its thinking then goes along inside one question: it travels through the app in thoughtSignature, the
+field Gemini uses for its own, and Claude goes on from it after each tool call.
 """
 from __future__ import annotations
 
@@ -26,6 +32,9 @@ import urllib.request
 URL = "https://api.anthropic.com/v1/messages"
 VERSION = "2023-06-01"
 MAX_TOKENS = 8192
+CARRIED = "claude:"        # starts the thoughtSignature that holds Claude's own thinking
+# What needs a beta header, and which one.
+BETAS = {"thinking": "thinking-binding-controls-2026-08-01", "fallbacks": "server-side-fallback-2026-07-01"}
 
 
 def is_claude(model: str) -> bool:
@@ -39,18 +48,35 @@ def _result_text(resp: dict) -> str:
     return r if isinstance(r, str) else json.dumps(r, ensure_ascii=False)
 
 
-def to_messages(model: str, body: dict) -> dict:
+def _carried(part: dict) -> list:
+    """The thinking from_message put into this call: [(calls made before it, block)]."""
+    mark = part.get("thoughtSignature")
+    if not isinstance(mark, str) or not mark.startswith(CARRIED):
+        return []
+    try:
+        return [(int(n), b) for n, b in json.loads(mark[len(CARRIED):])
+                if b["type"] in ("thinking", "redacted_thinking")]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return []
+
+
+def to_messages(model: str, body: dict, *, plain: bool = False) -> dict:
+    """plain: leave out what only the options ask for."""
+    options = None if plain else body.get("options")
     system = "\n\n".join(p.get("text", "") for p in ((body.get("systemInstruction") or {}).get("parts") or [])
                          if p.get("text"))
     messages: list[dict] = []
     open_calls: list[tuple[str, str]] = []          # (id, name) asked for and not answered yet
     for i, c in enumerate(body.get("contents") or []):
         role = "assistant" if c.get("role") == "model" else "user"
-        blocks = []
+        blocks, thoughts, calls = [], [], 0
         for j, p in enumerate(c.get("parts") or []):
             if p.get("thought"):
                 continue
             if "functionCall" in p:
+                thoughts += _carried(p) if options else []
+                blocks += [b for n, b in thoughts if n == calls]
+                calls += 1
                 fc = p["functionCall"] or {}
                 cid = fc.get("id") or f"call_{i}_{j}"
                 open_calls.append((cid, fc.get("name", "")))
@@ -64,6 +90,7 @@ def to_messages(model: str, body: dict) -> dict:
                 blocks.append({"type": "tool_result", "tool_use_id": cid, "content": _result_text(fr)})
             elif p.get("text"):
                 blocks.append({"type": "text", "text": p["text"]})
+        blocks += [b for n, b in thoughts if n >= calls]
         if not blocks:
             continue
         if messages and messages[-1]["role"] == role:      # Claude wants user / assistant in turn
@@ -74,6 +101,22 @@ def to_messages(model: str, body: dict) -> dict:
            "messages": messages, "cache_control": {"type": "ephemeral"}}   # the tool loop re-sends the start: cached
     if system:
         out["system"] = system
+    if options:
+        # Thinking that no longer fits (another model, another set of tools) is left out, not an error.
+        out["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+        if options.get("effort"):
+            out["output_config"] = {"effort": options["effort"]}
+        if not model.startswith("claude-haiku-"):
+            out["fallbacks"] = "default"       # a question its filters turn down by mistake: another Claude answers
+        # The instructions, and the chat up to the current question, are the same in the next question.
+        # What only this question looked up stays in the cache for five minutes, like before.
+        mark = {"type": "ephemeral", **({"ttl": "1h"} if options.get("keep", 0) > 300 else {})}
+        if system:
+            out["system"] = [{"type": "text", "text": system, "cache_control": mark}]
+        for message in reversed(messages[:-1]):
+            if message["role"] == "assistant" and all(b["type"] == "text" for b in message["content"]):
+                message["content"][-1]["cache_control"] = mark
+                break
     tools = [d for t in (body.get("tools") or []) for d in (t.get("functionDeclarations") or [])]
     if tools:
         out["tools"] = [{"name": d["name"], "description": d.get("description", ""),
@@ -81,20 +124,31 @@ def to_messages(model: str, body: dict) -> dict:
     return out
 
 
-def from_message(msg: dict) -> dict:
-    parts = []
+def from_message(msg: dict, *, carry: bool = False) -> dict:
+    """carry: keep Claude's thinking for the next round of the same question."""
+    parts, calls, thoughts = [], [], []
     for b in msg.get("content") or []:
-        if b.get("type") == "text" and b.get("text"):
+        kind = b.get("type")
+        if kind == "text" and b.get("text"):
             parts.append({"text": b["text"]})
-        elif b.get("type") == "tool_use":
-            parts.append({"functionCall": {"name": b.get("name", ""), "args": b.get("input") or {}, "id": b.get("id", "")}})
+        elif kind == "tool_use":
+            calls.append({"functionCall": {"name": b.get("name", ""), "args": b.get("input") or {}, "id": b.get("id", "")}})
+            parts.append(calls[-1])
+        elif kind in ("thinking", "redacted_thinking"):
+            thoughts.append((len(calls), b))
+        elif kind == "fallback":               # another model took over here, and can't use the thinking before it
+            carry = False
+    if carry and calls and thoughts:
+        calls[0]["thoughtSignature"] = CARRIED + json.dumps(thoughts, separators=(",", ":"))
     if not parts:
         parts = [{"text": ""}]
     u = msg.get("usage") or {}
     read, write = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
+    hour = int((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0)
     return {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": msg.get("stop_reason", "")}],
             "usageMetadata": {"promptTokenCount": int(u.get("input_tokens") or 0) + read + write,
                               "cachedContentTokenCount": read, "cacheWriteTokenCount": write,
+                              **({"cacheHourTokenCount": hour} if hour else {}),
                               "candidatesTokenCount": int(u.get("output_tokens") or 0)}}
 
 
@@ -102,7 +156,7 @@ def count_tokens(model: str, body: dict, key: str) -> int | None:
     """Count the same input as forward(), without generating a response."""
     if not key:
         return None
-    payload = to_messages(model, body)
+    payload = to_messages(model, body, plain=True)
     payload.pop("max_tokens")
     payload.pop("cache_control")
     req = urllib.request.Request(URL + "/count_tokens", data=json.dumps(payload).encode(),
@@ -118,12 +172,25 @@ def count_tokens(model: str, body: dict, key: str) -> int | None:
 
 def forward(model: str, body: dict, key: str, timeout: float = 90) -> tuple[int, dict]:
     """Send one Gemini-shaped round to Claude. Returns (status, Gemini-shaped json)."""
-    req = urllib.request.Request(URL, data=json.dumps(to_messages(model, body)).encode(), method="POST",
+    options = bool(body.get("options"))
+    status, data = _forward(to_messages(model, body), key, timeout, carry=options)
+    if status == 400 and options:
+        # Better an answer without the extras than none. The log names the field, never the content.
+        field = str((data.get("error") or {}).get("message", "")).removeprefix("Claude 400: ").split(":")[0][:80]
+        print(f"[claude] {model} refused a request at {field!r}, trying without options", flush=True)
+        status, data = _forward(to_messages(model, body, plain=True), key, timeout)
+    return status, data
+
+
+def _forward(payload: dict, key: str, timeout: float, *, carry: bool = False) -> tuple[int, dict]:
+    betas = ",".join(beta for field, beta in BETAS.items() if field in payload)
+    req = urllib.request.Request(URL, data=json.dumps(payload).encode(), method="POST",
                                  headers={"x-api-key": key, "anthropic-version": VERSION,
-                                          "content-type": "application/json", "User-Agent": "DeskMemory-relay/1.0"})
+                                          "content-type": "application/json", "User-Agent": "DeskMemory-relay/1.0",
+                                          **({"anthropic-beta": betas} if betas else {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, from_message(json.loads(r.read()))
+            return r.status, from_message(json.loads(r.read()), carry=carry)
     except urllib.error.HTTPError as e:
         try:
             msg = (json.loads(e.read()).get("error") or {}).get("message", "")
@@ -155,7 +222,8 @@ def web_search(model: str, query: str, key: str, timeout: float = 40, today: str
     Only the query and the date are sent. The sources are the pages Claude actually cited, so a result
     list that didn't support an answer is not presented as evidence."""
     # Without the date, "this weekend" and "latest" could be answered from an old page.
-    body = {"model": model, "max_tokens": 1024,
+    # Its thinking counts as output as well, so leave room for it.
+    body = {"model": model, "max_tokens": 3000, "output_config": {"effort": "low"},
             "system": SEARCH_SYSTEM + (f"\nToday is {today}. Prefer results that are current." if today else ""),
             "messages": [{"role": "user", "content": query}],
             "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": 1}]}
