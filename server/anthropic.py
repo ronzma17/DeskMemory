@@ -24,6 +24,12 @@ field Gemini uses for its own, and Claude goes on from it after each tool call.
 
 An answer that may be stopped is read while Claude writes it (_whole). Closing the connection makes Claude
 stop, too. What it has read is known from the beginning of the answer, what it has written is counted then.
+
+With body["live"], a function, somebody is waiting to see the answer being written. It is called with
+    {"again": True}    Claude begins, so what came before is not the answer
+    {"title": "..."}   what it is thinking about, in a few words
+    {"text": "..."}    the next few words of the answer
+    {"call": "..."}    it asks for this tool, so the answer is still to come
 """
 from __future__ import annotations
 
@@ -49,10 +55,15 @@ CARRIED = "claude:"        # starts the thoughtSignature that holds Claude's own
 # many tokens that was, for an answer that is stopped.
 BETAS = {"thinking-binding-controls-2026-08-01": "thinking", "thinking-token-count-2026-05-13": "thinking",
          "server-side-fallback-2026-07-01": "fallbacks"}
+TITLES = "thinking-display-titles-2026-12-01"      # what it is thinking about, in a streamed answer (_titled)
 
 
 def is_claude(model: str) -> bool:
     return str(model).startswith("claude-")
+
+
+def _titled(payload: dict) -> bool:
+    return (payload.get("thinking") or {}).get("display") == "titles"
 
 
 def _result_text(resp: dict) -> str:
@@ -117,7 +128,8 @@ def to_messages(model: str, body: dict, *, plain: bool = False) -> dict:
         out["system"] = system
     if options:
         # Thinking that no longer fits (another model, another set of tools) is left out, not an error.
-        out["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+        out["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+                           **({"display": "titles"} if body.get("live") else {})}
         if options.get("effort"):
             out["output_config"] = {"effort": options["effort"]}
         if not model.startswith("claude-haiku-"):
@@ -252,9 +264,11 @@ def _events(reply):
             yield event
 
 
-def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None) -> dict:
+def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None, live=None) -> dict:
     """A streamed answer in the shape it has without streaming. One that was cut off has "cut", and the tokens
-    written until then: Claude itself says how many only at the end."""
+    written until then: Claude itself says how many only at the end. live: called with what it is doing."""
+    live = live or (lambda event: None)
+    live({"again": True})
     message = {"content": [], "usage": {}}
     pieces, thought, began, done = [], 0, 0.0, False         # pieces: of the tool call that is being written
     late = threading.Timer(timeout, _hang_up, [reply])
@@ -273,12 +287,17 @@ def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None) -> d
                 if cut is not None:                          # what it has read is known now, so it may end here
                     cut.ready(lambda: _hang_up(reply))
             elif kind == "content_block_start":
-                message["content"].append(dict(event.get("content_block") or {}))
+                message["content"].append(block := dict(event.get("content_block") or {}))
                 pieces = []
+                if block.get("type") == "tool_use":
+                    live({"call": block.get("name", "")})
             elif kind == "content_block_delta":
                 what = delta.get("type")
                 if what == "text_delta":
-                    block["text"] = (block.get("text") or "") + str(delta.get("text") or "")
+                    text = str(delta.get("text") or "")
+                    block["text"] = (block.get("text") or "") + text
+                    if text:
+                        live({"text": text})
                 elif what == "input_json_delta":
                     pieces.append(str(delta.get("partial_json") or ""))
                 elif what == "citations_delta":
@@ -287,8 +306,11 @@ def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None) -> d
                     block["signature"] = delta.get("signature")
                 elif what == "thinking_delta":
                     thought += int(delta.get("estimated_tokens") or 0)
+                    words = str(delta.get("thinking") or "")
                     if "thinking" in block:
-                        block["thinking"] += str(delta.get("thinking") or "")
+                        block["thinking"] += words
+                    if words.strip() and _titled(payload):   # most are empty, a sign that it is still there
+                        live({"title": words.strip()})
             elif kind == "content_block_stop" and pieces:
                 try:
                     block["input"] = json.loads("".join(pieces))
@@ -322,7 +344,7 @@ def _whole(reply, payload: dict, key: str, timeout: float, cut: Cut | None) -> d
     return dict(message, cut=True)
 
 
-def _call(payload: dict, key: str, timeout: float, cut: Cut | None = None, betas: str = "") -> tuple[int, dict]:
+def _call(payload: dict, key: str, timeout: float, cut: Cut | None = None, betas: str = "", live=None) -> tuple[int, dict]:
     """One request. Returns (200, Claude's message) or (another status, {"error"})."""
     if cut:
         return 200, {"content": [], "usage": {}, "cut": True}
@@ -332,7 +354,7 @@ def _call(payload: dict, key: str, timeout: float, cut: Cut | None = None, betas
                                           **({"anthropic-beta": betas} if betas else {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return 200, _whole(r, payload, key, timeout, cut) if payload.get("stream") else json.loads(r.read())
+            return 200, _whole(r, payload, key, timeout, cut, live) if payload.get("stream") else json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:
             msg = (json.loads(e.read()).get("error") or {}).get("message", "")
@@ -349,20 +371,22 @@ def _call(payload: dict, key: str, timeout: float, cut: Cut | None = None, betas
 def forward(model: str, body: dict, key: str, timeout: float = 90, cut: Cut | None = None) -> tuple[int, dict]:
     """Send one Gemini-shaped round to Claude. Returns (status, Gemini-shaped json). With `cut` it can be stopped:
     then the json has "cut", the text so far, and what it has cost."""
-    options = bool(body.get("options"))
-    status, data = _forward(to_messages(model, body), key, timeout, cut, carry=options)
+    options, live = bool(body.get("options")), body.get("live")
+    status, data = _forward(to_messages(model, body), key, timeout, cut, live, carry=options)
     if status == 400 and options:
         # Better an answer without the extras than none. The log names the field, never the content.
         field = str((data.get("error") or {}).get("message", "")).removeprefix("Claude 400: ").split(":")[0][:80]
         print(f"[claude] {model} refused a request at {field!r}, trying without options", flush=True)
-        status, data = _forward(to_messages(model, body, plain=True), key, timeout, cut)
+        status, data = _forward(to_messages(model, body, plain=True), key, timeout, cut, live)
     return status, data
 
 
-def _forward(payload: dict, key: str, timeout: float, cut: Cut | None = None, *, carry: bool = False) -> tuple[int, dict]:
-    if cut is not None:
+def _forward(payload: dict, key: str, timeout: float, cut: Cut | None = None, live=None, *,
+             carry: bool = False) -> tuple[int, dict]:
+    if cut is not None or live:
         payload["stream"] = True
-    status, data = _call(payload, key, timeout, cut, ",".join(beta for beta, field in BETAS.items() if field in payload))
+    betas = [beta for beta, field in BETAS.items() if field in payload] + ([TITLES] if _titled(payload) else [])
+    status, data = _call(payload, key, timeout, cut, ",".join(betas), live)
     if status != 200:
         return status, data
     return status, {**from_message(data, carry=carry), **({"cut": True} if data.get("cut") else {})}
