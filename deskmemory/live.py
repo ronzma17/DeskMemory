@@ -114,9 +114,10 @@ class Live:
             if self.changed.wait_for(lambda: self.cut, seconds):
                 raise Cut()
 
-    def do(self, work, stop=None):
+    def do(self, work, stop=None, *, free: bool = False):
         """The result of work(), a request. When the answer is cut meanwhile, stop() tells the server. Its reply
-        then comes soon. Without one Cut is raised, and what work() returns later goes to late()."""
+        then comes soon. Without one Cut is raised, and what work() returns later goes to late().
+        free: it costs nothing, so nobody waits for it after that."""
         out, left = [], threading.Event()
 
         def run():
@@ -128,8 +129,8 @@ class Live:
                 out.append(result)
                 self.changed.notify_all()
                 late = left.is_set() and isinstance(result[0], dict) and "points" in result[0]
-                self.owing -= late
-            if late:
+                self.owing -= late and not free
+            if late and not free:
                 self.late(int(result[0]["points"] or 0))
 
         def tell():
@@ -151,7 +152,7 @@ class Live:
                 self.changed.wait_for(lambda: out, PATIENCE)
             if not out:
                 left.set()
-                self.owing += 1
+                self.owing += not free
                 raise Cut()
         result, error = out[0]
         if error is None:

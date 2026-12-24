@@ -18,10 +18,11 @@ import re
 import secrets
 import threading
 import time
-import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+
+from server import memory_scope as scope
 
 from . import accounts, mailbox, notion
 from .crypto import _protect, _unprotect
@@ -29,12 +30,12 @@ from .crypto import _protect, _unprotect
 FILE = "connections.dpapi"
 MAIL = tuple(mailbox.HOSTS)
 SOURCES = (*MAIL, "notion")
-NAMES = {"gmail": "Gmail", "icloud": "iCloud Mail", "qq": "QQ Mail", "163": "163 Mail", "notion": "Notion"}       # what the AI calls them
 MOST = 10                    # connections
 SEARCHES, READS = 6, 10      # for one question
 RESULTS = 10                 # of one search, from all connections together
 PAGE = 3500                  # characters of a mail that the AI gets at once
 SHOWN = 20_000               # ... and the person who opens one from an answer
+LONGEST = 60_000             # ... of which the AI can ask for more
 _ONE = threading.RLock()     # one change of the file at a time
 
 
@@ -124,8 +125,9 @@ def add_mailbox(data_dir, source: str, address: str, password: str) -> str:
 def add_notion(data_dir, still_wanted=lambda: True, **browser) -> None:
     """Sign in in the browser. There is one workspace at a time: the new one takes the place of the old one."""
     id = secrets.token_hex(4)
-    with _ONE:
-        _save(data_dir, {**_load(data_dir), id: {"source": "notion", "name": "Notion", "since": time.time(), "state": "new", "login": {}}})
+    with _ONE:                                             # one from before may be there still, if the app was closed meanwhile
+        rows = {k: x for k, x in _load(data_dir).items() if x["state"] != "new"}
+        _save(data_dir, {**rows, id: {"source": "notion", "name": "Notion", "since": time.time(), "state": "new", "login": {}}})
     try:
         NOTION.sign_in(data_dir, id, **browser)
         if not still_wanted():
@@ -142,14 +144,15 @@ def add_notion(data_dir, still_wanted=lambda: True, **browser) -> None:
         raise
 
 
-def disconnect(data_dir, id: str) -> dict | None:
-    """Delete the sign-in. Returns what it was for."""
+def disconnect(data_dir, id: str) -> None:
+    """Delete the sign-in. Notion is told, too. The password for a mailbox can only be deleted by the person who made it."""
     with _ONE:
         rows = _load(data_dir)
         gone = rows.pop(id, None)
         if gone:
             _save(data_dir, rows)
-    return gone
+    if gone and gone["source"] == "notion" and gone["login"]:
+        threading.Thread(target=NOTION.sign_out, args=(gone["login"],), name="connect-sign-out", daemon=True).start()
 
 
 def forget_all(data_dir) -> None:
@@ -190,6 +193,7 @@ class Lookup:
         self.places: dict[str, object] = {}                # mailboxes and conversations that are open
         self.texts: dict[str, dict] = {}                   # mails that were read, for their next part
         self.left = {"search": SEARCHES, "read": READS}
+        self.failures: dict[str, list[str]] = {}           # what went wrong with a connection until now
         for turn in turns:
             for used in turn.get("apps") or []:
                 for x in used["read"]:
@@ -200,13 +204,21 @@ class Lookup:
         """The apps there are to look at: "gmail", ..."""
         return [s for s in SOURCES if any(x["source"] == s for x in self.rows.values())]
 
+    def stage(self, jobs: list[tuple[bool, dict]]) -> str:
+        """What the page says while it looks there. jobs: (is it a search?, what the AI asks for)"""
+        if any(search for search, _ in jobs):
+            where = {self.rows[id]["source"] for search, args in jobs if search for id in self._where(args)}
+            return f"search_{where.pop()}" if len(where) == 1 else "search_apps"
+        there = [self.rows.get(self.items.get(str(args.get("id") or ""), {}).get("c"), {}) for _, args in jobs]
+        return "read_notion" if all(x.get("source") == "notion" for x in there) else "read_mail"
+
     # A question can stop halfway and go on later, also after a restart (ask.py).
     @property
     def state(self) -> dict:
         return {"names": self.names, "items": self.items}
 
     def resume(self, state: dict, used: list[dict]) -> None:
-        self.items.update(state["items"])
+        self.items = state["items"]                        # the same one, so that it can stop again
         self.used = used
 
     def close(self) -> None:
@@ -237,14 +249,18 @@ class Lookup:
 
     def _try(self, id: str, work):
         """(what work(place) returns, "") or (None, what went wrong)"""
+        before = self.failures.setdefault(id, [])
+        if before.count("offline") > 1 or "signin" in before:      # it won't work a moment later, either
+            return None, before[-1]
         try:
             found = work(self._place(id))
         except (accounts.SignIn, mailbox.Refused):
-            if not _change(self.data_dir, id, state="signin"):
-                return None, "gone"
+            before.append("signin")
+            _change(self.data_dir, id, state="signin")
             return None, "signin"
-        except (OSError, http_errors) as e:
+        except OSError as e:                               # also what a server answers instead (HTTPError)
             print(f"[connect] {self.rows[id]['source']}: {type(e).__name__}")
+            before.append("offline")
             return None, "offline"
         _change(self.data_dir, id, state="ok")
         return found, ""
@@ -253,19 +269,25 @@ class Lookup:
         """Its name for the AI. With two mailboxes of the same kind also which one."""
         x = self.rows[id]
         twice = sum(y["source"] == x["source"] for y in self.rows.values()) > 1
-        return NAMES[x["source"]] + (f" ({x['name']})" if twice else "")
+        return scope.APPS[x["source"]] + (f" ({x['name']})" if twice else "")
+
+    def _where(self, args: dict) -> list[str]:
+        """The connections that a search is for."""
+        app = re.sub(r"\W|mail", "", str(args.get("app") or "").lower())
+        only_mail = args.get("from") or args.get("unread") is True or not str(args.get("query") or "").strip()       # Notion has none of that
+        return [id for id, x in self.rows.items() if (x["source"] in MAIL or not only_mail)
+                and (not app or app in (x["source"], re.sub(r"\W|mail", "", scope.APPS[x["source"]].lower())))]
 
     def search(self, args: dict, mask=str) -> dict:
         """The answer to the AI's search. mask: what every text goes through before the AI gets it."""
         words, sender = str(args.get("query") or "").strip()[:200], str(args.get("from") or "").strip()[:100]
-        since, until = _day(args.get("since")), _day(args.get("until"), 1)
-        unread, app = args.get("unread") is True, re.sub(r"\W|mail", "", str(args.get("app") or "").lower())
-        only_mail = bool(sender or unread or not words)    # Notion has neither senders nor a list of what is new
-        where = [id for id, x in self.rows.items() if (not app or app in (x["source"], re.sub(r"\W|mail", "", NAMES[x["source"]].lower())))
-                 and (x["source"] in MAIL or not only_mail)]
+        since, until, unread = _day(args.get("since")), _day(args.get("until"), 1), args.get("unread") is True
+        where = self._where(args)
         if not where:
-            return {"error": f"nothing to search there. Connected: {', '.join(map(self._called, self.rows))}." + (
-                " Notion needs a query, and has no senders" if only_mail and "notion" in self.names else "")}
+            return {"error": f"nothing to search there. Connected: {', '.join(map(self._called, self.rows))}. Notion needs a query"}
+        if not self.left["search"]:
+            return {"error": "no more searches there for this question; answer now"}
+        self.left["search"] -= 1
 
         def look(id):
             return self._try(id, lambda place: place.search(words, sender, since, until, unread) if self.rows[id]["source"] in MAIL
@@ -279,9 +301,8 @@ class Lookup:
                 if failed:
                     if not row["found"] and not row["read"]:
                         row["failed"] = failed
-                    missing.append(f"{called}: " + {
-                        "signin": "the sign-in no longer works. The user can connect it again in Settings > Connections",
-                        "gone": "it was disconnected"}.get(failed, "it can't be reached right now"))
+                    missing.append(f"{called}: " + ("the sign-in no longer works. The user can connect it again in Settings > Connections"
+                                                    if failed == "signin" else "it can't be reached right now"))
                     continue
                 row.pop("failed", None)
                 row["found"] = max(row["found"], found["found"])
@@ -313,6 +334,9 @@ class Lookup:
             return {"error": "there is no such id. Take one from a search"}
         id, called = item["c"], self._called(item["c"])
         if name not in self.texts:
+            if not self.left["read"]:
+                return {"error": "no more to read there for this question; answer now"}
+            self.left["read"] -= 1
             try:
                 found, failed = self._try(id, lambda place: place.read(item["ref"]))
             except mailbox.Gone:
@@ -321,7 +345,7 @@ class Lookup:
                 with self.lock:
                     self._row(id).setdefault("failed", failed)
                 return {"error": f"{called} can't be read right now"}
-            self.texts[name] = {**found, "text": mask(found["text"])}
+            self.texts[name] = {**found, "text": mask(found["text"][:LONGEST])}
         x = self.texts[name]
         with self.lock:
             row = self._row(id)
@@ -357,5 +381,3 @@ def open_item(data_dir, id: str, ref: str) -> dict:
     return {"title": x["title"], "from": x["from"], "when": _clock(x["ts"]), "text": x["text"][:SHOWN], "files": x["files"],
             "cut": x["cut"] or len(x["text"]) > SHOWN, **({"url": x["url"]} if x.get("url") else {})}
 
-
-http_errors = urllib.error.HTTPError                       # a subclass of OSError, said once more for the reader
