@@ -8,6 +8,11 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
+# Temporary: GitHub's Mac makes the Intel version instead. One of the two jobs is enough.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    if [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then exec bash intel-once.sh; fi
+    exit 0
+fi
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
