@@ -45,6 +45,49 @@ def test_pasted_without_the_marker_every_line_counts():
         ("other", "Likes short answers"), ("other", "Has a cat"), ("me", "Speaks Spanish")]
 
 
+FACTS = [("me", "住在杭州"), ("me", "对芒果过敏"), ("preference", "先说结论，再说理由"), ("person", "妈妈叫王秀兰"), ("project", "学 Python")]
+LINES = [f"{kind} | | {words}" for kind, words in FACTS]
+MARK, END = importing.MARK, ""
+
+
+@pytest.mark.parametrize("answer", [
+    "```\n" + MARK + "\n" + "\n\n".join(LINES) + "\n" + END + "\n```\n写完了，共 5 条。",
+    # a code block for every kind, with the marker in the first or in all of them
+    "\n".join(f"**{x[:6]}**\n```\n{MARK if i == 0 else ''}\n{x}\n```" for i, x in enumerate(LINES)) + "\n" + END,
+    "\n".join(f"### {x[:6]}\n```text\n{MARK} ({i + 1}/5)\n{x}\n```" for i, x in enumerate(LINES)) + "\n" + END,
+    # headings and remarks between the lines
+    "```\n" + MARK + "\n## 基本情况\n" + "\n【更多】\n".join(LINES) + "\n（以上是全部）\n" + END + "\n```",
+    # no code block, but a table with its header
+    MARK + "\n\n| 类别 | 日期 | 内容 |\n|---|---|---|\n" + "\n".join(f"| {x} |" for x in LINES) + "\n\n" + END + "\n\n还要补充什么吗？",
+    # the date left out, or the kind only said once above its lines
+    "```" + MARK + "\n" + "\n".join(f"{kind} | {words}" for kind, words in FACTS) + "\n" + END + "\n```",
+    "```\n" + MARK + "\n" + "\n".join(f"## {kind}\n- **{words}**" for kind, words in FACTS) + "\n" + END + "\n```",
+])
+def test_an_answer_is_read_whole_however_it_is_laid_out(answer):
+    for text in (answer, answer.replace("\n", "\r\n")):
+        r = importing.parse(text)
+        assert importing.marked(text) and [(x["kind"], x["text"]) for x in r["items"]] == FACTS
+
+
+def test_a_kind_we_dont_have_becomes_other():
+    r = importing.parse(f"{MARK}\nme | | Lives in Lisbon\nhealth | 2026-03-01 | Allergic to nuts\n{END}")
+    assert [(x["kind"], x["source_date"], x["text"]) for x in r["items"]][1] == ("other", "2026-03-01", "Allergic to nuts")
+
+
+def test_a_long_answer_fits():
+    lines = [f"me | 2026-01-02 | 第 {i} 件事" for i in range(700)]
+    assert len(importing.parse("\n".join([MARK, *lines]))["items"]) == 700
+
+
+def test_a_line_too_long_for_one_memory_is_cut_between_sentences():
+    for one, gap in (("妈妈喜欢在院子里种月季。", ""), ("Mom grows roses at 5.5 Elm Street.", " ")):
+        words = gap.join([one] * 40)
+        parts = [x["text"] for x in importing.parse(f"{MARK}\nperson | | {words}")["items"]]
+        assert all(len(x) <= memories.MAX_TEXT and x.endswith(one) for x in parts)
+    words = "".join(f"妈妈在 {i} 号院子里种月季。" for i in range(40))
+    assert "".join(x["text"] for x in importing.parse(f"{MARK}\nperson | | {words}")["items"]) == words
+
+
 def test_our_own_question_is_never_taken_for_the_answer():
     page = (Path(web.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
     asked = [json.loads(line.split("imPrompt: ", 1)[1]) for line in page.splitlines() if line.strip().startswith("imPrompt: ")]

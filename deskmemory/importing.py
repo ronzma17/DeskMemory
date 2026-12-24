@@ -14,10 +14,12 @@ import sys
 from . import memories
 
 MARK = "DESKMEMORY-MEMORY-1"
-MAX_ENTRIES = 500
+MAX_ENTRIES = 1000        # in one answer
 MAX_CHARS = 200_000
 
+_MARKED = re.compile(rf"[\s`*#]*{MARK}[\s`*]*(?:[(（\[:：–—-].{{0,20}})?")          # also "... (part 2)"
 _BULLET = re.compile(r"^(?:[-*•·]|\d{1,3}[.)、])\s+")
+_HEADING = re.compile(r"#{1,6}\s+(.+)|\*\*(.+?)\*\*[:：]?|【(.+?)】|(.+)[:：]")
 _KINDS = {"me": "me", "about me": "me", "关于我": "me", "關於我": "me",
           "preference": "preference", "preferences": "preference", "偏好": "preference",
           "person": "person", "people": "person", "人": "person", "人物": "person",
@@ -28,40 +30,64 @@ _KINDS = {"me": "me", "about me": "me", "关于我": "me", "關於我": "me",
 # ---- memories from another AI --------------------------------------------------------------
 def marked(text) -> bool:
     """Is this the answer we asked for? The question names the marker too, but inside a sentence."""
-    return any(line.strip().strip("`*# ") == MARK for line in str(text or "")[:MAX_CHARS].splitlines())
+    return any(_MARKED.fullmatch(line) for line in str(text or "")[:MAX_CHARS].splitlines())
+
+
+def _kind(name: str) -> str:
+    return _KINDS.get(name.strip(" *#:：").casefold(), "")
+
+
+def _pieces(words: str) -> list[str]:
+    """A memory holds 300 characters. A longer line becomes several, cut between two sentences."""
+    out = [""]
+    for part in re.findall(r".+?(?:[。！？；]|[.!?;](?=\s)|$)\s*", words):
+        if out[-1] and len((out[-1] + part).rstrip()) > memories.MAX_TEXT:
+            out.append("")
+        out[-1] += part
+    return out
 
 
 def parse(text: str) -> dict:
-    """{"items": [{text, kind, source_date, cut: a secret was taken out}], "removed": how many secrets}. With the marker, only what
-    follows it counts, up to the end of its code block. Without it (pasted by hand), every line does."""
-    lines = str(text or "")[:MAX_CHARS].splitlines()
-    at = next((i for i, line in enumerate(lines) if line.strip().strip("`*# ") == MARK), None)
-    if at is not None:
-        lines = lines[at + 1:]
-    items, seen, removed = [], set(), 0
-    for line in lines:
-        line = line.strip()
+    """{"items": [{text, kind, source_date, cut: how many secrets were taken out of it}], "removed": the same for all of
+    them}. With the marker, only what follows it counts: its code block, and memories in the same form after that.
+    Without it (pasted by hand), every line does."""
+    lines = [line.strip() for line in str(text or "")[:MAX_CHARS].splitlines()]
+    at = next((i for i, line in enumerate(lines) if _MARKED.fullmatch(line)), None)
+    boxed = at is not None and sum(line.startswith("```") for line in lines[:at + 1]) % 2 == 1
+    rows, ours = [], True
+    for line in lines if at is None else lines[at + 1:]:
         if line.startswith("```"):
-            if at is not None:
-                break
+            ours = ours and not boxed            # after its code block, other words are not about you
+        elif not _MARKED.fullmatch(line) and not re.fullmatch(r"[-:|=_*\s]*", line):
+            row = _BULLET.sub("", line)
+            rows.append((row.strip().strip("|").strip(), row != line, ours))
+    split = [[p.strip() for p in row.split("|", 2)] for row, _, _ in rows]
+    named = [p for p in split if len(p) > 1 and _kind(p[0])]
+    dated = any(len(p) == 3 and (not p[1] or memories.day(p[1])) for p in named)       # or it left that column out
+    items, seen, removed, under = [], set(), 0, "other"
+    for (row, bullet, ours), p in zip(rows, split):
+        kind, when, words = _kind(p[0]), "", " | ".join(p[1:])
+        if kind and words:
+            if dated and len(p) == 3:
+                when, words = p[1:]
+        elif dated and len(p) == 3 and (not p[1] or memories.day(p[1])):               # a kind we don't have
+            kind, when, words = "other", p[1], p[2]
+        elif kind or not bullet and (heading := _HEADING.fullmatch(row)):
+            under = kind or _kind(next(x for x in heading.groups() if x)) or "other"
             continue
-        line = _BULLET.sub("", line).strip().strip("|").strip()
-        if not line or re.fullmatch(r"[-:|\s]+", line):
+        elif ours and (bullet or not named):
+            kind, words = under, row
+        else:
             continue
-        parts = [p.strip() for p in line.split("|", 2)]
-        kind, when, words = "other", "", line
-        if len(parts) == 3 and parts[0].casefold() in _KINDS:
-            kind, when, words = _KINDS[parts[0].casefold()], memories.day(parts[1]), parts[2]
-        words, found = memories.clean(words)
-        key = memories.digest(words)
-        if not words or key in seen:
-            continue
-        seen.add(key)
-        removed += found
-        items.append({"text": words, "kind": kind, "source_date": when, **({"cut": True} if found else {})})
-        if len(items) == MAX_ENTRIES:
-            break
-    return {"items": items, "removed": removed}
+        for piece in _pieces(words.replace("**", "")):
+            piece, found = memories.clean(piece)
+            key = memories.digest(piece)
+            if not piece or key in seen:
+                continue
+            seen.add(key)
+            removed += found
+            items.append({"text": piece, "kind": kind, "source_date": memories.day(when), **({"cut": found} if found else {})})
+    return {"items": items[:MAX_ENTRIES], "removed": removed}
 
 
 def preview(store, text: str) -> dict:
