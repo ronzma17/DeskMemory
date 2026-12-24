@@ -33,6 +33,7 @@ import hashlib
 import math
 import re
 import hmac
+import http.client
 import json
 import os
 import sqlite3
@@ -1657,27 +1658,68 @@ def _anthropic():
 
 def forward(model: str, body: dict) -> tuple[int, dict]:
     """Send to Gemini (or, 12-12, to Claude) with OUR key. Returns (status, json in Gemini's
-    shape). body["options"] is for this server and anthropic.py only. Replaced in tests."""
-    options = body.get("options") or {}
+    shape). body["options"] is for this server and anthropic.py only, and so is body["live"]: with it the
+    answer is read while it is being written, and live() is told (anthropic.py). Replaced in tests."""
+    options, live = body.get("options") or {}, body.get("live")
     if model.startswith("claude-"):
         if not env("ANTHROPIC_API_KEY"):
             return 503, {"error": {"code": 503, "message": "Claude isn't set up on this server yet"}}
         return _anthropic().forward(model, body, env("ANTHROPIC_API_KEY"), options.get("wait", 90), options.get("cut"))
-    body = {k: v for k, v in body.items() if k != "options"}
+    body, wait = {k: v for k, v in body.items() if k not in ("options", "live")}, options.get("wait", 60)
     req = urllib.request.Request(
-        f"{GEMINI}/models/{model}:generateContent", data=json.dumps(body).encode(),
+        f"{GEMINI}/models/{model}:" + ("streamGenerateContent?alt=sse" if live else "generateContent"),
+        data=json.dumps(body).encode(),
         headers={"x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json"},
         method="POST")
+    began = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=options.get("wait", 60)) as r:
+        with urllib.request.urlopen(req, timeout=wait) as r:
+            if live:
+                return _gemini_live(r, max(1, began + wait - time.monotonic()), live)
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:
-            return e.code, json.loads(e.read())
-        except ValueError:
+            error = json.loads(e.read())
+            return e.code, error[0] if isinstance(error, list) else error       # a list: from a stream
+        except (ValueError, IndexError):
             return e.code, {"error": {"message": "upstream error"}}
     except (urllib.error.URLError, TimeoutError, OSError):
         return 504, {"error": {"message": "the AI didn't answer in time"}}
+
+
+def _gemini_live(reply, wait, live):
+    """An answer that Gemini sends while it writes it, in the shape it has when it comes all at once."""
+    ai, whole, parts, candidate = _anthropic(), {"usageMetadata": {}}, [], {}
+    late = threading.Timer(wait, ai._hang_up, [reply])
+    late.daemon = True
+    late.start()
+    live({"again": True})
+    try:
+        for piece in ai._events(reply):
+            if error := piece.get("error"):
+                return int(error.get("code") or 502), {"error": error}
+            whole.update((k, v) for k, v in piece.items() if k not in ("candidates", "usageMetadata"))
+            whole["usageMetadata"].update(piece.get("usageMetadata") or {})        # the latest count is of everything
+            for new in (piece.get("candidates") or [])[:1]:
+                candidate.update((k, v) for k, v in new.items() if k != "content")
+                for part in (new.get("content") or {}).get("parts") or []:
+                    if "functionCall" in part:
+                        live({"call": part["functionCall"].get("name", "")})
+                    elif part.get("text") and not part.get("thought"):
+                        live({"text": part["text"]})
+                    last = parts[-1] if parts else {}
+                    # Only the words are put together: a signature stays with the part it came with.
+                    if set(part) == {"text"} == set(last):
+                        last["text"] += part["text"]
+                    else:
+                        parts.append(dict(part))
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):       # it broke off, or it took too long
+        pass
+    finally:
+        late.cancel()
+    if not candidate.get("finishReason") and not (whole.get("promptFeedback") or {}).get("blockReason"):
+        return 504, {"error": {"message": "the AI didn't finish its answer"}}
+    return 200, dict(whole, candidates=[dict(candidate, content={"role": "model", "parts": parts})])
 
 
 # ---- the app ------------------------------------------------------------------------------------
@@ -5215,12 +5257,14 @@ def _claude_search():
 def _features(plan):
     """What this server offers the app for this plan. Older servers send nothing.
     stop: /v1/stop ends an answer, and the user may add something to a question that is being answered.
+    live: the app hears what the AI is doing and what it has written so far (_kept_alive). RELAY_LIVE=0 ends that.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
     choices: it may end an answer with a few options for the user to choose from.
     past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
-    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory", "choices"]
+    return (["assistant", "stop"] + (["live"] if env("RELAY_LIVE", "1") != "0" else [])
+            + (["auto_web"] if _claude_search() else []) + ["memory", "choices"]
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
 
@@ -5548,17 +5592,42 @@ async def stop(request: Request, authorization: str | None = Header(None)):
     return {"ok": await run_in_threadpool(get_usage().stop, user, name)}
 
 
+def _teller(send, words):
+    """What the app gets to hear of forward()'s live(). words: also what the AI writes, not only that it does."""
+    writing = False
+
+    def live(event):
+        nonlocal writing
+        if "title" in event:
+            send(event)
+        elif "text" in event:
+            if not writing:
+                writing = True
+                send({"now": "writing"})
+            if words:
+                send(event)
+        elif writing and event.get("call") != scope.ASK_TOOL:
+            # It looks something up after all, or another try begins. A question to the user belongs to the answer.
+            writing = False
+            send({"again": True})
+    return live
+
+
 async def _kept_alive(work, user, name):
     """For an app that waits as long as it takes (keep_alive): a space every few seconds, then the reply.
     So no proxy on the way thinks the connection is dead, and spaces before JSON mean nothing.
+    An app that wants to follow the answer (live) gets lines before that, {"live": {...}} each.
     The status line is gone by then: an error says {"status": 503, ...} in the reply itself.
-    work(cut) can be ended early: by /v1/stop, or because the app is gone."""
-    cut = _anthropic().Cut()
+    work(cut, tell) can be ended early: by /v1/stop, or because the app is gone. tell() sends such a line."""
+    cut, news, loop = _anthropic().Cut(), asyncio.Queue(), asyncio.get_running_loop()
+
+    def tell(event):                           # called by the thread that reads the answer
+        loop.call_soon_threadsafe(news.put_nowait, event)
 
     async def run():
         try:
             async with _stoppable(user, name, cut):
-                reply = await anyio.to_thread.run_sync(work, cut, limiter=_answer_threads)
+                reply = await anyio.to_thread.run_sync(work, cut, tell, limiter=_answer_threads)
         except HTTPException as e:
             return {"status": e.status_code, "detail": e.detail}
         except Exception:
@@ -5569,13 +5638,22 @@ async def _kept_alive(work, user, name):
     task = asyncio.create_task(run())
     _answering.add(task)                       # settles, also when the app is gone
     task.add_done_callback(_answering.discard)
+    task.add_done_callback(lambda _: news.put_nowait(None))
 
     async def body():
+        heard = asyncio.ensure_future(news.get())
         try:
-            while not (await asyncio.wait({task}, timeout=10))[0]:
-                yield b" "
+            while True:
+                if not (await asyncio.wait({heard}, timeout=10))[0]:
+                    yield b" "
+                elif event := heard.result():
+                    yield json.dumps({"live": event}).encode() + b"\n"
+                    heard = asyncio.ensure_future(news.get())
+                else:
+                    break
             yield json.dumps(task.result()).encode()
         finally:
+            heard.cancel()
             cut.set()
     return StreamingResponse(body(), media_type="application/json", headers={"Cache-Control": "no-store"})
 
@@ -5708,17 +5786,23 @@ async def step(request: Request, authorization: str | None = Header(None),
     # more expensive fallback here could deny even a tiny final summary.
     diary_routes = [model] if model == HAIKU and prompt < LONG_PROMPT[HAIKU][0] * 0.8 else routes
     quote = (*diary_hold, (_diary_cap(plan), diary_routes, prompt, output)) if diary_hold else None
-    alive = assistant and body.get("keep_alive") is True
-    name = _name(body) if alive else ""
+    live = body.get("live") is True and (assistant or diary) and "live" in _features(plan)
+    # The words of an answer may go ahead of it if nothing can hold it back later: a diary that is none, or not
+    # enough points for the most it can cost.
+    left = max(0, plan["points"] - used_now) - reserve
+    words = live and (turn is None if diary else left >= 0 or left + usage.used(user, "lesson-left") + credits_left(user) >= 0)
+    alive = live or assistant and body.get("keep_alive") is True
+    name = _name(body) if alive and assistant else ""
     allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote, name=name)
     if diary_hold:
         upstream["generationConfig"]["maxOutputTokens"] = allowed
 
-    def work(cut=None):
+    def work(cut=None, tell=None):
         held = ticket
         try:
             result = _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
-                             dynamic_web, diary_hold, floor, chat, cut)
+                             dynamic_web, diary_hold, floor, chat, cut if assistant else None,
+                             _teller(tell, words) if live else None)
             # _answer returns JSONResponse on provider errors, a dict on success.
             # Only successful generations consume a slot and start the cooldown.
             if diary_hold and isinstance(result, dict):
@@ -5873,8 +5957,9 @@ def _remember(user, plan, body, system, message, most):
 
 
 def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, turn,
-            dynamic_web, diary_hold, floor=0, chat=None, cut=None):
-    """chat: what _fit_chat found out. cut: set once nobody needs the rest of the answer (anthropic.Cut)."""
+            dynamic_web, diary_hold, floor=0, chat=None, cut=None, live=None):
+    """chat: what _fit_chat found out. cut: set once nobody needs the rest of the answer (anthropic.Cut).
+    live: called with what the AI is doing (forward)."""
     began = time.time()
     requested = model
     model = route_input(requested, upstream, plan)
@@ -5890,6 +5975,8 @@ def _answer(user, model, upstream, plan, period, diary, free, day, x_tz_offset, 
 
     if chat:
         upstream["options"]["cut"] = cut
+    if live:
+        upstream["live"] = live
     status, data = forward(model, dated(False) if news else upstream)
     other = STAND_IN.get(model)
     if chat and status not in (200, 413) and not cut and other in plan["models"] and time.time() - began < 150:
