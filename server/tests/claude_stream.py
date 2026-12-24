@@ -33,7 +33,8 @@ def events(message):
 
 
 def lines(*sent):
-    return b"".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode() for e in sent)
+    """Gemini's events have no type."""
+    return b"".join(((f"event: {e['type']}\n" if "type" in e else "") + f"data: {json.dumps(e)}\n\n").encode() for e in sent)
 
 
 def streamed(message):
