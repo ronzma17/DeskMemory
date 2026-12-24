@@ -25,6 +25,7 @@ _ADDRESS = re.compile(rf"(?i)(?:https?://[^/?#'{_END}]+|(?<![a-z0-9@_./:%-])(?:[
                       rf"(?![a-z0-9@-]))(?:[/?#][^{_END}]*)?")
 _LINK = re.compile(r"(?i)(?:(?:https?://)?[a-z0-9.-]+/)?\[link ([0-9a-f]{6})\]")
 _OPENS = {")": "(", "]": "[", "}": "{"}
+LONG = 60                  # characters of an address in a mail
 _TRACKING = re.compile(r"(?i)(?<=[?&])(?:utm_\w+|fbclid|gclid|msclkid|spm|chksm|scene)=[^&#]*&?")
 
 
@@ -58,15 +59,15 @@ def _to_open(url: str) -> str:
     return public_address(url)
 
 
-def hide(text: str, links: dict | None = None) -> str:
+def hide(text: str, links: dict | None = None, longest: int = 0) -> str:
     """The text with "https://example.com/[link 3fa92c]" for each address that masking would break. An address
-    gets the same name every time. links: gets {"3fa92c": the address}."""
+    gets the same name every time. links: gets {"3fa92c": the address}. longest: also for those with more characters."""
     out, end = [], 0
     for start, url in _in(text):
         url = re.match(r"[!-~]*", url)[0]                  # a random id has no Chinese characters in it
         scheme, _, rest = url.rpartition("://")
         host = re.match(r"[^/?#]*", rest)[0]
-        if len(host) == len(rest) or redact_for_ai(url) == url:
+        if len(host) == len(rest) or redact_for_ai(url) == url and not (longest and len(url) > longest):
             continue
         key = hashlib.sha256(url.encode()).hexdigest()[:6]
         if links is not None:
@@ -97,6 +98,13 @@ class Addresses:
     def seen(self, text: str) -> str:
         """The same for a text from earlier: the pages in it need the user's yes."""
         return self.given(text, ask=True)
+
+    def mail(self, text: str) -> str:
+        """The same for a text from a mail or a page of the user. The addresses in there are often hundreds of characters
+        long, so the AI gets only the beginning of those."""
+        for _, url in _in(text):
+            self.note(url, ask=True)
+        return redact_for_ai(hide(text, self.links, LONG))
 
     def real(self, text: str) -> str:
         """What the AI wrote, with the real addresses."""

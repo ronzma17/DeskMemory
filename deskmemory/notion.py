@@ -39,12 +39,14 @@ class Notion(accounts.Open):
         with self.lock:                                    # what renews a permission works only once
             return super()._access(data_dir, conn, again)
 
-    def sign_out(self, data_dir, conn: str) -> None:
-        """Tell Notion that we won't need the permission any more. If that doesn't work, it runs out by itself."""
-        kept = self.kept.load(data_dir, conn)
-        if at := self.addresses().get("revocation_endpoint"):
-            urllib.request.urlopen(urllib.request.Request(at, urllib.parse.urlencode({
-                "token": kept["refresh"] or kept["access"], "client_id": kept["client"]}).encode()), timeout=15).close()
+    def sign_out(self, login: dict) -> None:
+        """Tell Notion that we won't need this permission any more. If that doesn't work, it runs out by itself."""
+        try:
+            if at := self.addresses().get("revocation_endpoint"):
+                urllib.request.urlopen(urllib.request.Request(at, urllib.parse.urlencode({
+                    "token": login["refresh"] or login["access"], "client_id": login["client"]}).encode()), timeout=15).close()
+        except (OSError, ValueError, KeyError):
+            pass
 
 
 class Pages:
@@ -140,11 +142,11 @@ class Pages:
     def read(self, ref: str) -> dict:
         """The same as Mailbox.read(). ref: the id or the address of a page."""
         x = self._tool("notion-fetch", {"id": ref})
-        text = _text(str(x.get("text") or ""))
+        text, url = _text(str(x.get("text") or "")), str(x.get("url") or "")
         if not (text or x.get("title")):
             raise Gone
-        return {"title": _line(x.get("title")), "from": "", "to": "", "text": text, "files": [], "cut": x.get("truncated") is True,
-                "ts": _when(x.get("page_last_edited_at")), "url": url if _NOTION.match(url := str(x.get("url") or "")) else _address(ref)}
+        return {"title": _line(x.get("title")), "from": "", "to": "", "ts": _when(x.get("page_last_edited_at")), "text": text,
+                "files": [], "cut": x.get("truncated") is True, "url": url if _NOTION.match(url) else _address(ref)}
 
 
 def _address(id: str) -> str:
