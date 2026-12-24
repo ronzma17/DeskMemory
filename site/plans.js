@@ -1,5 +1,12 @@
 // Shared public pricing and desktop subscription UI. Only trusted, static translations contain markup.
 const DeskPlans = (() => {
+  // What Max comes in: times Pro's Credits, AI updates a day, and the price a month, a year and a year per month.
+  // The app shows the sizes its server sells, the website all of these.
+  const sizes = [
+    {id: 100, times: 7, updates: 12, month: "$100", year: "$1,068", each: "$89"},
+    {id: 200, times: 15, updates: 24, month: "$200", year: "$2,136", each: "$178"},
+    {id: 500, times: 40, updates: 48, month: "$500", year: "$5,340", each: "$445"}
+  ];
   const en = {
     title: "Your PC <mark>remembers</mark>. AI sorts it out.",
     sub: "Search locally for free. Try AI with your welcome gift or choose a monthly Credit allowance.",
@@ -23,6 +30,9 @@ const DeskPlans = (() => {
     webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days", extra: "AI updates · Up to 2/day", stamp: "No card" },
     trial: "After 10 minutes of use, new users can claim <strong>1,000 free Credits</strong> while signed in. Enjoy your Credits, AI summaries and to-do updates for 30 days. No card needed.",
     labels: ["Explore Free", "Explore Pro", "Explore Max"],
+    size: "Credits vs. Pro",
+    times: "{0}×",
+    list: [", ", " or "],
     compare: "Compare all features and prices",
     limits: "These limits apply to new plans and gifts. AI updates may pause earlier if you reach the daily processing budget. See Usage for your limits.",
     feature: "Feature",
@@ -44,9 +54,9 @@ const DeskPlans = (() => {
       ],
       [
         "Everything in <b>Pro</b>",
-        "<b>60,000 Credits a month</b> for longer chats, more follow-ups and deeper analysis.",
+        "<b>{times}× the Credits of Pro</b> for longer chats, more follow-ups and deeper analysis.",
         "Exclusive <b>Claude Opus 5.6</b> and our <b>strongest analysis</b> to spot key differences across documents.",
-        "<b>Up to 12 AI updates a day</b> without using Credits.",
+        "<b>Up to {updates} AI updates a day</b> without using Credits.",
         "<b>Priority access</b> at busy times",
         "<b>Early access</b>: new features first, and your feedback handled first."
       ]
@@ -55,14 +65,14 @@ const DeskPlans = (() => {
       ["Recording, local search and timeline", "Unlimited", "Unlimited", "Unlimited"],
       ["Time stats, to-dos and encrypted backups", "Included", "Included", "Included"],
       ["Ultra-fast file transfers with iPhone", "Included", "Included", "Included"],
-      ["Ask and Chat", "1,000 free Credits · 30 days", "9,000 Credits/month", "60,000 Credits/month"],
-      ["AI updates", "Up to 2/day for 30 days", "Up to 6/day", "Up to 12/day"],
+      ["Ask and Chat", "1,000 free Credits · 30 days", "9,000 Credits/month", "{times} times the Credits of Pro"],
+      ["AI updates", "Up to 2/day for 30 days", "Up to 6/day", "Up to {updates}/day"],
       ["Auto model selection", "Usually Haiku 5.5", "Usually Claude Sonnet 5.6", "Usually Claude Opus 5.6"],
       ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.6", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.6"],
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
       ["Daily / weekly summaries", "Haiku for 30 days", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
-      ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "$100/month"],
-      ["Yearly", "$0", "$179.88/year ($14.99/month)", "$1,068/year ($89/month)"]
+      ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "{month}/month"],
+      ["Yearly", "$0", "$179.88/year ($14.99/month)", "{year}/year ({each}/month)"]
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
@@ -100,6 +110,9 @@ const DeskPlans = (() => {
     webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "无需绑卡" },
     trial: "新用户累计使用满 10 分钟，登录后可手动领取 <strong>1,000 点</strong>和 AI 整理体验。领取后 30 天有效，无需绑卡。",
     labels: ["看看免费版能做什么", "查看 Pro 权益", "查看 Max 权益"],
+    size: "点数是 Pro 的",
+    times: "{0} 倍",
+    list: ["、", " 或 "],
     compare: "查看完整套餐对比",
     limits: "这里显示新套餐和新礼包的整理上限，另有每日处理预算。个人额度请看「用量」。",
     feature: "功能",
@@ -121,9 +134,9 @@ const DeskPlans = (() => {
       ],
       [
         "包含 <b>Pro 全部功能</b>",
-        "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
+        "<b>Pro 的 {times} 倍点数</b>，适合长对话、多轮追问和深度分析",
         "独享 <b>Claude Opus 5.6</b> 和<b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
-        "<b>AI 整理每天最多 12 次</b>，不扣点数",
+        "<b>AI 整理每天最多 {updates} 次</b>，不扣点数",
         "<b>高峰期优先访问</b>",
         "<b>抢先体验</b>，新功能第一批用上，反馈优先处理"
       ]
@@ -132,14 +145,14 @@ const DeskPlans = (() => {
       ["录制、本地搜索、时间线", "不限次数", "不限次数", "不限次数"],
       ["时间统计、待办、加密备份", "包含", "包含", "包含"],
       ["iPhone 超快速文件传输", "包含", "包含", "包含"],
-      ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每月 9,000 点", "每月 60,000 点"],
-      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
+      ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每月 9,000 点", "Pro 的 {times} 倍点数"],
+      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 {updates} 次"],
       ["智能选择模型", "优先用 Haiku 5.5", "优先用 Claude Sonnet 5.6", "优先用 Claude Opus 5.6"],
       ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
-      ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "$100/月"],
-      ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
+      ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "{month}/月"],
+      ["年付", "$0", "$179.88/年，折合 $14.99/月", "{year}/年，折合 {each}/月"]
     ],
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
@@ -177,6 +190,9 @@ const DeskPlans = (() => {
     webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "無需綁卡" },
     trial: "新用戶累計使用滿 10 分鐘，登入後可手動領取 <strong>1,000 點</strong>和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
     labels: ["看看免費版能做什麼", "檢視 Pro 權益", "檢視 Max 權益"],
+    size: "點數是 Pro 的",
+    times: "{0} 倍",
+    list: ["、", " 或 "],
     compare: "檢視完整方案比較",
     limits: "此處列出新方案與新禮包的整理上限，另有每日處理預算。個人額度請見「用量」。",
     feature: "功能",
@@ -198,9 +214,9 @@ const DeskPlans = (() => {
       ],
       [
         "包含 <b>Pro 全部功能</b>",
-        "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
+        "<b>Pro 的 {times} 倍點數</b>，適合長對話、多輪追問和深度分析",
         "獨享 <b>Claude Opus 5.6</b> 和<b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
-        "<b>AI 整理每天最多 12 次</b>，不扣點數",
+        "<b>AI 整理每天最多 {updates} 次</b>，不扣點數",
         "<b>尖峰時段優先使用</b>",
         "<b>搶先體驗</b>，新功能第一批用上，回饋優先處理"
       ]
@@ -209,14 +225,14 @@ const DeskPlans = (() => {
       ["錄製、本機搜尋、時間軸", "不限次數", "不限次數", "不限次數"],
       ["時間統計、待辦、加密備份", "包含", "包含", "包含"],
       ["iPhone 超快速檔案傳輸", "包含", "包含", "包含"],
-      ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每月 9,000 點", "每月 60,000 點"],
-      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
+      ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每月 9,000 點", "Pro 的 {times} 倍點數"],
+      ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 {updates} 次"],
       ["智慧選擇模型", "優先用 Haiku 5.5", "優先用 Claude Sonnet 5.6", "優先用 Claude Opus 5.6"],
       ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
-      ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "$100/月"],
-      ["年付", "$0", "$179.88/年，折合 $14.99/月", "$1,068/年，折合 $89/月"]
+      ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "{month}/月"],
+      ["年付", "$0", "$179.88/年，折合 $14.99/月", "{year}/年，折合 {each}/月"]
     ],
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
@@ -253,25 +269,39 @@ const DeskPlans = (() => {
     </div>`;
   }
 
-  function html(lang, year, app = null) {
+  const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+  function html(lang, year, app = null, size = sizes[0].id) {
     const copy = lang === "en" ? en : ["zht", "zh-Hant"].includes(lang) ? zht : zhs;
     const intro = !year && (!app || app.intro);
     const names = [copy.free, "Pro", "Max"];
-    const monthly = ["$0", app?.pro || "$16.99", app?.max || "$100"];
-    const prices = year ? ["$0", "$14.99", "$89"] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
+    const offered = app?.sizes || sizes;
+    const max = offered.find(s => s.id === size) || offered[0];
+    // The table has one column for Max, so it lists every size: "7, 15 or 40".
+    const every = key => {
+      const values = offered.map(s => s[key]), last = values.pop();
+      return values.length ? values.join(copy.list[0]) + copy.list[1] + last : last;
+    };
+    const all = Object.fromEntries(["times", "updates", "month", "year", "each"].map(key => [key, every(key)]));
+    const monthly = ["$0", app?.pro || "$16.99", max.month];
+    const prices = year ? ["$0", "$14.99", max.each] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
     const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
     if (year) {
       // 12-13: in the app the cards don't show the yearly total
       notes[1] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$179.88");
-      notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$1,068");
+      notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", max.year);
     }
+    const picker = offered.length < 2 ? "" : `<div class="dp-size" role="group" aria-label="${copy.size}">
+      <span aria-hidden="true">${copy.size}</span><div>${offered.map(s => `<button type="button" data-size="${s.id}"
+        aria-pressed="${s === max}">${copy.times.replace("{0}", s.times)}</button>`).join("")}</div></div>`;
     const cards = tiers.map((tier, i) => {
-      const current = app?.current === tier && (!app.currentCycle || app.currentCycle === (year ? "year" : "month"));
+      const current = app?.current === tier && (!app.currentCycle || app.currentCycle === (year ? "year" : "month")) &&
+        (tier !== "max" || !app.currentSize || app.currentSize === max.id);
       const label = current ? `<span class="dp-current">${app.currentLabel}</span>` : "";
       const ribbon = tier === "pro" && !["pro","max"].includes(app?.current)
         ? `<span class="dp-ribbon">${copy.recommend}</span>` : "";
       const compare = `<button type="button" class="dp-action" data-compare="${tier}">${copy.labels[i]}</button>`;
       const unit = !i ? copy.permanent : i === 1 && intro ? copy.first : copy.per;
+      const extra = tier === "max" ? !!picker : !app && tier === "free";      // more than the list in that row
       const original = !app && tier === "pro" && intro
         ? `<s class="dp-was" aria-label="${copy.was} ${monthly[i]}">${monthly[i]}</s>` : "";
       return `<article class="plan ${tier}${current ? " cur" : ""}">
@@ -279,13 +309,13 @@ const DeskPlans = (() => {
         <p class="dp-tagline">${copy.taglines[i]}</p>
         <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
-        ${!app && tier === "free" ? '<div class="dp-listwrap">' : ""}
-        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${text}</li>`).join("")}</ul>
-        ${!app && tier === "free" ? ticket(copy) + "</div>" : ""}
+        ${extra ? '<div class="dp-listwrap">' : ""}${tier === "max" ? picker : ""}
+        <ul class="dp-list">${copy.benefits[i].map(text => `<li>${fill(text, max)}</li>`).join("")}</ul>
+        ${!app && tier === "free" ? ticket(copy) : ""}${extra ? "</div>" : ""}
         <div class="dp-footer">${current && app?.actions[tier] ? compare + `<div class="dp-extra">${app.actions[tier]}</div>` : app?.actions[tier] || compare}${app ? `<p class="dp-note dp-under">${notes[i]}</p>` : ""}</div>
       </article>`;
     });
-    const rows = copy.rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("");
+    const rows = copy.rows.map(row => `<tr>${row.map(cell => `<td>${fill(cell, all)}</td>`).join("")}</tr>`).join("");
     return `<div class="dmPlans">
       ${app ? "" : `<h2 class="dp-title">${copy.title}</h2><p class="dp-sub">${copy.sub}</p>`}
       <div class="dp-cycle" role="group" aria-label="${copy.cycle}">
@@ -306,15 +336,16 @@ const DeskPlans = (() => {
     </div>`;
   }
 
+  // change({year}) or change({size}) draws the cards again and returns the new ones.
   function wire(root, change) {
     const details = root.querySelector("details");
-    root.querySelectorAll("[data-cycle]").forEach(btn => btn.onclick = () => {
+    root.querySelectorAll("[data-cycle],[data-size]").forEach(btn => btn.onclick = () => {
       if (btn.getAttribute("aria-pressed") === "true") return;
-      const cycle = btn.dataset.cycle;
+      const {cycle, size} = btn.dataset;
       const open = details.open, tier = details.dataset.tier;
-      const next = change(cycle === "year");
+      const next = change(cycle ? {year: cycle === "year"} : {size: +size});
       if (!next) return;
-      next.querySelector(`[data-cycle="${cycle}"]`).focus({preventScroll:true});
+      next.querySelector(cycle ? `[data-cycle="${cycle}"]` : `[data-size="${size}"]`).focus({preventScroll:true});
       if (open) {
         next.querySelector("details").open = true;
         if (tier) next.querySelector("details").dataset.tier = tier;
@@ -332,5 +363,5 @@ const DeskPlans = (() => {
     });
     details.ontoggle = () => { if (!details.open) delete details.dataset.tier; };
   }
-  return {html, wire};
+  return {html, wire, sizes};
 })();

@@ -87,6 +87,15 @@
 .dmPlans .max li:nth-child(4) { text-wrap:balance; }
 .dmPlans .max ul { border-color:#77603c; }
 .dmPlans .max li:before { border-color:var(--gold); }
+/* What Max comes in: times Pro's Credits. The price above and the list below follow. */
+.dmPlans .dp-size { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px;
+  padding:14px 0 2px; border-top:1px dashed var(--line); font-size:13.5px; font-weight:600; color:var(--muted); }
+.dmPlans .dp-size + .dp-list { border-top:0; padding-top:6px; }
+.dmPlans .dp-size div { display:flex; border:1.5px solid #d8af58; border-radius:9px; padding:3px; background:#17151a; }
+.dmPlans .dp-size button { cursor:pointer; font:inherit; font-size:14px; font-weight:700; color:#e6d5ae; background:none;
+  border:0; border-radius:6px; padding:4px 11px; white-space:nowrap; }
+.dmPlans .dp-size button:hover { color:#fff1b2; }
+.dmPlans .dp-size button[aria-pressed=true] { color:#251908; background:linear-gradient(110deg,#eabe5e,#ffe8a4 46%,#efbd59); }
 .dmPlans .max .dp-action { color:#251908; background:linear-gradient(110deg,#eabe5e,#ffe8a4 46%,#efbd59); box-shadow:2px 3px #030303; border-color:#f4d27d; }
 .dmPlans .max .dp-action:hover { filter:brightness(1.08); }
 .dmPlans .max .dp-mascot:after { background:#ebbc533b; }

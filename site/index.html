@@ -971,11 +971,11 @@ function showOnlinePricing() {
 }
 window.addEventListener('hashchange', showOnlinePricing);
 showOnlinePricing();
-let yearlyPricing = false;
+const pricing = {year:false, size:undefined};
 function renderPricing(lang) {
   const picker = el("planPicker");
-  picker.innerHTML = DeskPlans.html(lang, yearlyPricing);
-  DeskPlans.wire(picker, year => { yearlyPricing = year; renderPricing(lang); return picker; });
+  picker.innerHTML = DeskPlans.html(lang, pricing.year, null, pricing.size);
+  DeskPlans.wire(picker, choice => { Object.assign(pricing, choice); renderPricing(lang); return picker; });
 }
 DM.start(T, (strings, lang) => {
   document.querySelectorAll('a[data-t^="guide"],a[data-t="navGuides"]').forEach(a => {

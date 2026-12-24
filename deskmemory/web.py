@@ -264,7 +264,7 @@ PREVIEW_HELP = {
     "out": "Preview: Pro with no Credits left: try asking -> the 'out of Credits' card.",
     "credits": "Preview: Pro, month used up, 2,998 bought Credits left.",
     "cancel": "Preview: Pro with renewal switched off (Subscription page).",
-    "max": "Preview: Max, 12,000 of 60,000 Credits used (no Upgrade button).",
+    "max": "Preview: Max, 12,000 of 63,000 Credits used (7 times Pro's, and two bigger sizes to upgrade to).",
     "whatsnew": "Next start shows the 'DeskMemory is now v...' card once.",
     "update": "Preview: GitHub has v9.9.9 (corner notice, red dot, Settings > What's new).",
     "store": "Preview: installed from the Microsoft Store (What's new says the Store updates it).",
@@ -308,7 +308,7 @@ def _preview_me(state: str, base: dict) -> dict:
         "out": {**pro, "points_used": 9000},
         "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": None},
         "cancel": {**pro, "cancels": True},
-        "max": {**pro, "plan": "max", "points_limit": 60000, "points_used": 12000, "diary_limit": 12},
+        "max": {**pro, "plan": "max", "max_size": 100, "points_limit": 63000, "points_used": 12000, "diary_limit": 12},
     }
     if state == "guest":                       # signed out: only what the page needs to draw that
         return {"login": base.get("login"), "ai_enabled": base.get("ai_enabled"), "has_token": False,
