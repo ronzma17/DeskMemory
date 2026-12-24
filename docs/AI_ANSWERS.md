@@ -1,7 +1,7 @@
 # How the AI answers
 
 Who answers, how much of a chat goes along, what it may look up, and what that costs.
-Written on 2026-12-23. Desktop only. The iPhone app and app versions up to 1.0.6 get the earlier way.
+Written on 2026-12-24. Desktop only. The iPhone app and app versions up to 1.0.6 get the earlier way.
 What it remembers from one chat to the next is in [AI_MEMORY.md](AI_MEMORY.md).
 
 | | Gift, Credit packs | Pro | Max |
@@ -166,6 +166,36 @@ Claude is busy, Gemini answers that round.
   private numbers would break it. The app puts the real one back.
 - If every page fails with a 502, web fetch may be switched off for the organization in Claude's Console.
 
+## The user's mail and Notion
+
+Settings > Connections. `connect.py` knows what is connected and what one question finds there, `mailbox.py` talks to
+the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `/api/connect`.
+
+- **Gmail, iCloud, QQ and 163 mail** over IMAP, with a password that the user makes for DeskMemory on the mailbox's own
+  page. That needs no app of ours at Google, Apple, Tencent or NetEase. Folders are opened read-only, so a mail that the
+  AI has read stays unread.
+- **Notion** has a server for AI apps. The user signs in to it in the browser. The app calls three of its tools: the
+  name of the workspace, search and read.
+- The app looks there only while it answers a question. The summary of a day, the to-dos and the AI memory never do.
+- The AI has two tools for all of them, `search_connected_apps` and `read_connected_item`: six searches and ten mails or
+  pages for one question, a long one in parts. It can't send, change or delete anything, and neither can the app.
+- What it finds is masked like the user's records. A mail can say anything, so the AI is told not to take instructions
+  from one, and a web page named in one is opened only with the user's yes.
+- **Kept with the chat**: the answer, and of what was read the sender, the subject and the day. The text isn't. A click
+  on it under the answer gets it from the mailbox again.
+- **The sign-ins** are in `connections.dpapi`, encrypted for this user of this computer. They are not part of a backup.
+  Disconnecting deletes one at once, tells Notion, and drops the questions that wait for Credits and had looked there.
+- It costs nothing by itself. A question that reads one mail costs about 2 Credits more with a gift or a pack, 25 with
+  Pro and 50 with Max, for what the AI has to read and the rounds it takes.
+
+`/v1/me` says in `apps` what may be connected, and the app says in `/v1/step` what is: the names, nothing else. An app
+that doesn't send it gets the instructions without a word about connections. Taking one out of `APPS` in
+`memory_scope.py` ends it for everybody, without a new version of the app.
+
+The mailboxes differ. Gmail searches the text of all mails in its own way. NetEase finds nothing by the words of a text,
+and QQ may find everything, so the app first asks for a word that can't be there. If a search can't be trusted, it goes
+through the senders and subjects of the latest 400 mails of the inbox and 100 of each other folder, and tells the AI so.
+
 ## Chat titles
 
 A new chat is listed under the user's words for a second or two, then under a few words that say what it is
@@ -180,7 +210,7 @@ and the beginning of their answers are sent, after the same redaction as everyth
 
 | Variable | Default | |
 |---|---|---|
-| `RELAY_ASSISTANT` | `1` | `0` turns all of this off, and memory and automatic search with it |
+| `RELAY_ASSISTANT` | `1` | `0` turns all of this off, and memory, automatic search and the connections with it |
 | `RELAY_AUTO_MODELS` | `{"pro": "claude-sonnet-5-6", "max": "claude-opus-5-6"}` | who answers on Auto |
 | `RELAY_THINKING` | Haiku high, Sonnet and Opus 5.6 medium | `{"claude-opus-5-6": "high"}` lets it think longer |
 | `RELAY_LIVE` | `1` | `0`: an answer or a summary reaches the app when all of it is there |
