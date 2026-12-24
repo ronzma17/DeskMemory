@@ -35,6 +35,8 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from . import busy
+
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 DRIVE_APPDATA = "https://www.googleapis.com/auth/drive.appdata"
@@ -158,7 +160,8 @@ def google_tokens(client_id: str, client_secret: str, scopes=SCOPES,
         "code_challenge_method": "S256", "state": state,
         # offline + consent: Google only hands out a refresh token when asked like this
         "access_type": "offline", "prompt": "consent select_account"})
-    open_browser(url)
+    with busy.quiet.lifted():
+        open_browser(url)
     if progress:
         progress("browser")              # the app says: pick your account in the browser
     t.join()

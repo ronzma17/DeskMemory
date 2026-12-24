@@ -21,7 +21,7 @@ import webbrowser
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import __version__, outside
+from . import __version__, busy, outside
 from .crypto import _protect, _unprotect
 from .login import LoginError, pkce_pair, wait_for_code
 
@@ -115,7 +115,8 @@ def from_browser(page, open_browser=webbrowser.open, path: str = "") -> tuple[st
             raise LoginError("couldn't wait for the browser")
         threading.Event().wait(0.01)
     redirect = f"http://localhost:{port[0]}{path}"
-    open_browser(page(redirect, challenge, state))
+    with busy.quiet.lifted():
+        open_browser(page(redirect, challenge, state))
     thread.join()
     if "error" in back:
         raise back["error"]

@@ -389,7 +389,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
     # 12-23: recording a game, or anything full screen: it must not feel the screenshots and what we do with them
-    playing, game_screen, quiet, way = False, GameScreen(), busy.Quiet(), ""
+    playing, game_screen, quiet, way = False, GameScreen(), busy.quiet, ""
     slow_said = ""
     slow_since, slow_told = 0.0, ""      # told the user (the speaker) about this slow-down yet?
 

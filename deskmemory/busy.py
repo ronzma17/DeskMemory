@@ -12,7 +12,9 @@ Full-screen detection also runs on macOS. Microphone and priority controls are W
 from __future__ import annotations
 
 import sys
+import threading
 import time
+from contextlib import contextmanager
 
 IS_WIN = sys.platform == "win32"
 MIC_KEY = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
@@ -262,22 +264,44 @@ class Quiet:
 
     def __init__(self) -> None:
         self.before = None
+        self.starting = 0
+        self.lock = threading.RLock()
 
     def set(self, on: bool) -> None:
-        if not IS_WIN or on == (self.before is not None):
+        if not IS_WIN:
             return
-        import psutil
-        me = psutil.Process()
-        if on:
-            try:
-                self.before = me.cpu_affinity(), me.nice()
-            except (psutil.Error, OSError):
+        with self.lock:
+            on = on and not self.starting
+            if on == (self.before is not None):
                 return
-            cores, nice = self.before[0][-self.CORES:], psutil.IDLE_PRIORITY_CLASS
-        else:
-            (cores, nice), self.before = self.before, None
-        for change, to in ((me.cpu_affinity, cores), (me.nice, nice)):
-            try:
-                change(to)
-            except (psutil.Error, OSError, ValueError):
-                pass
+            import psutil
+            me = psutil.Process()
+            if on:
+                try:
+                    self.before = me.cpu_affinity(), me.nice()
+                except (psutil.Error, OSError):
+                    return
+                cores, nice = self.before[0][-self.CORES:], psutil.IDLE_PRIORITY_CLASS
+            else:
+                (cores, nice), self.before = self.before, None
+            for change, to in ((me.cpu_affinity, cores), (me.nice, nice)):
+                try:
+                    change(to)
+                except (psutil.Error, OSError, ValueError):
+                    pass
+
+    @contextmanager
+    def lifted(self):
+        """Around starting another program (our own window, an update, the browser). It takes over the cores
+        and the priority this one has at that moment, and would keep them long after the game."""
+        with self.lock:
+            self.starting += 1
+            self.set(False)
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.starting -= 1
+
+
+quiet = Quiet()        # this program's own: the recorder sets it, whoever starts another program lifts it

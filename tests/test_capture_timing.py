@@ -302,7 +302,7 @@ def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys,
     real = recorder.Pace
     monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors, game=lambda: game and 30 <= now[0] < 60))
     monkeypatch.setattr(recorder, "GameScreen", Screen)
-    monkeypatch.setattr(busy, "Quiet", Quiet)
+    monkeypatch.setattr(busy, "quiet", Quiet())
     s = load_settings(tmp_path)
     s.pace_fullscreen = choice
     save_settings(tmp_path, s)
