@@ -204,6 +204,7 @@ def test_what_the_ai_asks_for_may_be_odd(mails, pages, tmp_path):
     look = connect.Lookup(tmp_path)
     assert look.search({"query": "rent", "app": "slack"})["error"] == "nothing to search there. Connected: Gmail, QQ Mail, Notion. Notion needs a query"
     assert look.search({"app": "notion", "unread": True})["error"]
+    assert [connect._short(x) for x in ("Gmail", "gmail", "iCloud Mail", "QQ邮箱", "163 信箱", "E-mail", "Notion", None)] == ["g", "g", "icloud", "qq", "163", "", "notion", ""]
     assert look.search({"query": "zebra"})["results"] == []
     assert look.search({"query": None, "since": "soon", "until": 5, "unread": "yes", "app": "GMAIL"})["results"]
     assert look.read({}) == look.read({"id": "m000000"}) == {"error": "there is no such id. Take one from a search"}
