@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import consent, diagnostics, memories, paused, recall
+from . import consent, diagnostics, memories, paused, projects, recall
 from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
@@ -3666,7 +3666,11 @@ class Api:
 
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
             *, online: bool = False, interactive: bool = False, resume_id: str = "",
-            cancel_resume: bool = False, web: str = "off") -> dict:
+            cancel_resume: bool = False, web: str = "off", project: str = "") -> dict:
+        if chat and project:                       # its first question makes it one of the project's chats
+            with self.store.lock:
+                if projects.get(self.store, project) and not projects.item(self.store, chat):
+                    projects.put(self.store, chat, project, "chat")
         if not resume_id and not cancel_resume:
             return self._ask(question, chat, model, attach, online, interactive, web=web)
         if not cancel_resume and (interactive is not True or self._preview()):
@@ -4404,8 +4408,11 @@ class Api:
             recent = self.store.conn.execute("SELECT id, turns FROM chats WHERE updated > ?",
                                              (time.time() - self.PENDING_MAX - 60,)).fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
+            theirs = {x["id"]: x for x in projects.items(self.store, kind="chat")}
         busy |= {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]"), i))}
-        out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins} for i, t, u in rows]
+        out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins,
+                **({"project": theirs[i]["project"], "state": projects.state(theirs[i], u, i in busy)} if i in theirs else {})}
+               for i, t, u in rows]
         # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
         return {"chats": out}
@@ -4794,7 +4801,91 @@ class Api:
                 self._paused.discard(turn.get("resume_id"))
             self.store.conn.execute("DELETE FROM chats WHERE id = ?", (chat,))
             memories.withdraw(self.store.conn, "chat", chat)
+            if projects.item(self.store, chat):
+                projects.leave(self.store, chat)
         return self.chat_list()
+
+    # ---- projects (projects.py): chats with one goal, and the instructions, files and settings they share
+    def projects_list(self) -> dict:
+        chats = self.chat_list()["chats"]
+        with self.store.lock:
+            out, items = projects.every(self.store), projects.items(self.store)
+        for p in out:
+            mine = [c for c in chats if c.get("project") == p["id"]]
+            p["updated"] = max([p["updated"], *(c["updated"] or 0 for c in mine)])
+            p["chats"] = sum(c["id"] != p["main"] for c in mine)
+            mains = [c["state"] for c in mine if c["id"] == p["main"]]           # it repeats what is new in the others
+            p["states"] = {s: sum(c["state"] == s for c in mine if c["id"] != p["main"]) or mains.count(s) for s in ("ask", "new", "busy")}
+            p["files"], p["tasks"] = (sum(x["project"] == p["id"] and x["kind"] == kind for x in items) for kind in ("file", "task"))
+            p["rules"] = len(p["rules"])
+        return {"projects": out}
+
+    def project_get(self, id: str) -> dict:
+        """Everything its page shows. Of a chat only what is set for it: the rest comes with the list of chats."""
+        now = time.time()
+        with self.store.lock:
+            project = projects.get(self.store, id)
+            if not project:
+                return {"error": "gone"}
+            items = projects.items(self.store, id)
+            chats = [x for x in items if x["kind"] == "chat"]
+            turns = {x["id"]: json.loads(row[1]) for x in chats if (row := self.store.conn.execute(
+                "SELECT title, turns FROM chats WHERE id = ?", (x["id"],)).fetchone())}
+        month = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+        used = {i: sum(x.get("points") or 0 for x in rows if (x.get("ts") or 0) >= month) for i, rows in turns.items()}
+        rows = {kind: [{k: v for k, v in x.items() if k not in ("project", "kind")} for x in items if x["kind"] == kind]
+                for kind in ("file", "memory", "task")}
+        for task in rows["task"]:
+            task["next"] = projects.due(task, now) if task["on"] else 0
+        return {"project": project, "set": {x["id"]: {k: x[k] for k in projects.SET} for x in chats}, "used": used,
+                "files": sorted(rows["file"], key=lambda x: -x["at"]), "memories": sorted(rows["memory"], key=lambda x: -x["at"]),
+                "tasks": sorted(rows["task"], key=lambda x: x["next"] or 9e12)}
+
+    def projects_set(self, body: dict) -> dict:
+        """One change. The answer has the list of projects and, when it is about one of them, all of that one."""
+        op, id = str(body.get("op", "")), str(body.get("id", ""))[:40]
+        set_ = body.get("set") if isinstance(body.get("set"), dict) else {}
+        store, made = self.store, ""
+        if op == "remove":
+            with store.lock:
+                chats = projects.remove(store, id)
+            for chat in chats if body.get("chats") is True else ():
+                self.chat_delete({"id": chat})
+            return self.projects_list()
+        with store.lock:
+            if op == "add":
+                id = projects.add(store, set_)["id"]
+            elif op == "set":
+                projects.change(store, id, set_)
+            elif op == "order":                     # the pinned ones, as the user dragged them
+                for at, pid in enumerate(body.get("ids") or [], 1):
+                    if projects.get(store, str(pid)):
+                        projects.change(store, str(pid), {"pin": at})
+            elif op == "chat":                      # also one with no question yet
+                chat = str(body.get("chat", ""))[:40]
+                if projects.get(store, id) and not projects.item(store, chat):
+                    projects.put(store, chat, id, "chat")
+                projects.set_chat(store, chat, set_)
+            elif op == "seen":                      # its answers so far
+                projects.set_chat(store, str(body.get("chat", "")), {"seen": True})
+            elif op == "done":
+                projects.set_chat(store, str(body.get("chat", "")), {"done": body.get("on") is True, "asks": False, "seen": True})
+            elif op == "move":
+                for chat in (body.get("chats") or [])[:200]:
+                    projects.move(store, str(chat)[:40], id)
+            elif op == "file":
+                made = projects.add_file(store, id, set_)
+            elif op == "task":
+                made = projects.set_task(store, id, set_)
+            elif op == "memory":
+                made = projects.remember(store, id, set_.get("text", ""), str(set_.get("id", "")))
+            elif op == "drop":                      # a file, a memory or a task
+                found = projects.item(store, str(body.get("item", "")))
+                if found and found["project"] == id and found["kind"] != "chat":
+                    projects.leave(store, found["id"])
+            else:
+                raise ValueError("op")
+        return {**self.projects_list(), **({"open": self.project_get(id)} if id else {}), **({"made": made} if made else {})}
 
     def today(self, d: str) -> dict:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
@@ -5325,6 +5416,7 @@ def make_handler(api: Api, token: str, port: int):
                                               online=body.get("online") is True,
                                               interactive=body.get("interactive") is True,
                                               web=str(body.get("web", "")),
+                                              project=str(body.get("project") or "")[:40],
                                               resume_id=str(body.get("resume_id", "")),
                                               cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":
@@ -5354,6 +5446,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/projects":
+                    return self._json(api.projects_set(body))
                 if url.path == "/api/billing/stop":
                     if api._preview():
                         return self._json({"error": "preview"})
@@ -5569,6 +5663,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_status())
                 if url.path == "/api/chats":
                     return self._json({**api.chat_list(), "naming": api.memory.listed()})
+                if url.path == "/api/projects":
+                    return self._json(api.projects_list())
+                if url.path == "/api/project":
+                    return self._json(api.project_get(qs.get("id", [""])[0][:40]))
                 if url.path == "/api/flag":
                     return self._json(api.flag(qs.get("name", [""])[0]))
                 if url.path == "/api/memories":
