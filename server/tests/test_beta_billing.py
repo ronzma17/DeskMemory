@@ -118,7 +118,7 @@ def test_pack_hold_release_and_replay(billing, monkeypatch, outcome):
     r, c = billing
     session = pack(payment_intent="pi_a")
     deliver(r, c, session)
-    r.usage.charge(USER, 2400, "credits-used")
+    r.usage.charge(USER, 1400, "credits-used")
     charge = {"id": "ch_1", "amount": 500, "currency": "usd", "payment_intent": "pi_a"}
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         charge if path == "charges/ch_1" else {"data": [session]})
@@ -141,12 +141,12 @@ def test_pack_hold_partial_refund_and_win(billing, monkeypatch):
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         charge if path == "charges/ch_1" else {"data": [session]})
     dispute(r, c, "needs_response", 250)
-    assert r.credits_left(USER) == 1500
+    assert r.credits_left(USER) == 1000
     charge["amount_refunded"] = 250
     deliver(r, c, charge, "charge.refunded")
     assert r.credits_left(USER) == 0
     dispute(r, c, "won", 250)
-    assert r.credits_left(USER) == 1500
+    assert r.credits_left(USER) == 1000
 
 
 @pytest.mark.parametrize("outcome", ["won", "lost"])
@@ -198,7 +198,7 @@ def test_dispute_before_receipt_and_out_of_order_close(billing, monkeypatch):
     deliver(r, c, session)
     dispute(r, c, "won")
     dispute(r, c, "needs_response")
-    assert r.credits_left(USER) == 16000
+    assert r.credits_left(USER) == 15000
 
 
 def test_non_subscription_invoice_cannot_extend_plan(billing):

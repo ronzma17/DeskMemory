@@ -96,7 +96,7 @@ def test_empty_and_insufficient_pack_require_manual_continue(chat):
     assert p.evaluate("sent[0].online") is True
     assert not p.locator("dialog[open], .webQuery").count()
     p.click(".creditPause button")
-    assert p.locator("#modalBody [data-pack]").count() == 2
+    assert p.locator("#modalBody [data-pack]").count() == 4
     assert "不自动续费" in p.inner_text("#modalBody")
     p.click("#usageLater")
     p.evaluate("current.credits=39; window.dispatchEvent(new Event('focus'))")

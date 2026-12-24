@@ -17,8 +17,8 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 ## 2. 创建隔离的 Stripe 沙盒
 
 1. 使用独立的 Stripe 沙盒、测试邮箱、临时 Firestore 项目、独立的 relay 和 Webhook secret。不要让正式站点指向测试数据库。测试客户端使用独立的 DESKMEMORY_HOME，核实 settings.json 的 ai_relay_url 和实际登录服务器。不要贴出任何密钥或完整付款链接。
-2. 创建美元月付订阅 Pro 20、Max 100，年付订阅 Pro 204、Max 1068。Pro 原来的 16.99 和 179.88 也要留着，老会员按它续费，1.0.7 和更早的 App 也只认识它。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对六个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
-3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。Pro 现在的价格填 RELAY_PRO20_URL 和 RELAY_PRO20_YEAR_URL，映射名为 pro20、pro20_year。月付和年付都配好后，新版 App 才按 20 和 204 显示和收款。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
+2. 创建美元月付订阅 Pro 20、Max 100，年付订阅 Pro 204、Max 1068。Pro 原来的 16.99 和 179.88 也要留着，老会员按它续费，1.0.7 和更早的 App 也只认识它。年付每年一次扣款，点数按月更新。点数包为一次性商品 5、20、50、100 美元，分别是 2,000、8,000、20,000、40,000 点。各建一个 Payment Link。核对六个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
+3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_PACKS。用 RELAY_STRIPE_LINKS 把每个 plink_ ID 对应到它卖的东西：pro、max、pro_year、max_year、credits:2000、credits:8000、credits:20000、credits:40000。启用该映射后，漏配链接不会到账。以前的两个点数包叫 credits:3000 和 credits:13000，它们的映射和 RELAY_CREDIT_LINKS 都不要删，退款和旧版服务器还要用。Pro 现在的价格填 RELAY_PRO20_URL 和 RELAY_PRO20_YEAR_URL，映射名为 pro20、pro20_year。月付和年付都配好后，新版 App 才按 20 和 204 显示和收款。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
 4. 另建两个仅首笔减价的固定金额 Coupon，限定 Pro 月付。减 11.01 美元的填 RELAY_PRO20_INTRO_COUPON，月付 20 的 price ID 填 RELAY_PRO20_PRICE_ID。减 8 美元的填 RELAY_INTRO_COUPON，原价月付 16.99 的 price ID 填 RELAY_PRO_PRICE_ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后是当时选的月付价。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
 5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
@@ -33,7 +33,7 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 
 ### 用桌面托盘测试付款
 
-从源码仓库根目录运行 `python -m deskmemory tray --beta`。Windows 也可以用 `pythonw -m deskmemory tray --beta` 隐藏终端。需要安装桌面依赖，Windows 还需要 WebView2。只有 Beta 的四项 readiness 全为 true 才会启动。请确认托盘标识为 DeskMemory BETA，窗口右下角显示 BETA / TEST ONLY，只使用测试账号和 Stripe 测试卡。
+从源码仓库根目录运行 `python -m deskmemory tray --beta`。Windows 也可以用 `pythonw -m deskmemory tray --beta` 隐藏终端。需要安装桌面依赖，Windows 还需要 WebView2。只有 Beta 的四项 readiness 全为 true 才会启动。没有全为 true 时，打开服务器的 /v1/beta/readiness，`check` 里列着还没填或填得不对的变量名。请确认托盘标识为 DeskMemory BETA，窗口右下角显示 BETA / TEST ONLY，只使用测试账号和 Stripe 测试卡。
 
 Windows 使用 %LOCALAPPDATA%\DeskMemory-Beta，Mac 使用 ~/Library/Application Support/DeskMemory-Beta。退出后保留 Beta 登录和本地记录。录制仍需同意，启用后可能保存真实屏幕内容，请使用测试桌面。为避免全局快捷键冲突，建议先退出普通托盘。Beta 不设置开机启动和桌面快捷方式，不提供 Drive 或应用升级。测试完请从托盘退出 Beta。只想临时验收付款且不运行录制器时，使用 `python tools/beta_desktop.py`。
 
@@ -67,7 +67,7 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 | 老价格的 Pro | 用映射为 pro 和 pro_year 的原价链接各订一个，再从 App 里月付改年付、升 Max、从 Max 降回 Pro | 会员页和收据显示 16.99 或 179.88，改年付仍是 179.88。升到 Max 后再降回 Pro，按 20 或 204 |
 | 停止续费 | 确认后立即刷新，再从门户恢复 | 状态与 Stripe 一致，已付费时长不变 |
 | 余额与退款 | 订阅到期后用加购余额提问。模拟重复下单并让退款第一次失败 | 余额仍可用于基础模型，不解锁订阅权益。退款未确认时显示处理中。核对 Stripe 重试、告警和账单，确认只退一次 |
-| 重投 | 购买一笔 5 美元点数包，重发同一测试通知，重启服务再重发 | 总共只增加 3000，核对会话、发票、事件与余额。另购第二笔应再加 3000 |
+| 重投 | 购买一笔 5 美元点数包，重发同一测试通知，重启服务再重发 | 总共只增加 2000，核对会话、发票、事件与余额。另购第二笔应再加 2000 |
 | 未付款 | 模拟 unpaid，随后分别模拟延迟失败和成功 | 未付或延迟失败不发权益；延迟成功只发一次 |
 | 收尾 | 用测试时钟或测试订阅推进续费，测试拒付、退款和同套餐月付转年付 | 对账后再开放收费。人工核实历史重复发放、异常退款和漏发队列 |
 

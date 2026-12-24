@@ -780,7 +780,7 @@ for (const [lang, desktop, rate, caps, pack] of [
       assert.match(table(h), caps);
       assert.match(h, rate);
       assert.ok(h.includes(pack));
-      for (const v of ['$8.99', '$20', '$204', '$17', '$1,068', '$2,136', '$5,340', '3,000','13,000'])
+      for (const v of ['$8.99', '$20', '$204', '$17', '$1,068', '$2,136', '$5,340', '2,000', '8,000', '20,000', '40,000'])
         assert.ok(h.includes(v), v);
       // Max is described as so many times Pro. How many Credits that is stands in the terms and on the usage page
       assert.match(table(h), lang === 'en' ? /5, 10 or 25 times the Credits of Pro/ : /Pro 的 5、10 或 25 倍/);

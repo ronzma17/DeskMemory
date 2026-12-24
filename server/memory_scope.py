@@ -52,8 +52,9 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   month on Max 25x (250,000), counted from the subscription day and time (UTC). The last week or two weeks of a
   month last until its next monthly date. Older subscriptions reset monthly until changed. Settings > Subscription
   shows the next reset.
-  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
-  13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.
+  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop: 2,000 for $5, 8,000 for $20,
+  20,000 for $50 or 40,000 for $100 (one-time, never expire while the account is open).
+  Ask and Chat share Credits based on model and usage.
   On desktop 1.0.2 to 1.0.6, Online costs 20 Credits per distinct query in the final sourced result, including AI.
   Without usable sources only model use is charged. Check the confirmation on earlier releases. Local search is free.
   On desktop 1.0.2+, low balance pauses the step. Choose Continue on this computer within 35 days once enough

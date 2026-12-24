@@ -180,10 +180,11 @@ OLD_MAX_POINTS = 60000
 DIARY_V2_MICROS = {"welcome": 10000, "pro": 40000, "max": 80000}
 LEGACY_DIARY_RUNS = {"welcome": 8, "pro": 30, "max": 50}
 PAID = ("pro", "max")
-# Extra points to buy once (12-08), when the month's points run out. Used after the plan's
-# points. 12-09: they add up and NEVER expire (no "a year after"). $5 -> 3,000 (we keep ~$1.55),
-# $20 -> 13,000 (~$6.10).
-CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
+# Extra points to buy once (12-08), when the plan's points run out. Used after the plan's
+# points. 12-09: they add up and NEVER expire (no "a year after"). Payment Links from before 12-24 brought more
+# (3,000 for $5 and 13,000 for $20). RELAY_STRIPE_LINKS keeps them, for refunds and pages that are still open.
+CREDIT_PACKS = {500: 2000, 2000: 8000, 5000: 20000, 10000: 40000}          # price in cents -> points
+FORMER_PACKS = (3000, 13000)
 # What is sold by subscription: the plan, the size of Max, how often it renews and the price in cents. The first
 # size is plain "max", so apps, links and settings from before there were sizes still say the right thing.
 # "pro" is Pro at its former price. Members who pay it keep it for as long as they stay, and apps from before
@@ -2042,7 +2043,8 @@ def billing() -> dict:
         return {"maintenance": notice, "portal": _portal_login(), "credits": [], "intro": False, "pro": None,
                 "checkout": "", "max_checkout": "", "pro_year": "", "max_year": "", "max_sizes": []}
     try:
-        packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
+        # [{"points", "price", "url"}]. RELAY_CREDIT_LINKS holds the packs from before, for a server that knows only those
+        packs = json.loads(env("RELAY_CREDIT_PACKS") or env("RELAY_CREDIT_LINKS") or "[]")
     except ValueError:
         if not _beta_service():
             raise
@@ -2119,7 +2121,8 @@ def _max_sizes(links) -> list[dict]:
 if _beta_service():
     @app.get("/v1/beta/readiness", include_in_schema=False)
     def beta_readiness():
-        """Local configuration checks only. Never contact Stripe or return configured values."""
+        """Local configuration checks only. Never contact Stripe or return configured values: "check" has the names
+        of the settings that are missing or don't fit."""
         try:
             links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
         except ValueError:
@@ -2133,25 +2136,35 @@ if _beta_service():
             price = env(f"RELAY_{tier.upper()}_PRICE_ID")
             return price.startswith("price_") if price else tier in products
 
-        ready = (_test_key() and env("STRIPE_WEBHOOK_SECRET").startswith("whsec_")
-                 and env("USAGE_BACKEND") == "firestore" and all(priced(tier) for tier in tiers))
+        basic = {"STRIPE_SECRET_KEY": _test_key(), "STRIPE_WEBHOOK_SECRET": env("STRIPE_WEBHOOK_SECRET").startswith("whsec_"),
+                 "USAGE_BACKEND": env("USAGE_BACKEND") == "firestore",
+                 **{f"RELAY_{tier.upper()}_PRICE_ID": priced(tier) for tier in sorted(tiers)}}
         b = billing()
-        urls = [b[k] for k in ("checkout", "max_checkout", "pro_year", "max_year")]
-        urls.extend(p["url"] for p in b["credits"])
         # Pro at its price now and the bigger sizes of Max can come later. One that is only half set up isn't ready.
         more = {_product("max", row["id"]): row for row in b.get("max_sizes", []) if row["id"] > 100}
         if b.get("pro"):
             more["pro20"] = b["pro"]
-        urls.extend(url for row in more.values() for url in (row["checkout"], row["checkout_year"]))
-        sold = {name + cycle for name in more for cycle in ("", "_year")}
-        begun = {name for name in SOLD if name not in tiers and (name in products or env(f"RELAY_{name.upper()}_URL"))}
-        full = (ready and b["intro"] and all(row.get("intro", True) for row in more.values()) and all(urls)
-                and begun == sold and len(urls) == len(set(urls)) == 6 + len(sold)
-                and {str(p.get("points")) for p in b["credits"]} == {"3000", "13000"}
-                and products >= (tiers | {"credits:3000", "credits:13000"})
-                and all(env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
-                        for kind in ("MANAGE", "PRO", "MAX", *map(str.upper, more))))
-        return {"beta": True, "stripe_test": _test_key(), "billing_ready": ready, "full_checkout_ready": full}
+        begun = [name for name in SOLD if name not in tiers and (name in products or env(f"RELAY_{name.upper()}_URL"))]
+        urls = {"RELAY_CHECKOUT_URL": b["checkout"], "RELAY_MAX_URL": b["max_checkout"],
+                "RELAY_PRO_YEAR_URL": b["pro_year"], "RELAY_MAX_YEAR_URL": b["max_year"]}
+        for name in begun:
+            row = more.get(name.removesuffix("_year")) or {}
+            urls[f"RELAY_{name.upper()}_URL"] = row.get("checkout_year" if name.endswith("_year") else "checkout")
+        packs = {f"credits:{p.get('points')}": p["url"] for p in b["credits"]}
+        every = [*urls.values(), *packs.values()]
+        kinds = {name.removesuffix("_year").upper() for name in begun}
+        full = {**basic, "RELAY_INTRO_COUPON": b["intro"],
+                **{name: bool(url) and every.count(url) == 1 for name, url in urls.items()},
+                "RELAY_CREDIT_PACKS": len(set(packs.values())) == len(b["credits"]) and any(
+                    set(packs) == {f"credits:{n}" for n in points} for points in (CREDIT_PACKS.values(), FORMER_PACKS)),
+                "RELAY_STRIPE_LINKS": products >= {*tiers, *begun, *packs},
+                **{f"RELAY_{kind}_PORTAL_CONFIG": env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
+                   for kind in ("MANAGE", "PRO", "MAX", *sorted(kinds))}}
+        if "PRO20" in kinds:
+            full.update(RELAY_PRO20_PRICE_ID=env("RELAY_PRO20_PRICE_ID").startswith("price_"),
+                        RELAY_PRO20_INTRO_COUPON=bool(env("RELAY_PRO20_INTRO_COUPON")))
+        return {"beta": True, "stripe_test": basic["STRIPE_SECRET_KEY"], "billing_ready": all(basic.values()),
+                "full_checkout_ready": all(full.values()), "check": [name for name, fine in full.items() if not fine]}
 
 
 REPORT_KINDS = {"feedback", "crash"}

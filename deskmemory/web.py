@@ -1550,8 +1550,8 @@ class Api:
             pro = {"id": "pro20", "month": "$20", "year": "$204", "each": "$17", "checkout": demo, "checkout_year": demo,
                    "intro": True}
             return {"price": "$16.99/month", "pro": pro, "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
-                    "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": 3000, "price": "$5", "url": demo},
-                                                                          {"points": 13000, "price": "$20", "url": demo}]}
+                    "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": points, "price": price, "url": demo} for points, price in (
+                        (2000, "$5"), (8000, "$20"), (20000, "$50"), (40000, "$100"))]}
         return self._billing_real()
 
     # 12-10: one long job at a time. A restore and an account merge both build the same

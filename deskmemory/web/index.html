@@ -12824,7 +12824,7 @@ function wirePromo() {
     $("promoMsg").textContent = t(r && r.why === "expired" ? "pmExpired" : r && r.why === "used" ? "pmUsed" : r && r.why ? "pmInvalid" : "tryLater");
   };
 }
-const PACKS0 = [{ points: 3000, price: "$5" }, { points: 13000, price: "$20" }];     // until the server lists its own
+const PACKS0 = [[2000, "$5"], [8000, "$20"], [20000, "$50"], [40000, "$100"]].map(([points, price]) => ({ points, price }));     // until the server lists its own
 function packReviewText() {
   return localPrice("Credit purchases are paused for review. Contact support@mydeskmemory.com. You can still use your existing Credits.",
     "点数加购暂时需要审核。已有点数仍可使用，请联系 support@mydeskmemory.com。",

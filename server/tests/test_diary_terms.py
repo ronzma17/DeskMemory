@@ -66,7 +66,7 @@ def test_old_annual_renewal_and_credit_pack_do_not_change_terms(relay, app, cycl
                                   invoice_start=app.now, invoice_end=end, until=end + r.GRACE))
     assert deliver(r, c, pack()).is_success
     app.now = r._month_end(app.now)
-    assert app.me()["diary_limit"] == 30 and app.me()["credits"] == 3000
+    assert app.me()["diary_limit"] == 30 and app.me()["credits"] == 2000
     app.now = end
     paid = invoice(r._year_end(end), cents=17988)
     paid["lines"]["data"][0]["period"]["start"] = end

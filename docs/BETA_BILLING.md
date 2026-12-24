@@ -52,7 +52,7 @@ Stripe 测试时钟只会推进 Stripe 侧的时间。服务端使用当前时�
 - Max 预约降级时，核实 Schedule 的 `end_behavior=release`，Max 阶段结束时间、Pro 阶段开始时间和 Firestore 账号中的 `next_plan.at` 应一致。取消预约后须确认 Schedule 已释放、Max 仍有效、没有新扣款。降级实际生效后，再测一次 Pro 升级报价和期末停止续费。
 - 核对已付发票的服务期和账号的 `paid_invoice`、`invoice_start`、`invoice_end`。以 UTC 时间戳比较。正常付费账号的 `until` 含 24 小时宽限，实际账期以 `invoice_end` 为准。首次结算后若该值仍为 0，需排查两类事件的投递与匹配，不能只看套餐名称。
 - 按 [Pro 年付升级验收表](BETA.md#pro-年付升级的抵扣验收) 核对报价、发票明细和 [Stripe 客户账单余额](https://docs.stripe.com/billing/customer/balance)。例如年费 204 美元，首月升 Max 月付，在无税、无原余额时应有一笔 100 美元的 Max 费用和一笔 −187 美元的抵扣。核对发票 `total=-8700`、`amount_due=0`、`ending_balance=-8700`（美分）及 `status=paid`。余下 87 美元用于抵扣后续账单，不退回银行卡，也不增加 DeskMemory 点数。重复投递后余额与账期均不变。
-- 在 Beta Firestore 的 `usage` 集合按 `user` 精确匹配登录邮箱（小写，保留加号后缀），查看 `day` 为 `credits-bought` 和 `credits-used` 的两条数据。加购余额为 `max(0, bought.n - used.n)`，缺少已用记录按 0 处理。与本人 `/v1/me` 的 `credits` 交叉核对。`credits_last` 只表示时间。核对每个已付点数包在 `fulfilled` 中各有一条对应的 Checkout 凭据，另查退款和争议调整。零初始余额且无消费、退款或冻结时，5 美元和 20 美元两包合计 16,000 点。
+- 在 Beta Firestore 的 `usage` 集合按 `user` 精确匹配登录邮箱（小写，保留加号后缀），查看 `day` 为 `credits-bought` 和 `credits-used` 的两条数据。加购余额为 `max(0, bought.n - used.n)`，缺少已用记录按 0 处理。与本人 `/v1/me` 的 `credits` 交叉核对。`credits_last` 只表示时间。核对每个已付点数包在 `fulfilled` 中各有一条对应的 Checkout 凭据，另查退款和争议调整。零初始余额且无消费、退款或冻结时，5 美元和 20 美元两包合计 10,000 点。
 - 只汇报账号代称、金额、账期、余额与核对结果。不要转发密钥、验证码、凭据 ID 或完整支付链接。
 
 ## 4 · 签名测试与跨实例去重
@@ -82,7 +82,7 @@ python .\tools\beta_billing.py
 ## 5 · 争议实测
 
 1. 进入 Beta，记录测试账号的套餐、订阅、原到期日、加购余额和月度已用点数。不要使用有其他测试依赖的订阅。
-2. 已付费的账号购买一个 5 美元点数包，Stripe 沙盒测试卡用 4061 2199 4639 3810，未来日期，任意有效格式的 CVC。在 Workbench 核对成功事件及随后的 charge.dispute.created。先入账 3000，再冻结相应未用余额。月度额度不变。模拟事件过快时可能需要等重投。
+2. 已付费的账号购买一个 5 美元点数包，Stripe 沙盒测试卡用 4061 2199 4639 3810，未来日期，任意有效格式的 CVC。在 Workbench 核对成功事件及随后的 charge.dispute.created。先入账 2000，再冻结相应未用余额。月度额度不变。模拟事件过快时可能需要等重投。
 3. 在 Stripe 沙盒争议详情提交测试证据 winning_evidence。核对 charge.dispute.closed 和实际余额，只有先前冻结的部分应返还，再重发不能再加。另建一单使用 losing_evidence，败诉不返还也不二次扣除。
 4. 在无有效订阅的测试账号重复月付测试，记录最新发票。当前发票争议时，/v1/me 返回 free 和 dispute；胜诉恢复原套餐剩余期限，已取消或过期的不恢复。败诉不恢复该发票对应的权限。下一期正常付款可以重新生效。旧账单不得冻结新账期。未确认结果前不要因看到 Free 就重新购买。
 5. 在 [Firestore](https://console.cloud.google.com/firestore/databases?project=deskmemory-beta) 核对 accounts 中的 invoice_disputes 或 pack_adjustments，以及 fulfilled 中的处理凭据。按同一个争议 ID 比较，不要只看 HTTP 200。未知关联、未到账、重复或 503 要核对响应。原订单尚未入账时，检查原事件成功后再重投争议事件。

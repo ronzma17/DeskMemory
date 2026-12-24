@@ -944,7 +944,7 @@ def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
 
 
 def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
-    """12-08: a $100 checkout -> Max; a $5 one-off -> 3,000 points that are used only
+    """12-08: a $100 checkout -> Max; a $5 one-off -> 2,000 points that are used only
     after the plan's points are gone. A lower tier cannot displace a paid Max term early."""
     import base64
     r, c, _ = relay
@@ -979,12 +979,12 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     # a $5 pack, then use more than the plan has (pro here: 40 points a month, 10 a week)
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_4",
         "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
-    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    assert c.get("/v1/me", headers=t).json()["credits"] == 2000
     monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))   # 3 points each on lite
     for _ in range(4):                                                  # 3+3+3, then 1 from the plan + 2 bought
         assert c.post("/v1/step", headers=t, content=json.dumps({"contents": []})).status_code == 200
     me = c.get("/v1/me", headers=t).json()
-    assert me["points_used"] == 10 and me["credits"] == 3000 - 2
+    assert me["points_used"] == 10 and me["credits"] == 2000 - 2
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
@@ -1033,7 +1033,7 @@ def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
 
 
 def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
-    """12-13: refund a $5 pack in Stripe -> its 3,000 points go (half refund, half the points);
+    """12-13: refund a $5 pack in Stripe -> its 2,000 points go (half refund, half the points);
     the same event again changes nothing; points already used aren't taken below zero."""
     import base64
     r, c, _ = relay
@@ -1048,16 +1048,16 @@ def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
         return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
     post({"type": "checkout.session.completed", "data": {"object": session}})
     t = auth(r, "pts@x.com")
-    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    assert c.get("/v1/me", headers=t).json()["credits"] == 2000
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         {"data": [session]} if params == {"payment_intent": "pi_p1"} else {})
     refund = lambda back: {"type": "charge.refunded", "data": {"object": {"id": "ch_p1", "payment_intent": "pi_p1",
                                                                             "amount": 500, "amount_refunded": back}}}
     post(refund(250))
-    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1000
     post(refund(250))                                                   # redelivered: nothing more
-    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
-    r.get_usage().charge("pts@x.com", 1000, "credits-used")             # 500 left
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1000
+    r.get_usage().charge("pts@x.com", 700, "credits-used")              # 300 left
     post(refund(500))                                                   # the rest refunded
     assert c.get("/v1/me", headers=t).json()["credits"] == 0
     # a charge that is neither a pack nor a subscription payment: nothing changes

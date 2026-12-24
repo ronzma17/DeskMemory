@@ -4,9 +4,9 @@ from server.tests.test_relay import _signed, auth, relay  # noqa: F401
 
 
 @pytest.mark.parametrize("state,total,mode,deliveries,expected", [
-    ("paid", 500, "payment", 2, 3000),
+    ("paid", 500, "payment", 2, 2000),
     ("unpaid", 500, "payment", 1, 0),
-    ("paid", 400, "payment", 1, 3000),
+    ("paid", 400, "payment", 1, 2000),
     ("no_payment_required", 0, "subscription", 1, "pro"),
     ("unpaid", 1699, "subscription", 1, "free"),
 ])
@@ -46,13 +46,25 @@ def test_delayed_success_and_restart(relay, monkeypatch, tmp_path):
     deliver(r, c, pack(payment_status="unpaid"), "checkout.session.async_payment_failed")
     assert r.credits_left("a@example.com") == 0
     deliver(r, c, pack(), "checkout.session.async_payment_succeeded", "evt_2")
-    assert r.credits_left("a@example.com") == 3000
+    assert r.credits_left("a@example.com") == 2000
     r.usage.db.close()
     r.usage = r.Usage(str(tmp_path / "u.db"))
     deliver(r, c, pack(), event="evt_3")
-    assert r.credits_left("a@example.com") == 3000
+    assert r.credits_left("a@example.com") == 2000
     deliver(r, c, pack(id="cs_second"), event="evt_4")
-    assert r.credits_left("a@example.com") == 6000
+    assert r.credits_left("a@example.com") == 4000
+
+
+@pytest.mark.parametrize("cents,points", [(500, 2000), (2000, 8000), (5000, 20000), (10000, 40000)])
+def test_each_pack_brings_its_points_and_no_plan(relay, monkeypatch, cents, points):
+    """$20 is also what a month of Pro costs, and $100 one of Max."""
+    r, c, _ = relay
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
+    before = c.get("/v1/me", headers=auth(r)).json()["plan"]
+    deliver(r, c, pack(amount_subtotal=cents, amount_total=cents))
+    me = c.get("/v1/me", headers=auth(r)).json()
+    assert (me["credits"], me["plan"]) == (points, before)
+    assert r.CREDIT_PACKS[cents] == points
 
 
 def test_failure_rolls_back_and_concurrent_delivery(relay, tmp_path):
@@ -97,16 +109,19 @@ def test_unpaid_and_stale_subscription_updates(relay, monkeypatch):
 def test_only_configured_products_and_matching_modes(relay, monkeypatch):
     r, c, _ = relay
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
-    monkeypatch.setenv("RELAY_STRIPE_LINKS", '{"plink_good":"credits:3000","plink_sub":"pro"}')
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", '{"plink_good":"credits:20000","plink_old":"credits:3000","plink_sub":"pro"}')
     for link in ["plink_other", "plink_sub", None]:
         deliver(r, c, pack(payment_link=link))
     assert r.credits_left("a@example.com") == 0
     deliver(r, c, pack(payment_link="plink_good"))
-    assert r.credits_left("a@example.com") == 3000
+    assert r.credits_left("a@example.com") == 20000
+    # A page opened before the amounts changed still brings what it said
+    deliver(r, c, pack(id="cs_old", payment_link="plink_old"))
+    assert r.credits_left("a@example.com") == 23000
 
 
 @pytest.mark.parametrize("discount,mode,total,expected", [
-    (20, "payment", 400, 3000),
+    (20, "payment", 400, 2000),
     (100, "subscription", 0, "pro"),
 ])
 def test_promo_contract(relay, monkeypatch, discount, mode, total, expected):
