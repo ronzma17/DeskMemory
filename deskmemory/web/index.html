@@ -8941,7 +8941,7 @@ function connectMail(x, old) {
   const run = importStep(`<h1>${esc(t("cnBoxT", cnName(x)))}</h1>
     ${step(1, c.key + "1", c.key + "1N", `<div class="imais"><button type="button" class="btn sm" id="cnPage">${esc(t("cnOpen", t(c.at)))}</button></div>`)}
     ${step(2, c.key + "2", c.key + "2N", "")}
-    <form id="cnForm">${step(3, "cnFill", "", `<div class="cnfields">
+    <form id="cnForm" novalidate>${step(3, "cnFill", "", `<div class="cnfields">
         <div class="fld"><label for="cnAddr">${t("cnAddr")}</label><input class="inp" id="cnAddr" type="email" autocomplete="off" spellcheck="false" placeholder="name${c.takes.split(",")[0]}" value="${esc(old?.name || "")}"></div>
         <div class="fld"><label for="cnKey">${t(c.key + "K")}</label><div class="pwf"><input class="inp" id="cnKey" type="password" autocomplete="off" spellcheck="false">
           <button type="button" class="pweye" tabindex="-1" id="cnEye" title="${t("scShow")}" aria-label="${t("scShow")}">${EYE}</button></div></div></div>
