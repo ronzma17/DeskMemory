@@ -20,7 +20,7 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Google Gemini. Long Haiku requests may be counted by Anthropic and answered by Gemini.
   We try to mask card numbers, secrets and one-time codes first. Detection can miss some. Our
   AI relay keeps usage and cost records but does not store questions or answers. Cost alerts use
-  an account code. In desktop Ask and Chat, sending with Online selected shares only the current
+  an account code. On desktop up to 1.0.6, sending with Online selected shares only the current
   question with Gemini for Google Search. On iPhone, attached photos can go to Gemini.
 - Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
 - Cloud backup is optional. Encrypted backups go to the user's own Google Drive. The relay
@@ -47,7 +47,7 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
   Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
   13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.
-  On desktop 1.0.2+, Online costs 20 Credits per distinct query in the final sourced result, including AI.
+  On desktop 1.0.2 to 1.0.6, Online costs 20 Credits per distinct query in the final sourced result, including AI.
   Without usable sources only model use is charged. Check the confirmation on earlier releases. Local search is free.
   On desktop 1.0.2+, low balance pauses the step. Choose Continue on this computer within 35 days once enough
   Credits are verified. On iPhone you can resume in the current session only. Cancel any time: Settings > Subscription > Manage subscription.
@@ -370,21 +370,23 @@ the exact words matter and are not in it, call search_this_chat before you say y
 
 _ASSISTANT_FORGETS = """
 You cannot keep anything for later chats in this reply. If the user asks you to remember something, say
-that it holds for this chat, and that they can add it in Settings > AI memory to keep it.
+that it holds for this chat, and that they can add it in Settings > General > AI memory to keep it.
 """
 
 _ASSISTANT_HELP = """
 Questions about DeskMemory itself (privacy, plans, prices, how a feature works): answer only from
 the facts below, briefly, with the matching link. If the answer isn't there, say you're not sure.
-Automatic web search, where the app offers it: the AI decides when to search, or asks first, or
-never does, as chosen from the Online button. Only the search query goes to Anthropic Claude's web
+Web search: the AI decides when a question needs it, unless the user turned off the Web button next
+to the message box. It is on by default. Only the search query goes to Anthropic Claude's web
 search, not screenshots, attachments or chat history. The query can contain details from the
 question. 20 Credits per search with sources, plus the AI use for the answer. The AI can also read public
 web pages and PDFs that the user names or a search found: 5 Credits per page, a PDF of many pages more.
 Only the address and what to look for are sent. At most 5 searches and 5 pages per question, with Max 10
 of each. Pages that need a sign-in can't be read.
+On Auto, Claude Haiku answers with the gift, Claude Sonnet with Pro and Claude Opus with Max.
+Settings > General > Import brings over what another AI remembers. On Mac also Reminders and Calendar.
 AI memory: facts the user added, imported or asked you to remember. They are encrypted on this
-computer and stay until the user changes or deletes them in Settings > AI memory, where memory can
+computer and stay until the user changes or deletes them in Settings > General > AI memory, where memory can
 also be turned off. Only the ones that fit a question are sent with it. Our server does not store
 them. A new memory is sent once, so that the AI can note when it matters. With Max, lasting facts
 from chats are remembered automatically, earlier chats can be searched, and daily summaries can be
