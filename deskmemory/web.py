@@ -4105,9 +4105,10 @@ class Api:
     # ---- small things the page remembers (12-08): e.g. "the welcome was shown" -------------
     # Kept in the database, not the page: the app window forgets browser storage on close.
     # "luck" (12-08): the day you sank the basketball easter egg, so the stamp shows all that day
+    # "bored": the day you clicked the little brain a thousand times, same kind of stamp
     # seen: the version whose "what's new" you've already seen; upd_auto: "0" = don't check GitHub
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
-    FLAGS = ("guides", "welcomed", "luck", "game", "seen", "upd_auto", "upd_download", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
+    FLAGS = ("guides", "welcomed", "luck", "bored", "game", "seen", "upd_auto", "upd_download", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
              "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
 
