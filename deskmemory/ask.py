@@ -234,7 +234,6 @@ class RelayProvider(GeminiProvider):
         self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
         self.more: dict = {}               # what else goes along: "project" and "effort" of a chat in a project
         self.patient = False               # nobody waits for this answer: rather let the others finish first
-        self.waited = 0.0                  # seconds spent on that
 
     def _send(self, url: str, body: dict) -> dict:
         """A request that the user can stop. What it has cost until then is charged like any other reply."""
@@ -242,10 +241,10 @@ class RelayProvider(GeminiProvider):
             try:
                 return self._send_once(url, body)
             except ProviderError as e:         # the answers of the others hold the rest of the Credits until they are done
-                if not self.patient or e.code != 503 or "in progress" not in str(e) or self.waited >= PATIENT:
+                if not self.patient or e.code != 503 or "in progress" not in str(e) or self.live.waited >= PATIENT:
                     raise
             self._wait(10)
-            self.waited += 10
+            self.live.waited += 10
 
     def _send_once(self, url: str, body: dict) -> dict:
         if not self.live:
@@ -1237,7 +1236,7 @@ class Asker:
             if live.stopped:
                 ans.stopped = True
                 break
-            late = time.monotonic() - started - self.waited - getattr(self.provider, "waited", 0) > seconds
+            late = time.monotonic() - started - self.waited - live.waited > seconds
             if late and not self.assistant:
                 ans.text = scope.localized(
                     prompt, f"Stopped after {MAX_SECONDS} s without a final answer. The"
