@@ -24,6 +24,8 @@ import sys
 import webbrowser
 from pathlib import Path
 
+from . import busy
+
 TITLE = "DeskMemory"            # selfscreen.py skips windows with this title
 URL_ENV = "DESKMEMORY_UI_URL"   # how the tray hands the link to the window process
 SIZE = (1200, 820)
@@ -60,7 +62,8 @@ class AppWindow:
             from .clip_window import PANEL_ENV
             env[PANEL_ENV] = panel_signal
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        self.proc = subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
+        with busy.quiet.lifted():
+            self.proc = subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
 
     def close(self) -> None:
         if self.proc and self.proc.poll() is None:

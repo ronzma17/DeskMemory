@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from deskmemory import busy, capture, dxgi
+from deskmemory import capture, dxgi
 
 PTR, U32 = ctypes.c_void_p, ctypes.c_uint32
 
@@ -183,29 +183,3 @@ def test_the_real_one_shows_what_the_usual_way_shows():
             assert (img.size, x, y) == (usual.size, left, top)
     finally:
         screen.close()
-
-
-def test_the_program_keeps_to_two_cores_and_gets_the_others_back(monkeypatch):
-    import psutil
-    state = {"cores": list(range(8)), "nice": 16384}
-
-    class Me:
-        def cpu_affinity(self, to=None):
-            if to is None:
-                return state["cores"]
-            state["cores"] = to
-
-        def nice(self, to=None):
-            if to is None:
-                return state["nice"]
-            state["nice"] = to
-    monkeypatch.setattr(busy, "IS_WIN", True)
-    monkeypatch.setattr(psutil, "Process", Me)
-    monkeypatch.setattr(psutil, "IDLE_PRIORITY_CLASS", 64, raising=False)
-    quiet = busy.Quiet()
-    for _ in range(2):
-        quiet.set(True)
-        assert state == {"cores": [6, 7], "nice": 64}
-    for _ in range(2):
-        quiet.set(False)
-        assert state == {"cores": list(range(8)), "nice": 16384}

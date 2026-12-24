@@ -23,7 +23,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import accounts, consent, outside
+from . import accounts, busy, consent, outside
 
 READY = "RESTORE_READY"
 DONE = "restored.json"
@@ -154,8 +154,9 @@ def relaunch() -> None:
     away = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     for flags in (base | away, base):
         try:
-            subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=flags, close_fds=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with busy.quiet.lifted():
+                subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=flags, close_fds=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return
         except OSError as e:          # breakaway not allowed by this job: start it without
             print(f"[restore] relaunch with flags {flags:#x} failed: {e}")

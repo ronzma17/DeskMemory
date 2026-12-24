@@ -22,6 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from . import busy
 from .config import Config, installer_language
 from .privacy import load_settings
 
@@ -278,8 +279,9 @@ def open_terminal(command: str = "") -> None:
         folder = Path(__file__).resolve().parent.parent
         activate = Path(sys.executable).parent / "Activate.ps1"
         script = (f"& '{activate}'; " if activate.exists() else "") + command
-    subprocess.Popen(["powershell", "-NoExit", "-Command", script],
-                     cwd=folder, creationflags=subprocess.CREATE_NEW_CONSOLE)
+    with busy.quiet.lifted():
+        subprocess.Popen(["powershell", "-NoExit", "-Command", script],
+                         cwd=folder, creationflags=subprocess.CREATE_NEW_CONSOLE)
 
 
 # ---- keep the recorder going ----------------------------------------------------------
