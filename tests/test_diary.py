@@ -39,6 +39,28 @@ def test_facts_group_time_and_skip_own_window(tmp_path):
     assert diary.activity_name("OUTLOOK.EXE", "") == "OUTLOOK"
 
 
+def test_a_page_without_a_title_is_named_after_its_site(tmp_path):
+    edge = " - Personal - Microsoft\u200b Edge"
+    # Windows gives the first 511 characters of a title. A browser shows %20 as a space.
+    sign_in = ("accounts.example.com/o/oauth2/auth?response_type=permission id_token&scope="
+               + "https%3A%2F%2Fwww.example.com%2Fauth%2Fdrive " * 12 + edge)[:511]
+    for title, name in ((sign_in, "accounts.example.com"), ("accounts.example.com/signin?id=1" + edge, "accounts.example.com"),
+                        ("https://www.example.com/reset?token=8f3a - Google Chrome", "example.com"),
+                        ("github.com/sample/project/actions?page=2 - Google Chrome", "GitHub"),
+                        ("localhost:8410/report - Google Chrome", "localhost:8410"), ("192.168.1.1/login - Google Chrome", "192.168.1.1"),
+                        # a title with a dot or a slash in it is still a title
+                        ("example.com - Google Chrome", "example.com"), ("What is example.com/login? - Google Chrome", "What is example.com/login?"),
+                        ("Node.js/Express in an hour - Google Chrome", "Node.js/Express in an hour"),
+                        ("index.html - my-site - Visual Studio Code", "index.html - my-site"), ("src/app.py - Visual Studio Code", "src/app.py")):
+        assert diary.activity_name("chrome.exe", title) == name
+    s = day(tmp_path)
+    for minute, title in enumerate((sign_in, "accounts.example.com/signin?id=1" + edge)):
+        s.add(ts=T(f"15:0{minute}"), image_path="", dhash=f"s{minute}", app="msedge.exe", window_title=title, size=(1, 1), text="")
+    site, = [a for a in diary.facts(s, "2026-11-25")["activities"] if a["app"] == "msedge.exe"]
+    assert (site["name"], site["screens"], site["seconds"]) == ("accounts.example.com", 2, 90)      # one thing, not two
+    s.close()
+
+
 def test_promises_and_a_small_redacted_digest(tmp_path):
     s = day(tmp_path)
     p = diary.promise_lines(s, "2026-11-25")
