@@ -28,6 +28,10 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.7-beta.1", "date": "2026-12-23", "items": {
+        "en": ["Maximized windows are now captured as usual when the taskbar is set to hide automatically."],
+        "zh-Hans": ["任务栏设为自动隐藏时，最大化的窗口也会正常截图。"],
+        "zh-Hant": ["工作列設為自動隱藏時，最大化的視窗也會正常截圖。"]}},
     {"version": "1.0.6", "date": "2026-12-23", "items": {
         "en": ["In Ask and Chat, select Online and send your question to search the web without a second confirmation.",
                "The chat input stays at the bottom of the window. Messages and conversation titles scroll independently."],
