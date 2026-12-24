@@ -44,7 +44,7 @@ def open_site(browser_site):
     def new_page(width, locale):
         page = browser.new_page(viewport={"width": width, "height": 780}, locale=locale, reduced_motion="reduce")
         pages.append(page)
-        page.set_default_timeout(5000)
+        page.set_default_timeout(15000)          # GitHub's Windows machines are slow at times
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route("**/*", local_response)
         return page

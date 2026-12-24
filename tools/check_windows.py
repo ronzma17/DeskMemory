@@ -129,16 +129,8 @@ def run(scratch, current=False, beta=False, full=False):
     cases = ("tests", "server/tests") if full else CASES
     # Print a stack trace for a stalled native call before CI kills the whole job.
     limits = ["-p", "pytest_timeout", "--timeout=90"] if full and not current else []
-    # Temporary, on this branch only: why do the pages of the website test sometimes take more than 5 seconds here?
-    env["PYTHONPATH"] = str(ROOT / "tools" / "plug")
-    files = sorted("tests/" + f.name for f in (ROOT / "tests").glob("test_*.py"))
-    site = "tests/test_site_languages.py"
-    for label, what in (("alone", [site]), ("alone again", [site]), ("after the others", files[:files.index(site) + 1]), ("alone at the end", [site])):
-        env["LEFT_LOG"] = str(scratch / "left.txt")
-        subprocess.run([str(python), "-X", "utf8", "-m", "pytest", "-q", "--tb=line", "-p", "left_running", "-p", "no:cacheprovider",
-                        "--durations=12", *limits, *what], cwd=ROOT, env=env)
-        print(f"##### {label}\n" + Path(env["LEFT_LOG"]).read_text(encoding="utf-8"), flush=True)
-    sys.exit(0)
+    execute("-m", "pytest", "-q", "--tb=short", "-rfEs", "-p", "no:cacheprovider",
+            "--durations=10", "--junitxml", str(report), *limits, *cases)
     print(f"Windows preflight passed ({passed_count(report, full)} tests).", flush=True)
     tools_status()
     if beta:

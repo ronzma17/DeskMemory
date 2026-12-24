@@ -34,7 +34,8 @@ the app. Only remember the gist? Ask AI in plain words.
   name or an order number and get the screen where it appeared. Search runs on your
   PC and works for English and Chinese.
 - **Ask AI.** "How much was that power bill, and when's it due?" AI answers from
-  your own screens and shows the screenshots it used.
+  your own screens and shows the screenshots it used. It goes online when a
+  question needs it, and remembers what you ask it to.
 - **Your day at a glance.** A timeline of what you did and for how long, daily
   summaries and weekly reports, and to-dos it can pick up for you.
 - **Screenshots.** Press <kbd>Alt</kbd> + <kbd>&#96;</kbd>, then click a window to copy it, or drag an
@@ -45,6 +46,9 @@ the app. Only remember the gist? Ask AI in plain words.
   `Alt+P` pauses or resumes recording. Use Option instead of Alt on Mac.
 - **Your library.** A gallery of screenshots by day, your own screenshots and
   uploads, files, favorites and notes, all searchable.
+- **Bring in what you already have.** On a Mac, your reminders and calendar with
+  one click. On any computer, what ChatGPT, Claude or Gemini remember about you.
+  The originals stay as they are.
 
 ## Privacy
 
@@ -88,15 +92,22 @@ the app. Only remember the gist? Ask AI in plain words.
   daily summaries, weekly reports and to-dos. You can turn it off in
   **Settings → General**. Spending Credits on suggested questions requires
   a separate opt-in there.
+- **AI memory.** Short facts that you add, import or ask the AI to remember are
+  kept encrypted on your PC. Only the ones that fit a question are sent with
+  it. With Max, the AI also notes lasting facts from your chats and can look
+  into earlier ones. See, change, delete or turn it off in
+  **Settings → General → AI memory**.
 - **Optional online features.** Ask and Chats work independently of background
   AI access. A regular AI question can share its text, recent messages,
   relevant records and selected attachment text with the model provider.
-  Ask and Chat share and remember the **Online** setting. With Online on,
-  edit your question before pressing **Send**. This starts a web search
-  immediately, without a separate preview or confirmation. Only your typed
-  question goes through our server to Gemini for the search. Screen history,
-  earlier messages and attachments are excluded. Gemini may generate several
-  queries for Google Search. You can open the sources to check the answer.
+  While **Web** is on next to the message box (the default), the AI searches
+  the web or opens a page when a question needs it, without a separate
+  confirmation. Search words that the AI writes, or a page's address and what
+  to look for, go through our server to Anthropic Claude. Screen history,
+  earlier messages, attachments and memories are not attached, but search
+  words can include details from them. A page from your browsing history or an
+  earlier chat is opened only after you agree. You can open the sources to
+  check the answer.
   Google Drive backups and diagnostics are separate choices.
   Automatic diagnostics are off by default. They send error categories,
   counts and technical details such as version, OS and code location.
@@ -116,7 +127,8 @@ English, 简体中文 and 繁體中文.
 The installer isn't code-signed yet, so Windows may show "Windows protected your
 PC" the first time. Click **More info → Run anyway**.
 
-**macOS 14 or later:** in development. A preview runs from source (below).
+**macOS 14 or later, Apple silicon:**
+[download for Mac](https://mydeskmemory.com/#download).
 
 Installed copies update themselves from the app (Settings → What's new).
 
@@ -127,7 +139,7 @@ Installed copies update themselves from the app (Settings → What's new).
 | Recording, search, timeline, to-dos, screenshots, clipboard | ✓ | ✓ | ✓ |
 | AI chat, daily summaries, weekly reports | | ✓ | ✓ |
 | Credits each month | | 9,000 | 60,000 |
-| Claude Opus 5.5 | | | ✓ |
+| Claude Opus 5.6 | | | ✓ |
 | Price | $0 | $16.99/month ($8.99 first month) | $100/month |
 
 After 10 minutes of total use, new users can claim **1,000 free Credits** in the
@@ -191,8 +203,9 @@ screenshot ─► changed? (dHash) ─► OCR (Windows / Apple Vision) ─► en
 - **Search:** SQLite FTS5 with the trigram tokenizer, so IDs like `CMAU1234567`
   and Chinese text without spaces both match.
 - **AI:** the model calls local tools (search the screen text, read one screen,
-  browser history, files). Requests go through a small relay (`server/`) that
-  holds the API keys, counts usage and stores no questions or answers.
+  browser history, files, memories, earlier chats) and can search the web.
+  Requests go through a small relay (`server/`) that holds the API keys, counts
+  usage and stores no questions or answers.
 
 ## Repository
 
