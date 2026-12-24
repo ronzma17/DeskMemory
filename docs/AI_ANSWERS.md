@@ -38,6 +38,12 @@ turned it off.
 
 ## While the AI works on an answer
 
+The page shows every step. A lookup that is done stays as a line of its own, with what the AI looked for and how much
+it found, or that it failed. Lookups of one kind that the AI asked for together share a line. Below them is what it is
+doing right now. Once the answer is there, the lines are behind a button under it. They stay on this computer, in the
+encrypted chat, and don't go to the AI again. `Asker._began` and `_ended` write them down, `/api/chat/progress` hands
+them to the page as `did`. A new tool needs both of these, and a label in `chatWaitText` and in `stepLine`.
+
 After sending, the Send button is a Stop button. With something typed below it is Send again.
 
 - **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.

@@ -1316,10 +1316,21 @@
   .dots.big { --tb: 60px; gap: 26px; margin: 0 0 8px; }
   button .dots { --tb: 1.4em; }
   .empty .thinking { font-size: 15px; }
-  .chatWait { display:inline-flex; align-items:center; gap:14px; padding:10px 15px;
+  .chatWait { display:inline-block; padding:10px 15px;
     max-width:100%; box-sizing:border-box; border-radius:14px; border:1px solid var(--line);
     background:linear-gradient(110deg,#ea87bc18,#948bff10),var(--panel); }
+  .chatWait .now { display:flex; align-items:center; gap:14px; }
+  .chatWait .now > div { min-width:0; overflow-wrap:anywhere; font-size:13.5px; line-height:1.5; }
   .chatWait .dots { --tb:20px; margin:0; flex:none; gap:2px; }
+  .steps { list-style:none; margin:0; padding:0; font-size:13.5px; line-height:1.55; }
+  .steps li { display:flex; gap:7px; }
+  .steps li::before { content:"✓"; flex:none; width:1em; text-align:center; font-weight:700; color:var(--muted); }
+  .steps li.none::before { content:"–"; }
+  .steps li > span { min-width:0; overflow-wrap:anywhere; }
+  .steps li + li { margin-top:3px; }
+  .steps b { font-weight:500; }
+  .steps em { font-style:normal; color:var(--muted); font-size:12.5px; line-height:1; white-space:nowrap; }
+  .chatWait .steps:not(:empty) { margin-bottom:6px; }
   .creditPause { display:flex; align-items:center; flex-wrap:wrap; gap:12px 18px; padding:15px 16px;
     width:fit-content; max-width:100%; border-radius:14px 14px 14px 4px; border:1px solid var(--line);
     background:linear-gradient(110deg,#f6b6401a,transparent),var(--panel); }
@@ -6907,7 +6918,7 @@ function chatWaitText(stage) {
   const labels = {
     prepare: ["Preparing your question", "正在准备问题", "正在準備問題"],
     select: ["Choosing a model", "正在选择合适的模型", "正在選擇合適的模型"],
-    request: ["Waiting for the AI to respond", "正在等待 AI 回复", "正在等候 AI 回覆"],
+    request: ["Thinking", "正在思考", "正在思考"],
     search_screen: ["Searching screen history", "正在查找屏幕记录", "正在搜尋螢幕記錄"],
     read_screen: ["Reading a screen record", "正在读取屏幕内容", "正在讀取螢幕內容"],
     search_files: ["Looking for files", "正在查找相关文件", "正在搜尋相關檔案"],
@@ -6928,9 +6939,52 @@ function chatWaitText(stage) {
   return localPrice(...(labels[stage] || labels.prepare));
 }
 function chatWait(ts) {
-  return `<div class="chatWait" data-start="${Number(ts) || Date.now()/1000}">
-    <i class="dots" aria-hidden="true"></i>
-    <div class="waitLabel" role="status">${chatWaitText("prepare")}</div></div>`;
+  return `<div class="chatWait" data-start="${Number(ts) || Date.now()/1000}"><ol class="steps"></ol>
+    <div class="now"><i class="dots" aria-hidden="true"></i><div><span class="waitLabel" role="status">${chatWaitText("prepare")}</span><span class="waitWords"></span></div></div></div>`;
+}
+// What the AI looked up (ask.Answer.did). What it asked for at the same time is one line.
+function stepLines(did) {
+  const lines = [];
+  for (const s of did || []) {
+    if (s.failed && /^(save|forget|read)_/.test(s.tool)) continue;    // its own slip: there was nothing to look up
+    const line = lines.find(l => l.tool === s.tool && l.rows[0].round === s.round);
+    if (line) line.rows.push(s); else lines.push({tool:s.tool, rows:[s]});
+  }
+  return lines;
+}
+const stepDay = d => /^\d{4}-\d\d-\d\d/.test(d) ? memDay(d.slice(0, 10)) + esc(d.slice(10)) : esc(d);
+function stepWhat(s) {
+  if (s.tool === "read_screen") return [app(s.program), stepDay(s.time)].filter(Boolean).join(" · ");
+  if (s.tool === "open_web_page") return esc(s.query);
+  const words = esc(s.chat || s.query), from = stepDay(s.since), to = stepDay(s.until);
+  return words ? localPrice(`“${words}”`, `「${words}」`) : from === to ? from : !to ? localPrice(`since ${from}`, `${from}起`) :
+    !from ? localPrice(`until ${to}`, `到 ${to}`) : `${from} – ${to}`;
+}
+const stepWords = (all, and) => (" " + all.filter(Boolean).join(and)).trimEnd().replace(/ 「/g, "「").replace(/」 /g, "」");
+function stepLine({tool, rows}) {
+  const labels = {
+    search_screen: ["Searched screen history", "查了屏幕记录", "查了螢幕記錄"],
+    read_screen: ["Read a screen record", "读了屏幕内容", "讀了螢幕內容"],
+    search_files: ["Looked for files", "查了文件", "查了檔案"],
+    search_web: ["Checked browsing history", "查了浏览记录", "查了瀏覽記錄"],
+    search_notes: ["Searched notes", "查了笔记", "查了筆記"],
+    search_public_web: ["Searched the web", "联网搜了", "聯網搜了"],
+    open_web_page: rows.every(s => s.failed) ? ["Tried a web page", "想看网页", "想看網頁"] : ["Read a web page", "看了网页", "看了網頁"],
+    recall_memories: ["Went through its memories", "看了记忆", "看了記憶"],
+    save_memory: ["Noted that down", "记下来了", "記下來了"],
+    forget_memory: ["Forgot that", "删掉了这条记忆", "刪掉了這項記憶"],
+    search_past_chats: ["Looked through earlier chats", "查了以前的对话", "查了以前的對話"],
+    search_this_chat: ["Looked back in this chat", "往前翻了这个对话", "往前翻了這個對話"]
+  };
+  const came = s => s.failed === "stopped" ? chatStopped() : s.failed === "points" ? localPrice("not enough Credits", "点数不够", "點數不夠") :
+    s.failed === "unread" ? localPrice("couldn’t be read", "没读到内容", "沒讀到內容") :
+    s.failed ? tool === "open_web_page" ? localPrice("didn’t open", "没打开", "沒打開") : localPrice("didn’t work", "没查成", "沒查成") :
+    s.found === 0 ? localPrice("nothing found", "没找到", "沒找到") : !s.found || tool === "open_web_page" ? "" :
+    tool === "search_public_web" ? localPrice(s.found === 1 ? "1 source" : `${s.found} sources`, `${s.found} 个来源`, `${s.found} 個來源`) :
+    tool === "search_files" ? localPrice(`${s.found} found`, `${s.found} 个`, `${s.found} 個`) : localPrice(`${s.found} found`, `${s.found} 条`, `${s.found} 筆`);
+  return `<li${rows.every(s => s.failed || s.found === 0) ? ' class="none"' : ""}><span><b>${
+    localPrice(...(labels[tool] || ["Looked something up", "查了资料", "查了資料"]))}</b>${
+    stepWords(rows.map(s => stepWhat(s) + (came(s) && ` <em>${came(s)}</em>`)), localPrice(", ", "，"))}</span></li>`;
 }
 // An address from the browsing history or an earlier chat is opened only once the user agrees. The answer waits.
 function confirmWeb(box, cid, ask) {
@@ -6953,24 +7007,43 @@ function confirmWeb(box, cid, ask) {
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
   if (!box) return;
-  const label = box.querySelector(".waitLabel"), start = Number(box.dataset.start);
-  let stage = "", fetching = false;
+  const list = box.querySelector(".steps"), start = Number(box.dataset.start);
+  const put = (what, html) => { const el = box.querySelector(what); if (el.was !== html) el.innerHTML = el.was = html; };
+  let {stage = "", did = []} = thread.find(x => x.pending) || {}, fetching = false;     // drawn anew: it goes on where it was
   const current = () => box.isConnected && page === "chats" && cid === chatId;
+  function paint(first) {
+    const sc = $("chatScroll"), tall = sc.scrollHeight, atEnd = tall - sc.scrollTop - sc.clientHeight < 30;
+    const now = stopping[cid] ? "stopping" : stage || (Date.now()/1000 - start < 3 ? "prepare" : "request");
+    stepLines(did.filter(s => !s.on)).forEach((line, i) => {
+      const html = stepLine(line), old = list.children[i];
+      if (old?.was === html) return;
+      if (old) old.outerHTML = html; else list.insertAdjacentHTML("beforeend", html);
+      list.children[i].was = html;
+      if (!old && !first) list.children[i].classList.add("fadein");
+    });
+    put(".waitLabel", chatWaitText(now));
+    put(".waitWords", now === "stopping" ? "" : stepWords(did.filter(s => s.on).map(stepWhat), localPrice(", ", "、")));
+    if (atEnd && sc.scrollHeight !== tall) sc.scrollTop = sc.scrollHeight;
+  }
   function tick() {
     if (!current()) { clearInterval(timer); return; }
-    if (document.hidden || fetching) return;
+    if (document.hidden) return;
+    paint();
+    if (fetching) return;
     fetching = true;
     api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
       if (!current()) return;
       if (next?.stage) stage = next.stage;
+      if (next?.did) did = next.did;
       const wait = thread.find(x => x.pending);
+      if (wait) Object.assign(wait, {stage, did});
       if (wait && next?.taken > (wait.taken || 0)) { wait.taken = next.taken; paintLine(); }
       confirmWeb(box, cid, next?.confirm);
-      const text = chatWaitText(stopping[cid] ? "stopping" : stage || (Date.now()/1000 - start >= 3 ? "request" : "prepare"));
-      if (label.textContent !== text) label.textContent = text;
+      paint();
     }).catch(()=>{}).finally(()=>{ fetching = false; });
   }
-  const timer = setInterval(tick, 900);
+  paint(true);
+  const timer = setInterval(tick, 500);
   tick();
 }
 // A saved turn only carries a reference to the encrypted desktop checkpoint.
@@ -7475,10 +7548,16 @@ function webEvidence(x) {
 }
 // What an answer drew on: a button each for memories and the web, which show the details in place.
 function drewOn(x) {
-  const parts = [memUsed(x), webTurns(x)].filter(Boolean);
+  const parts = [stepsTaken(x), memUsed(x), webTurns(x)].filter(Boolean);
   if (!parts.length) return "";
   return `<div class="drew">${parts.map(([label, , open], i) => `<button type="button" class="btn sm" data-drew="${i}" aria-expanded="${open}">${label}${ASKCHEV}</button>`).join("")}</div>
     ${parts.map(([, rows, open]) => `<div class="webTurns"${open ? "" : " hidden"}>${rows}</div>`).join("")}`;
+}
+// The steps the user saw while they waited. Memories and the web have a button of their own.
+function stepsTaken(x) {
+  const lines = stepLines(x.did);
+  return lines.some(l => !/_memory$|_memories$|^search_public_web$|^open_web_page$/.test(l.tool)) ?
+    [localPrice(lines.length === 1 ? "Took 1 step" : `Took ${lines.length} steps`, `用了 ${lines.length} 步`), `<ol class="steps">${lines.map(stepLine).join("")}</ol>`, false] : null;
 }
 // Automatic searches and the pages it read: what left this computer and what came back.
 function webTurns(x) {
