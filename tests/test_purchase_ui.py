@@ -16,6 +16,7 @@ def receipts():
     return ((root / "site/plans.js").read_text(encoding="utf8")
             + html[html.index("function packReviewText()"):html.index("function wirePacks()")]
             + html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
+            + html[html.index("const isPrice ="):html.index("function openExternal(")]
             + html[html.index("const maxSizes ="):html.index("const yearNote =")]
             + html[html.index("const balanceLabel ="):html.index("const nextName =")]
             + html[html.index("const payRef ="):html.index("function promoText(")]
@@ -24,14 +25,16 @@ def receipts():
 const assert = require("node:assert/strict");
 const free={user:"tester",signed_in:true,why:"free",plan:"free",credits:0};
 const pro={...free,plan:"pro",why:"paid"}, max={...pro,plan:"max"};
-let billing={checkout:"test",credits:[{url:"test"}]}; const billingOwner=()=>me.user, billingPending=()=>false;
+let billing={price:"$16.99/month",checkout:"test",credits:[{url:"test"}]}; const billingOwner=()=>me.user, billingPending=()=>false;
 let me=free, account, locked=false, reduce=false, receipt, observer, creates=0;
 let billingSeq=0, billingIssue=null, billingAction=null, annualPlans=false;
 const page="today", still=()=>reduce, esc=String, t=(...args)=>args.join(" "), localPrice=s=>s, faceBrain=()=>"";
 let opened;
 const openExternal=url=>{opened=url;}, toast=()=>{}, $=id=>id==="billingFlash"?null:({classList:{remove(){}}});
-let liveBilling;
-const api=async path=>{if(path==="/api/billing")return liveBilling || billing;assert.equal(path,"/api/me?fresh=1"); return account;};
+let liveBilling, firstMonth;
+const api=async (path,data)=>{if(path==="/api/billing")return liveBilling || billing;
+  if(path==="/api/billing/intro"){firstMonth=data;return {url:"https://pay.test/first"};}
+  assert.equal(path,"/api/me?fresh=1"); return account;};
 const changedBilling=(a,b)=>a.plan!==b.plan, updateSubscriber=m=>{me=m;syncPurchase?.();};
 const setInterval=()=>1, clearInterval=()=>{}, setTimeout=()=>assert.fail("Receipt must not auto-dismiss");
 class MutationObserver {
@@ -136,6 +139,31 @@ opened=null;
 await openCheckout("pack:0");
 assert.match(opened,/prefilled_email=tester%2Balias%40example.invalid/);
 assert.ok(!opened.includes("prefilled_promo_code"));
+""")
+
+
+def test_pro_opens_the_link_for_the_price_on_its_card(receipts):
+    run(receipts, """
+const row={id:"pro20",month:"$20",year:"$204",each:"$17",checkout:"https://pay.test/20",checkout_year:"https://pay.test/20y"};
+const before={price:"$16.99/month",checkout:"https://pay.test/16",pro_year:"https://pay.test/16y"};
+for (const [server,month,year,id] of [[{...before,pro:row},row.checkout,row.checkout_year,"pro20"],
+                                      [{...before,pro:null},before.checkout,before.pro_year,"pro"]]) {
+  billing=server;
+  for (annualPlans of [false,true]) for (promo of [null,{code:"TEST20",owner:"tester"}]) {
+    me=account={...free,intro_eligible:false};
+    await openCheckout("pro");
+    assert.ok(opened.startsWith((annualPlans ? year : month)+"?client_reference_id="),opened);
+    assert.equal(opened.includes("prefilled_promo_code=TEST20"),!!promo);
+    payWaitStop();
+  }
+  annualPlans=false;
+  promo=null;
+  me=account={...free,intro_eligible:true};
+  await openCheckout("pro");
+  assert.equal(opened,"https://pay.test/first");
+  assert.deepEqual(firstMonth,{plan:id});
+  payWaitStop();
+}
 """)
 
 

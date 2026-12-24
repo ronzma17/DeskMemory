@@ -24,7 +24,7 @@ def js():
         part("const LOCALE =", "let usageHidden"),
         part("function usageDate(", "function usagePacks("),
         part("let payWait =", 'window.addEventListener("focus"'),
-        part("const PRICE = ", "function openExternal("),
+        part("const isPrice = ", "function openExternal("),
         part("const diaryEnded =", "function wireSub()"),
         part("let diaryWarned =", "function refreshPaused("),
         r"""
@@ -67,7 +67,7 @@ def test_website_pro_intro_shows_the_regular_monthly_price(js):
 for (const [lang, label] of [["en", "Regular price"], ["zhs", "原价"], ["zht", "原價"]]) {
   const monthly = DeskPlans.html(lang, false);
   assert.equal(monthly.match(/class="dp-was"/g)?.length, 1);
-  assert.ok(monthly.includes(`<strong>$8.99</strong><s class="dp-was" aria-label="${label} $16.99">$16.99</s>`));
+  assert.ok(monthly.includes(`<strong>$8.99</strong><s class="dp-was" aria-label="${label} $20">$20</s>`));
   const annual = DeskPlans.html(lang, true);
   assert.doesNotMatch(annual, /dp-was/);
   assert.equal(annual.match(/class="dp-monthly"/g)?.length, 2);
@@ -134,6 +134,41 @@ me = {...base,payment_pending:true};
 assert.match(planCards(), /id="subMaxCheck"/);
 me = {...base};
 assert.match(planCards(), /id="subMaxPortal"/);
+""")
+
+
+def test_pro_costs_what_the_server_sells_it_for_and_a_member_from_before_keeps_the_price(js):
+    check(js, r"""
+const row={id:'pro20',month:'$20',year:'$204',each:'$17',intro:true};
+const card=year=>{ annualPlans=year; return planCards().split('<article class="plan pro')[1].split('</article>')[0]; };
+const price=year=>card(year).match(/<strong>([^<]+)<\/strong>/)[1];
+const buyer={...base,plan:'free',why:'free',intro_eligible:false};
+const now=['$20','$17','$204'], before=['$16.99','$14.99','$179.88'];
+// no answer yet, a server with the price now, two that still sell at the one from before, and a row the page can't show
+for (const [server,[month,each,year]] of [[{},now], [{price:'$16.99/month',pro:row},now], [{price:'$16.99/month',pro:null},before],
+    [{price:'$16.99/month'},before], [{price:'',pro:{...row,each:'<b>'}},before]]) {
+  for (const key in billing) delete billing[key];
+  Object.assign(billing,server);
+  me=buyer;
+  assert.deepEqual([price(false),price(true)],[month,each]);
+  assert.ok(planCards().includes(LANG==='en' ? `${year}/year (${each}/month)` : year));
+  me={...buyer,intro_eligible:true};
+  assert.equal(price(false),'$8.99');
+  assert.ok(card(false).includes(`Renews at ${month}/month`) && introNote().includes(`then ${month}/month`));
+}
+Object.assign(billing,{price:'$16.99/month',pro:row});
+for (const [product,[month,each,year]] of [['pro',before],['pro_year',before],['pro20',now],['pro20_year',now],[undefined,now]]) {
+  me={...base,product};
+  assert.deepEqual([price(false),price(true)],[month,each]);
+}
+// back from Max it is the price now, also for someone who paid the one from before
+me={...base,plan:'max',product:'max'};
+assert.match(renewalTerms(planOf('pro20')),/\$20 per month/);
+post({scheduled:true,next_plan:{at:172800,plan:'pro',cycle:'year'}});
+await run('pro20_year');
+assert.deepEqual(calls.at(-1).data,{to:'pro20_year',from_plan:'max'});
+assert.match(confirmations.at(-1)[1],/\$204 per year/);
+assert.equal(me.next_plan.plan,'pro');
 """)
 
 
@@ -745,7 +780,7 @@ for (const [lang, desktop, rate, caps, pack] of [
       assert.match(table(h), caps);
       assert.match(h, rate);
       assert.ok(h.includes(pack));
-      for (const v of ['$8.99', '$16.99', '$179.88', '$1,068', '$2,136', '$5,340', '3,000','13,000'])
+      for (const v of ['$8.99', '$20', '$204', '$17', '$1,068', '$2,136', '$5,340', '3,000','13,000'])
         assert.ok(h.includes(v), v);
       // Max is described as so many times Pro. How many Credits that is stands in the terms and on the usage page
       assert.match(table(h), lang === 'en' ? /5, 10 or 25 times the Credits of Pro/ : /Pro 的 5、10 或 25 倍/);

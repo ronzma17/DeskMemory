@@ -1,5 +1,7 @@
 // Shared public pricing and desktop subscription UI. Only trusted, static translations contain markup.
 const DeskPlans = (() => {
+  // What Pro costs a month, a year and a year per month. The app gives its own when the member keeps an earlier price.
+  const pro = {id: "pro20", month: "$20", year: "$204", each: "$17"};
   // What Max comes in: times Pro's Credits, AI updates a day, the days until its Credits reset (null: a month),
   // and the price a month, a year and a year per month. The app shows the sizes its server sells, the website
   // all of these. Pro's Credits reset every week.
@@ -23,7 +25,7 @@ const DeskPlans = (() => {
     first: "first month",
     was: "Regular price",
     freeNote: "Unlimited recording and local search. No card needed.",
-    intro: "For eligible new subscribers. Renews at $16.99/month until canceled.",
+    intro: "For eligible new subscribers. Renews at {pro}/month until canceled.",
     monthlyNote: "Renews monthly until you cancel. Cancel anytime.",
     annualNote: "{0} a year, renews yearly until you cancel.",
     annualShort: "Renews yearly until you cancel. Cancel anytime.",
@@ -75,8 +77,8 @@ const DeskPlans = (() => {
       ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.6", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.6"],
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
       ["Daily / weekly summaries", "Haiku for 30 days", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
-      ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "{month}/month"],
-      ["Yearly", "$0", "$179.88/year ($14.99/month)", "{year}/year ({each}/month)"]
+      ["Monthly", "$0", "$8.99 for the first eligible month, then {pro}/month", "{month}/month"],
+      ["Yearly", "$0", "{proYear}/year ({proEach}/month)", "{year}/year ({each}/month)"]
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
@@ -106,7 +108,7 @@ const DeskPlans = (() => {
     first: "首月",
     was: "原价",
     freeNote: "无需绑卡，录制和本地搜索不限次数",
-    intro: "符合条件的新订户享首月优惠，之后每月自动续费 $16.99，可随时取消",
+    intro: "符合条件的新订户享首月优惠，之后每月自动续费 {pro}，可随时取消",
     monthlyNote: "每月自动续费，可随时取消",
     annualNote: "每年 {0}，自动续费，可随时取消",
     annualShort: "每年自动续费，可随时取消",
@@ -158,8 +160,8 @@ const DeskPlans = (() => {
       ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
-      ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "{month}/月"],
-      ["年付", "$0", "$179.88/年，折合 $14.99/月", "{year}/年，折合 {each}/月"]
+      ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 {pro}/月", "{month}/月"],
+      ["年付", "$0", "{proYear}/年，折合 {proEach}/月", "{year}/年，折合 {each}/月"]
     ],
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
@@ -189,7 +191,7 @@ const DeskPlans = (() => {
     first: "首月",
     was: "原價",
     freeNote: "無需綁卡，錄製和本機搜尋不限次數",
-    intro: "符合資格的新訂戶享首月優惠，之後每月自動續訂 $16.99，可隨時取消",
+    intro: "符合資格的新訂戶享首月優惠，之後每月自動續訂 {pro}，可隨時取消",
     monthlyNote: "每月自動續費，可隨時取消",
     annualNote: "每年 {0}，自動續費，可隨時取消",
     annualShort: "每年自動續訂，可隨時取消",
@@ -241,8 +243,8 @@ const DeskPlans = (() => {
       ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
-      ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "{month}/月"],
-      ["年付", "$0", "$179.88/年，折合 $14.99/月", "{year}/年，折合 {each}/月"]
+      ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 {pro}/月", "{month}/月"],
+      ["年付", "$0", "{proYear}/年，折合 {proEach}/月", "{year}/年，折合 {each}/月"]
     ],
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
@@ -285,7 +287,7 @@ const DeskPlans = (() => {
     const intro = !year && (!app || app.intro);
     const names = [copy.free, "Pro", "Max"];
     const offered = app?.sizes || sizes;
-    const max = offered.find(s => s.id === size) || offered[0];
+    const max = offered.find(s => s.id === size) || offered[0], one = app?.pro || pro;
     // The table has one column for Max, so it lists every size: "5, 10 or 25".
     const every = key => {
       const values = offered.map(s => s[key]), last = values.pop();
@@ -297,12 +299,13 @@ const DeskPlans = (() => {
     all.resets = kinds.map(kind => kinds.length < 2 ? kind : kind + copy.only[0].replace("{0}", offered.filter(s => reset(s) === kind)
       .map(s => copy.times.replace("{0}", s.times)).join(copy.list[0]))).join(copy.only[1]);
     all.Resets = all.resets[0].toUpperCase() + all.resets.slice(1);
-    const monthly = ["$0", app?.pro || "$16.99", max.month];
-    const prices = year ? ["$0", "$14.99", max.each] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
-    const notes = [copy.freeNote, intro ? copy.intro : copy.monthlyNote, copy.monthlyNote];
+    Object.assign(all, {pro: one.month, proYear: one.year, proEach: one.each});
+    const monthly = ["$0", one.month, max.month];
+    const prices = year ? ["$0", one.each, max.each] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
+    const notes = [copy.freeNote, intro ? fill(copy.intro, all) : copy.monthlyNote, copy.monthlyNote];
     if (year) {
       // 12-13: in the app the cards don't show the yearly total
-      notes[1] = app ? copy.annualShort : copy.annualNote.replace("{0}", "$179.88");
+      notes[1] = app ? copy.annualShort : copy.annualNote.replace("{0}", one.year);
       notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", max.year);
     }
     const picker = offered.length < 2 ? "" : `<div class="dp-size" role="group" aria-label="${copy.size}">
@@ -378,5 +381,5 @@ const DeskPlans = (() => {
     });
     details.ontoggle = () => { if (!details.open) delete details.dataset.tier; };
   }
-  return {html, wire, sizes};
+  return {html, wire, sizes, pro};
 })();

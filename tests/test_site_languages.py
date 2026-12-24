@@ -123,7 +123,7 @@ def test_switching_home_pricing_and_documents(open_site, width, locale, initial)
         assert not page.locator("section.online").count()
         assert "$8.99" in page.inner_text(".pro .pprice")
         page.click("[data-cycle=year]")
-        assert "$179.88" in page.inner_text(".pro .dp-note")
+        assert "$204" in page.inner_text(".pro .dp-note")
         if lang == initial:
             _switch(page, lang).click()
 

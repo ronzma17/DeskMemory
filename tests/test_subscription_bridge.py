@@ -1,5 +1,6 @@
 """Check the desktop/relay handoff without opening Stripe or reading a real token."""
 import io
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -26,7 +27,7 @@ def api(tmp_path, monkeypatch):
 
 
 def test_account_retains_payment_details_for_app(api, monkeypatch):
-    status = {"diary_budget_reached": True, "diary_used": 7, "diary_limit": 30, "resets_at": 101,
+    status = {"product": "max_year", "diary_budget_reached": True, "diary_used": 7, "diary_limit": 30, "resets_at": 101,
               "billing_until": 123, "dup_refund_pending": True, "dup_refund": 55, "payment_failed": True,
               "payment_pending": True, "pending_to": "max_year", "lesson_left": 50, "cancels": False,
               "next_plan": {"plan": "pro", "cycle": "year", "at": 123}, "last_upgrade": UPGRADE}
@@ -75,6 +76,20 @@ def test_balance_route_uses_only_relay_identity_and_refreshes_current_credit(api
     request._json.assert_called_once_with(result)
     api._relay_post.return_value = dict(result, remaining_credit=0)
     assert api.billing_balance() == dict(result, remaining_credit=0)
+
+
+@pytest.mark.parametrize("sent,plan", [({}, {}), ({"plan": "pro"}, {}), ({"plan": "pro20"}, {"plan": "pro20"}), ({"plan": "max"}, {})])
+def test_first_month_is_asked_for_at_the_price_on_the_card(api, sent, plan):
+    request = object.__new__(web.make_handler(api, "local", 8765))
+    data = json.dumps(sent).encode()
+    request.path = "/api/billing/intro"
+    request.headers = {"Host": "localhost:8765", "X-Token": "local", "Content-Length": str(len(data))}
+    request.rfile = io.BytesIO(data)
+    request._json = Mock()
+    api._relay_post.return_value = {"url": "https://checkout.stripe.com/example"}
+    request.do_POST()
+    api._relay_post.assert_called_once_with("/v1/billing/intro", plan)
+    request._json.assert_called_once_with(api._relay_post.return_value)
 
 
 def test_balance_rejects_missing_or_changed_session(api, monkeypatch):

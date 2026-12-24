@@ -1105,7 +1105,7 @@ class Api:
                 if not admin:
                     self.store.set_meta("dev:preview", "")
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
-                "max_size": info.get("max_size"),
+                "max_size": info.get("max_size"), "product": info.get("product"),
                 "ai": info.get("ai", bool(allowed)),     # False: free plan, AI features show "Pro"
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
                 "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
@@ -1547,7 +1547,9 @@ class Api:
                      for size, times, updates, days, month, year, each in (
                          (100, 5, 12, 14, "$100", "$1,068", "$89"), (200, 10, 24, 14, "$200", "$2,136", "$178"),
                          (500, 25, 48, None, "$500", "$5,340", "$445"))]
-            return {"price": "$16.99/month", "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
+            pro = {"id": "pro20", "month": "$20", "year": "$204", "each": "$17", "checkout": demo, "checkout_year": demo,
+                   "intro": True}
+            return {"price": "$16.99/month", "pro": pro, "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
                     "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": 3000, "price": "$5", "url": demo},
                                                                           {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
@@ -5233,7 +5235,7 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.set_preview(body))
                 if url.path == "/api/billing/intro":
                     return self._json({"url": "https://example.com/deskmemory-preview"} if api._preview()
-                                      else api._relay_post("/v1/billing/intro", {}))
+                                      else api._relay_post("/v1/billing/intro", {"plan": "pro20"} if body.get("plan") == "pro20" else {}))
                 if url.path == "/api/promo":
                     return self._json(api.promo_check(body))
                 if url.path == "/api/cloud/on":
