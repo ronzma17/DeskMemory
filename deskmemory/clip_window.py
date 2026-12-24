@@ -1,4 +1,4 @@
-"""One hidden Windows WebView for Alt+Shift+V. Never move an already visible panel."""
+"""One hidden Windows WebView for Alt+V. Never move an already visible panel."""
 from __future__ import annotations
 
 import ctypes

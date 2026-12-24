@@ -153,7 +153,6 @@ def test_a_new_screen_size_opens_it_again_once(monkeypatch):
     from deskmemory import display
     lost, at = 0x887A0026, [(-3, 2)]
     monkeypatch.setattr(display, "front_window_center", lambda: at[0])
-    monkeypatch.setattr(sys, "platform", "win32")
     card = Card(monkeypatch, busy_maps=0, answers=["new", lost, "new", lost, lost])
     game = capture.GameScreen()
     game.grab()

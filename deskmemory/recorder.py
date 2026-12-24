@@ -22,7 +22,7 @@ from .privacy import (apply_mask, is_blank, load_settings, privacy_mask, setting
                       skip_reason)
 from .redact import sensitive_boxes
 from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention, selfscreen, slim, talks
-from .pace import Pace, announce, system_sensors, TELL_AFTER
+from .pace import PAUSE, Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
 from . import bands, delta, preview
@@ -387,7 +387,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
-    game_screen, quiet = GameScreen(), busy.Quiet()      # 12-23: a game in front must not feel any of this
+    # 12-23: recording a game, or anything full screen: it must not feel the screenshots and what we do with them
+    playing, game_screen, quiet, way = False, GameScreen(), busy.Quiet(), ""
     slow_said = ""
     slow_since, slow_told = 0.0, ""      # told the user (the speaker) about this slow-down yet?
 
@@ -443,14 +444,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             raise _FrameCancelled()
 
     def picture():
-        if pacer.playing and cfg.monitor == FOLLOW:
+        nonlocal way
+        shot, before = None, way
+        if playing and cfg.monitor == FOLLOW and game_screen.possible:
             try:
-                return game_screen.grab()
-            except OSError:
-                if pacer.careful:        # none rather than one that makes the game skip frames
-                    control.status = "not capturing: a game is in front"
-                    raise _FrameCancelled()
-        return grab_screen(cfg.monitor)
+                shot, way = game_screen.grab(), "DXGI"
+            except OSError:                  # it doesn't work on this PC
+                way = "GDI"
+            if way != before:
+                print(f"[game] screenshots through {way}")
+        return shot or grab_screen(cfg.monitor)
 
     # keep rules: 12-11: not right at start (it made every page wait while the app was opening,
     # e.g. just after a merge brought thousands of old screenshots to shrink), then once an hour
@@ -616,9 +619,9 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 pacing.reset()
                 media.reset()
                 timing.reset()
+                last_surface = None
                 game_screen.close()
                 quiet.set(False)
-                last_surface = None
                 control.status = "paused"
                 control.stop.wait(1.0)
                 continue
@@ -639,11 +642,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 every *= 3
             pacer.tick()
             pacer.prefs = settings
-            quiet.set(pacer.playing)
             langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
-            if not pacer.playing or slow in ("paused_game", "paused_fullscreen"):
+            playing = pacer.playing and every != PAUSE
+            quiet.set(playing)
+            if not playing:
                 game_screen.close()
+                way = ""
             if compacting.is_set():
                 slow = "paused_cleanup"
             if started - disk_at >= DISK_CHECK_SEC:
@@ -887,7 +892,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     st["kept"] += 1
                                     print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} | "
                                           f"{len(text)} chars, OCR {ocr_ms:.0f} ms")
-                                if not pacer.playing:            # it takes its time then, on purpose
+                                if not playing:          # it takes its time then, on purpose
                                     pacer.took(time.monotonic() - started)
                             except _StillDeferred:
                                 retries.reset()

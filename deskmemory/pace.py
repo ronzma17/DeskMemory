@@ -2,9 +2,13 @@
 would get in their way.
 
   * on battery: at most every 10 s; battery at 20% or less: every 30 s
-  * a game, or anything full screen, in front (a film, slides): none on Windows, every 15 s on
-    a Mac (privacy.FULLSCREEN), or what the user chose. Those of a game are taken so that it
-    doesn't feel them (capture.GameScreen, busy.Quiet)
+  * a game in front: none at all. Even one every 15 s was reported as stutter on fast PCs,
+    and every frame of a game is new, so each one goes through the whole text recognition.
+    Somebody who asked for no adjustment gets them as usual, but taken and read in a way that
+    should not hold the game up (12-23: capture.GameScreen, busy.Quiet; recorder.py uses it for
+    anything recorded in full screen)
+  * something else full screen in front (a film, slides): none on Windows, every 15 s on a Mac
+    (privacy.FULLSCREEN), or what the user chose
   * the computer is busy with OTHER programs (ours don't count, or our own OCR would slow us
     down): from 85% CPU every 30 s; from 95%, or 85% with a game in front, none at all until
     it is back under 80%
@@ -69,13 +73,8 @@ class Pace:
 
     @property
     def playing(self) -> bool:
-        """A game, or something else full screen, is in front: what we do must not be felt."""
+        """A game, or something else full screen, is in front."""
         return self._game or self._full
-
-    @property
-    def careful(self) -> bool:
-        """A game, and they didn't ask to record full screen as usual: better no screenshot than one it feels."""
-        return self._game and bool(self._pref("pace_fullscreen", FULLSCREEN_EVERY))
 
     def took(self, seconds: float) -> None:
         """How long the last kept screenshot took, grab to text."""
@@ -96,12 +95,14 @@ class Pace:
         else:
             if self.paused and self.load < CALM:
                 self.paused = False
-            if self.load >= TOO_BUSY or (self.playing and full_rule and self.load >= BUSY):
+            if self.load >= TOO_BUSY or (self._full and full_rule and self.load >= BUSY):
                 self.paused = True
         if self.paused:
             return PAUSE, "paused"
-        if self.playing and full_rule == -1:
-            return PAUSE, "paused_game" if self._game else "paused_fullscreen"
+        if self._game and full_rule:          # 0: they want full screen recorded as usual
+            return PAUSE, "paused_game"
+        if self._full and full_rule == -1:
+            return PAUSE, "paused_fullscreen"
         every, why = float(base), ""
 
         def at_least(s: float, reason: str) -> None:
@@ -112,7 +113,7 @@ class Pace:
         if b and not b[1] and batt_rule:
             low = b[0] is not None and b[0] <= BATTERY_LOW
             at_least(max(batt_rule, BATTERY_LOW_EVERY) if low else batt_rule, "battery_low" if low else "battery")
-        if self.playing and full_rule:
+        if self._full and full_rule:
             at_least(full_rule, "fullscreen")
         if busy_rule != "off":
             if self.shot >= SLOW_SHOT:

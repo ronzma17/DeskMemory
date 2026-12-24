@@ -1099,7 +1099,8 @@ def test_suggestion_lifetime_and_private_topics(data, monkeypatch):
     from deskmemory.privacy import load_settings, save_settings
     folder, _ = data
     api = api_of(folder)
-    now = time.time() + 10000
+    # Tomorrow at noon. Near midnight, the last step would not find ten minutes of screens from the same day.
+    now = datetime.fromtimestamp(time.time() + 86400).replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
     monkeypatch.setattr(time, "time", lambda: now)
     consent.configure(folder, True)
     cfg = load_settings(folder)

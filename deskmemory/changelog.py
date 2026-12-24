@@ -28,6 +28,33 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.7-beta.1", "date": "2026-12-23", "items": {
+        "en": ["Maximized windows are now captured as usual when the taskbar is set to hide automatically."],
+        "zh-Hans": ["任务栏设为自动隐藏时，最大化的窗口也会正常截图。"],
+        "zh-Hant": ["工作列設為自動隱藏時，最大化的視窗也會正常截圖。"]}},
+    {"version": "1.0.6", "date": "2026-12-23", "items": {
+        "en": ["In Ask and Chat, select Online and send your question to search the web without a second confirmation.",
+               "The chat input stays at the bottom of the window. Messages and conversation titles scroll independently."],
+        "zh-Hans": ["在问 AI 和聊天里，选中 Online 后发送问题即可联网搜索，不再弹出确认框。",
+                    "聊天输入框固定在底部，聊天内容和左侧对话列表可分别滚动。"],
+        "zh-Hant": ["在問 AI 和聊天裡，選取 Online 後傳送問題即可聯網搜尋，不再顯示確認視窗。",
+                    "聊天輸入框固定在底部，聊天內容和左側對話清單可分別捲動。"]}},
+    {"version": "1.0.5", "date": "2026-12-23", "items": {
+        "en": [
+            "Use Alt+V for Clipboard, Alt+1–9 to paste, Alt+` for a screenshot, Alt+M for Quick Search and Alt+P to pause or resume recording. On Mac, use Option in place of Alt.",
+            "This update resets these shortcuts once, including custom and disabled keys. You can change them again in Settings.",
+            "Excel cells now appear as searchable text when available. Wide image previews show the whole image.",
+            "Opening Clipboard for the first time turns on history and AI lookup. If you ask about copied items, matching text may be sent to AI. You can turn either feature off in Clipboard settings."],
+        "zh-Hans": [
+            "Alt+V 打开剪贴板，Alt+1–9 粘贴对应记录，Alt+` 截图，Alt+M 快速搜索，Alt+P 暂停或继续录制。Mac 上用 Option 代替 Alt。",
+            "升级后，这些快捷键会重置一次，包括之前自定义或关闭的按键。之后仍可在设置里修改。",
+            "从 Excel 复制单元格时，优先显示可搜索的文字。长条图片也能完整预览。",
+            "首次打开剪贴板即可使用，默认开启历史记录和 AI 检索。向 AI 询问复制内容时，可能会发送匹配的文字。两项功能都可在剪贴板设置里关闭。"],
+        "zh-Hant": [
+            "Alt+V 開啟剪貼簿，Alt+1–9 貼上對應記錄，Alt+` 截圖，Alt+M 快速搜尋，Alt+P 暫停或繼續錄製。Mac 上用 Option 代替 Alt。",
+            "更新後，這些快速鍵會重設一次，包括先前自訂或停用的按鍵。之後仍可在設定裡修改。",
+            "從 Excel 複製儲存格時，優先顯示可搜尋的文字。長條圖片也能完整預覽。",
+            "首次開啟剪貼簿即可使用，預設啟用歷程記錄和 AI 檢索。向 AI 詢問複製內容時，可能會傳送相符的文字。兩項功能都可在剪貼簿設定裡關閉。"]}},
     {"version": "1.0.4", "date": "2026-12-22", "items": {
         "en": [
             "Searchable text now takes less than half the space.",

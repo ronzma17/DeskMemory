@@ -11,7 +11,7 @@ from PIL import Image
 from deskmemory import mac_clipboard as clips
 from deskmemory import mac_keys as keys
 from deskmemory import mac_native as native
-from deskmemory import mac_snip, privacy, tray, updater
+from deskmemory import hotkey, mac_snip, privacy, tray, updater
 
 
 @pytest.fixture
@@ -36,10 +36,13 @@ def cocoa(monkeypatch):
 def test_register_only_intended_keys(monkeypatch):
     for k in ("V", "F", "Shift+S", "Ctrl+Ctrl+K", "Meta+Q", "F21", ""):
         assert keys.combo(k) is None
-    assert keys.combo("Alt+Shift+S") == (1, 2560)
-    assert keys.combo("Alt+Shift+V") == (9, 2560)
-    assert keys.combo("Alt+Shift+M") == (46, 2560)
-    assert keys.combo("Alt+Shift+P") == (35, 2560)
+    assert keys.combo(hotkey.SNIP) == (50, 2048)  # Option + unshifted grave
+    assert keys.combo(hotkey.QUICK) == (46, 2048)
+    assert keys.combo(hotkey.DEFAULT) == (35, 2048)
+    assert [keys.combo(v) for v in hotkey.CLIP_DEFAULTS.values()] == [
+        (code, 2048) for code in (9, 18, 19, 20, 21, 23, 22, 26, 28, 25)
+    ]
+    assert keys.combo("Alt+Shift+S") == (1, 2560)  # still customizable
     assert keys.combo("Cmd+V") is None
     assert keys.combo("Cmd+K") == (40, 256)
     assert keys.combo("F12") == (111, 0)
@@ -49,11 +52,11 @@ def test_register_only_intended_keys(monkeypatch):
     k.target = 1
     calls = []
     k.lib = NS(
-        RegisterEventHotKey=lambda code, *args: int(code == 1),
+        RegisterEventHotKey=lambda code, *args: int(code == 50),
         UnregisterEventHotKey=lambda ref: calls.append(ref),
     )
     reports = []
-    k.update({1: "Alt+Shift+S", 2: "Alt+Shift+M"}, reports.append)
+    k.update({1: hotkey.SNIP, 2: hotkey.QUICK}, reports.append)
     k.update({}, reports.append)
     assert reports == [{2}, set()] and len(calls) == 1
 
@@ -419,3 +422,12 @@ def test_system_capture_cancel_does_not_report_old_clipboard(monkeypatch):
     changes = iter([4, 5])
     board.changeCount = lambda: next(changes)
     assert mac_snip.launch() == "clipboard"
+
+
+@pytest.mark.parametrize("fmt", ["text", "public.tab-separated-values-text"])
+def test_excel_pasteboard_prefers_text_to_cell_bitmap(cocoa, fmt):
+    board = NS(types=lambda: {fmt, "tiff", "png"}, pasteboardItems=list,
+               stringForType_=lambda _: "AB0123C456789\t001\n")
+    assert clips.read(board, excel=True) == ("text", "AB0123C456789\t001", b"")
+    board.pasteboardItems = lambda: [NS(types=lambda: ["org.nspasteboard.ConcealedType"])]
+    assert clips.read(board, excel=True) is None

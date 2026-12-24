@@ -46,7 +46,8 @@ def test_pause_skips_reads_and_rebases_on_resume(monkeypatch, tmp_path, pause):
 
     reads = []
 
-    def read(_):
+    def read(_, *, excel):
+        assert not excel  # Notes must keep the usual image preference.
         reads.append(panel.change)
         if panel.change == 3:
             set_pause(True)

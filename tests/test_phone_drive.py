@@ -425,7 +425,7 @@ def test_rejects_wrong_labels_bad_lengths_and_tampering_but_continues(env):
     fid = api.phone(b"wrong size")
     api.files[fid]["size"] = "42"
     fid = api.phone(b"corrupt")
-    api.content[fid] = b"!" + api.content[fid][1:]
+    api.content[fid] = bytes([api.content[fid][0] ^ 1]) + api.content[fid][1:]
     fid = api.phone(b"invalid name")
     row = api.files[fid]
     raw = json.dumps({"name": "../outside", "size": 12, "ts": 1.5}).encode()

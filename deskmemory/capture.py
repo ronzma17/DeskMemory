@@ -1,6 +1,7 @@
 """Grab the screen and decide whether it changed enough to keep."""
 from __future__ import annotations
 
+import sys
 import time
 import weakref
 from collections import deque
@@ -72,6 +73,7 @@ def pick_monitor(monitor_index: int, monitors: list[dict]) -> int:
 class GameScreen:
     """Screenshots while a game is in front, without holding it up (dxgi.py). Stays open from one to the next."""
 
+    possible = sys.platform == "win32"
     RETRY = 60                              # seconds, after it didn't work on this PC
 
     def __init__(self) -> None:
@@ -79,10 +81,9 @@ class GameScreen:
 
     def grab(self) -> tuple[Image.Image, int, int]:
         """Raises OSError where this can't work."""
-        import sys
         from . import dxgi
         from .display import front_window_center
-        if sys.platform != "win32" or time.monotonic() < self.retry_at:
+        if time.monotonic() < self.retry_at:
             raise dxgi.Unavailable("not on this PC")
         point = front_window_center() or (0, 0)
         if self.screen and not self.screen.shows(point):
@@ -99,9 +100,9 @@ class GameScreen:
             raise
 
     def close(self) -> None:
-        if self.screen:
-            self.screen.close()
-        self.screen = None
+        screen, self.screen = self.screen, None
+        if screen:
+            screen.close()
 
 
 def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
@@ -112,7 +113,6 @@ def grab_screen(monitor_index: int = FOLLOW) -> tuple[Image.Image, int, int]:
     With two screens it photographs the one you are working on (12-08: before, always
     the main one, so a window on screen 2 was saved with a picture of screen 1).
     """
-    import sys
     if sys.platform == "darwin":            # 12-13: ScreenCaptureKit, the main display, real pixels
         from .mac_native import grab_display
         return grab_display(monitor_index)

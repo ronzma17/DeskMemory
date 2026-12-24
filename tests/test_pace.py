@@ -179,21 +179,16 @@ def test_the_smooth_settings_are_saved_and_checked(tmp_path):
     assert s.pace_fullscreen == -1 and s.upload_half is False
 
 
-def test_a_game_follows_the_full_screen_choice_even_in_a_window():
+def test_nothing_while_a_game_is_in_front_and_films_stay_at_15_s():
     playing = [True]
-    p = Pace(cpu=lambda: 0, fullscreen=lambda: False, game=lambda: playing[0])
+    p = Pace(fullscreen=lambda: True, game=lambda: playing[0])
     p.tick()
-    assert p.every(5) == (15, "fullscreen") and p.playing and p.careful
-    p.prefs = Prefs(pace_battery=0, pace_fullscreen=-1, pace_busy="auto")
     assert p.every(5) == (pace.PAUSE, "paused_game")
-    p.prefs = Prefs(pace_battery=0, pace_fullscreen=0, pace_busy="auto")      # "as usual": then in the usual way too, if need be
-    assert p.every(5) == (5, "") and p.playing and not p.careful
-    p.load = 90                                          # the game needs the processor
-    p.prefs = Prefs(pace_battery=0, pace_fullscreen=15, pace_busy="auto")
-    assert p.every(5) == (pace.PAUSE, "paused")
-    playing[0] = False
+    p.prefs = Prefs(pace_battery=0, pace_fullscreen=0, pace_busy="auto")      # "as usual" stays the user's choice
+    assert p.every(5) == (5, "")
+    p.prefs, playing[0] = None, False
     p.tick()
-    assert not p.playing and not p.careful
+    assert p.every(5) == (15, "fullscreen")
 
 
 def test_what_counts_as_a_game():

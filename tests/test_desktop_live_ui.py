@@ -251,7 +251,9 @@ def test_clipboard_choices_survive_restart_and_hide(browser, tmp_path, monkeypat
 
     monkeypatch.setattr(clipboard.Clipboard, "run", lambda self: None)
     html = (Path(clipboard.__file__).parent / "web" / "clipboard.html").read_text("utf8")
-    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)))
+    api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
+                          lock=SimpleNamespace(valid=lambda _: True))
+    monkeypatch.setattr(clipboard.Clipboard, "_launch", lambda self, show: None)
     url = "http://127.0.0.1:8765/"
     page = browser.new_page(viewport={"width": 293, "height": 486})
     page.set_default_timeout(4000)
@@ -265,18 +267,15 @@ def test_clipboard_choices_survive_restart_and_hide(browser, tmp_path, monkeypat
 
     page.route("**/*", respond)
     try:
+        panel.command({"action": "toggle"}, "")
         page.goto(url + "clipboard")
-        assert not page.is_checked("#allow")
-        page.check("#allow")
-        page.click("#decline")
-        page.wait_for_selector("#configure")
-        assert panel.history.prefs["ai"] == "0" and not panel.marker.exists()
-        panel.close()
-        panel = clipboard.Clipboard(api, url)
-        page.reload()
-        page.click("#configure")
-        assert not page.is_checked("#allow")
-        page.click("#enable")
+        page.wait_for_selector("#settings")
+        assert not page.locator("#setup, #allow, #decline").count()
+        assert panel.marker.exists() and panel.history.prefs["ai"] == "1"
+        assert page.is_visible('input[type="search"]')
+        page.click("#settings")
+        page.get_by_text("Allow AI lookup", exact=True).click()
+        page.wait_for_function("prefs.ai === '0'")
         page.click("#settings")
         assert page.get_attribute(".backgroundKeys", "aria-pressed") == "true"
         page.click(".backgroundKeys")
@@ -285,8 +284,10 @@ def test_clipboard_choices_survive_restart_and_hide(browser, tmp_path, monkeypat
         assert panel.marker.exists() and panel.history.prefs["ai"] == "0"
         panel.close()
         panel = clipboard.Clipboard(api, url)
+        panel.command({"action": "toggle"}, "")
         page.reload()
         page.click("#settings")
+        assert panel.history.prefs["ai"] == "0"
         assert page.get_attribute(".backgroundKeys", "aria-pressed") == "false"
         page.click(".backgroundKeys")
         page.wait_for_selector("#hint")
