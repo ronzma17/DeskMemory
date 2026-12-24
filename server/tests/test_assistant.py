@@ -87,6 +87,26 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     assert scope.WEB_TOOL not in str(r.test.calls[-1][1]["tools"])
 
 
+def test_the_apps_somebody_connected(paid):
+    r, c = paid
+    assert c.get("/v1/me").json()["apps"] == ["gmail", "icloud", "qq", "163", "notion"]
+    assert "apps" not in c.get("/v1/me", headers=auth(r, "free@example.com")).json()
+
+    def system(tools=scope.TOOLS + scope.APP_TOOLS, **body):
+        res = c.post("/v1/step", json={"contents": [msg("user", "When is the rent due?")], "model": "claude-haiku-5-5", "tools": [
+            {"functionDeclarations": tools}], "assistant": True, **body})
+        assert res.status_code == 200, res.text
+        return r.test.calls[-1][1]["systemInstruction"]["parts"][0]["text"]
+    text = system(apps=["notion", "gmail", "somewhere", 5, {"x": 1}])
+    assert "the user has connected Gmail, Notion." in text and "somewhere" not in text and "Settings > Connections" in text and "{apps}" not in text
+    assert scope.APPS_TOOL in str(r.test.calls[-1][1]["tools"]) and scope.ITEM_TOOL in str(r.test.calls[-1][1]["tools"])
+    assert "hasn't connected a mailbox" in system(scope.TOOLS, apps=[]) and scope.APPS_TOOL not in str(r.test.calls[-1][1])
+    # An app from before there were connections, and one that says something odd.
+    assert "Connections" not in system(scope.TOOLS) and system(scope.TOOLS) == system(scope.TOOLS, apps="gmail") == system(scope.TOOLS, apps=None)
+    old = {"contents": [msg("user", "Rent?")], "model": "claude-haiku-5-5", "tools": [{"functionDeclarations": scope.APP_TOOLS}]}
+    assert c.post("/v1/step", json=old).status_code == 400              # not without the assistant
+
+
 def test_search_charges_twenty_credits_and_covers_its_cost(paid):
     r, c = paid
     before = c.get("/v1/me").json()["points_used"]
