@@ -3557,7 +3557,7 @@ body.setmode #sBack:active { transform:translate(1px,1px); box-shadow:none }
   body.setmode .pet { display:none }
   #nvCard { scroll-margin-top:var(--hdr,0px) }
 }
-body.setmode #mainNav #nPhone{display:none}
+body.setmode #mainNav #nPhone,body.setmode #mainNav #nProjects{display:none}
 body.setmode #mainNav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px 3px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 19%,transparent);margin-bottom:6px}
 body.setmode #mainNav button{min-width:0;width:auto;justify-content:center;padding:7px;min-height:31px}
 body.setmode #mainNav button>:not(svg){display:none!important}
@@ -8472,8 +8472,10 @@ function chatAnswers(cid = chatId) {
 async function setChat(changes, cid = chatId) {
   const base = { ...pj.project, ...(cid === pj.project.main && pj.project.main_model ? { model: pj.project.main_model } : {}) };
   const set = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, k !== "rules" && v === base[k] ? null : v]));     // the same: it follows
-  pj.set[cid] = { ...pj.set[cid], ...set };
+  const was = pj.set[cid];
+  pj.set[cid] = { ...was, ...set };
   const r = await projSend("chat", { chat: cid, set });
+  if (!r && pj) pj.set[cid] = was;
   if (page === "chats" && pj) renderChat();
   return r;
 }
@@ -8588,6 +8590,16 @@ function pjWindow(html) {
   return $("modalBody").firstElementChild;
 }
 const pjClose = () => $("modal").classList.remove("on", "top");
+// Call it before a window is drawn again, and what it gives you after: the same box has the focus, with what is being typed.
+function pjTyping(box) {
+  const all = () => [...box.querySelectorAll("button, input, textarea")], el = document.activeElement, at = all().indexOf(el);
+  const { value, selectionStart: from, selectionEnd: to } = el;
+  return () => {
+    const now = at < 0 ? null : all()[at]; if (!now || now.tagName !== el.tagName) return;
+    now.focus({ preventScroll: true });
+    if (from != null && now.selectionStart != null) { now.value = value; now.setSelectionRange(from, to); }
+  };
+}
 // Boxes that save themselves when you leave them.
 function pjText(el, save) {
   let was = el.value;
@@ -8619,10 +8631,11 @@ function chatSettings(cid = chatId) {
     <div class="pjfoot"><button type="button" class="btn" id="pjReset">${t("pjReset")}</button><button type="button" class="btn dark" id="pjOk">${t("mmDone")}</button></div>`);
   const draw = () => {
     if (!box.isConnected) return;
-    const own = pj.set[cid] || {};
+    const own = pj.set[cid] || {}, back = pjTyping(box);
     $("pjAns").innerHTML = answerFields(chatAnswers(cid), own);
     $("pjReset").disabled = !Object.entries(own).some(([k, v]) => k === "rules" ? v : v != null);
     wireAnswers($("pjAns"), () => chatAnswers(cid), async x => { await setChat(x, cid); draw(); });
+    back();
   };
   draw();
   pjGrow($("pjcRules"));
@@ -8642,7 +8655,12 @@ async function projSettings(tab = "basic", id = projId()) {
     projDraw();
     return r;
   };
-  const set = async changes => { Object.assign(data.project, changes); await send("set", { set: changes }); if (box.isConnected) draw(); };
+  const set = async changes => {
+    const was = { ...data.project };
+    Object.assign(data.project, changes);
+    if (!await send("set", { set: changes })) Object.assign(data.project, was);
+    if (box.isConnected) draw();
+  };
   const flag = (k, label, note) => `<label class="opt"><input type="checkbox" data-set="${k}" ${data.project[k] ? "checked" : ""}>${t(label)}<small>${t(note)}</small></label>`;
   const line = (title, note, button) => `<div class="pjline"><span>${title}<small>${note}</small></span>${button}</div>`;
   const pane = {
@@ -8665,7 +8683,7 @@ async function projSettings(tab = "basic", id = projId()) {
       line(t("pjDeleteT"), t("pjDeleteNote"), `<button type="button" class="btn sm danger" data-do="delete">${t("pjDelete")}</button>`),
   };
   const draw = () => {
-    const p = data.project;
+    const p = data.project, back = pjTyping(box);
     box.querySelector("h1").innerHTML = `${projIcon(p, " s")}<span class="ellip">${esc(p.name)}</span>`;
     $("pjSeg").innerHTML = pjSeg("tab", tabs, tab).replace('class="seg', 'class="pjtabs seg');
     $("pjSeg").querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.v; setTimeout(draw, 0); });      // after a box has saved itself
@@ -8682,10 +8700,16 @@ async function projSettings(tab = "basic", id = projId()) {
     }
     if (tab === "rules") { pjGrow($("pjsText")); pjText($("pjsText"), rules => send("set", { set: { rules } })); }
     if (tab === "memory") {
-      const inp = $("pjMemNew").querySelector("input");
-      $("pjMemNew").onsubmit = async e => { e.preventDefault(); if (inp.value.trim() && await send("memory", { set: { text: inp.value } })) { draw(); $("pjMemNew").querySelector("input").focus(); } };
+      $("pjMemNew").onsubmit = async e => {
+        e.preventDefault();
+        const box = () => $("pjMemNew")?.querySelector("input"), text = box().value;
+        if (!text.trim()) return;
+        box().value = ""; box().focus();
+        if (await send("memory", { set: { text } })) draw(); else if (box() && !box().value) box().value = text;
+      };
       at.querySelectorAll("[data-drop]").forEach(b => b.onclick = async () => { if (await send("drop", { item: b.closest(".mmrow").dataset.id })) draw(); });
     }
+    back();
   };
   draw();
   $("pjOk").onclick = pjClose;

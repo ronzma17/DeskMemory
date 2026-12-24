@@ -1,5 +1,7 @@
 """Projects in a real page: made, filled, set up, asked in, moved about and deleted. The AI is a stand-in."""
 import json
+import re
+import time
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -181,6 +183,47 @@ def test_the_settings_of_the_project(browser, tmp_path, monkeypatch):
         page.click(".memLine [data-mem=undo]")
         expect(page.locator(".memLine")).to_have_count(0)
         assert [m["text"] for m in projects.remembered(api.store, projects.every(api.store)[0]["id"])] == ["样品的事找阿青"]
+
+
+def test_what_you_type_stays_while_the_window_saves(browser, tmp_path, monkeypatch):
+    with _app(browser, tmp_path, monkeypatch) as (page, api, ai):
+        _make(page)
+        real, off = api.projects_set, []
+
+        def slow(body):
+            time.sleep(.25)
+            if off:
+                raise OSError("no")
+            return real(body)
+        monkeypatch.setattr(api, "projects_set", slow)
+        page.click("#pjSet")
+        page.fill("#pjsName", "Spring fair")
+        page.keyboard.press("Tab")                                                                # the name is saved now, and the page drawn again
+        page.keyboard.type("The booth ", delay=5)
+        expect(page.locator("#modal h1")).to_have_text("Spring fair")
+        page.keyboard.type("stands on time", delay=5)
+        assert page.input_value("#pjsGoal") == "The booth stands on time"
+        page.click('#pjSeg [data-v="memory"]')
+        switch = page.locator('[data-set="own"]')
+        switch.click()
+        page.click("#pjMemNew input")
+        page.keyboard.type("Ask Amy about ", delay=5)
+        page.wait_for_function("pj.project.own && !document.querySelector('.busy')")
+        page.wait_for_timeout(400)
+        page.keyboard.type("the samples", delay=5)
+        page.keyboard.press("Enter")
+        page.keyboard.type("Hall B", delay=5)                                                     # the next one, before the first is there
+        expect(page.locator("#pjPane .mmrow")).to_have_text([re.compile("Ask Amy about the samples")])
+        assert page.input_value("#pjMemNew input") == "Hall B"
+        off.append(True)                                                                          # what could not be saved is not shown as if it were
+        page.keyboard.press("Enter")
+        expect(page.locator("#pjMemNew input")).to_have_value("Hall B")
+        switch.click()
+        page.wait_for_timeout(400)
+        expect(switch).to_be_checked()
+        off.clear()
+        page.click("#pjOk")
+        assert projects.every(api.store)[0]["goal"] == "The booth stands on time"
 
 
 def test_files_and_notes(browser, tmp_path, monkeypatch):
