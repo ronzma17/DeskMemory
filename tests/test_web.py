@@ -477,7 +477,7 @@ def test_interrupted_chat_keeps_question_and_charge(data, monkeypatch):
     def ask(*args, **kwargs):
         fake.on_stage("search_notes")
         fake.on_stage("review")
-        assert api.chat_progress("c") == {"stage": "review", "last": "search_notes", "tools": 1}
+        assert api.chat_progress("c") == {"stage": "review", "last": "search_notes", "tools": 1, "taken": 0}
         assert api.chat_progress("other") == {}
         error = ProviderError("quota reached", 429)
         error.quota = "points"

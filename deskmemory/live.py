@@ -1,8 +1,8 @@
 """What the user can do to an answer while the AI is still working on it: stop it, or add something.
 
-Each question has one `Live`. The page reaches it through web.py. The loop in ask.py looks at it before every
-round, so an addition goes along with the next one, without disturbing the one that is running. When the user
-doesn't want to wait for that (Ctrl+Enter), or stops the answer, the request that is on its way is cut (do).
+Each question has one `Live`. The page reaches it through web.py. What the user adds waits in line until the AI is
+done with the round it is in, and goes along with the next one (ask.py). When the user doesn't want to wait for
+that (Ctrl+Enter), or stops the answer, the request that is on its way is cut (do).
 """
 from __future__ import annotations
 
@@ -24,12 +24,12 @@ class Cut(Exception):
 class Live:
     def __init__(self):
         self.changed = threading.Condition()
-        self.added: list[dict] = []       # waiting for the next round. {"later": True}: for the next question
+        self.added: list[dict] = []       # waiting, in the order they came. {"later": True}: for the next question
         self.taken: list[dict] = []       # what the AI has got
         self.alone = False                # this question can't take anything more
         self.offline = False              # it goes without the web, although the web is there
         self.stopped = False
-        self.now = False                  # an addition came that shouldn't wait
+        self.now = False                  # what waits shouldn't wait any longer
         self.go_on = False                # it is stopped only to begin with the next question
         self.over = False                 # the answer is there
         self.done = threading.Event()     # and is kept in the chat
@@ -57,29 +57,47 @@ class Live:
 
     def add(self, item: dict, *, now: bool = False) -> bool:
         """item: {"text", "file": an attached text, "web": may it look things up online for it}.
-        now: don't wait until the AI is done with its round. False: the answer is there already."""
+        now: hurry, too. False: the answer is there already."""
         with self.changed:
             if self.over:
                 return False
+            item["later"] = self.stopped           # what is said after a stop begins the next question
+            self.go_on = self.go_on or self.stopped
             self.added.append(item)
-            if self._later(item) and (now or self.stopped):
-                self.stopped = self.go_on = True
-            else:
-                self.now = self.now or now
+            if now and not self.stopped:
+                self._hurry()
             self.changed.notify_all()
             return True
 
-    def _later(self, item: dict) -> bool:
-        """Is this one for the next question?"""
-        item["later"] = bool(item.get("later") or self.alone or self.stopped or self.offline and item.get("web") == "auto")
-        return item["later"]
+    def hurry(self) -> bool:
+        """What waits goes to the AI at once. False: nothing does."""
+        with self.changed:
+            if self.over or not self.added:
+                return False
+            self._hurry()
+            self.changed.notify_all()
+            return True
+
+    def _hurry(self) -> None:
+        if self.stopped or self._ready() < len(self.added):        # then all of it is the next question
+            for item in self.added:
+                item["later"] = True
+            self.stopped = self.go_on = True
+        else:
+            self.now = True
+
+    def _ready(self) -> int:
+        """How many can go along with this question. One that can't keeps back what was said after it."""
+        for i, item in enumerate(self.added):
+            if item.get("later") or self.alone or self.offline and item.get("web") == "auto":
+                return i
+        return len(self.added)
 
     def take(self) -> list[dict]:
         """What goes along with the next round."""
         with self.changed:
-            later = [self._later(x) for x in self.added]
-            items = [x for x, wait in zip(self.added, later) if not wait]
-            self.added = [x for x, wait in zip(self.added, later) if wait]
+            n = self._ready()
+            items, self.added = self.added[:n], self.added[n:]
             self.taken += items
             self.now = False
             return items

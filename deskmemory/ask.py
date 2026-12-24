@@ -847,11 +847,11 @@ class Asker:
                     jobs.append((i, row, ask))
                     ans.web.append(row)
         if asked := [row for _, row, ask in jobs if ask]:
-            t0 = time.monotonic()
+            t0, waiting = time.monotonic(), len(self.live.added)
             allowed = self.approve_web([{k: row[k] for k in ("page", "query")} for row in asked])
             self.waited += time.monotonic() - t0
             if not allowed:
-                cut = self.live.cut or bool(self.live.added)         # they said something instead
+                cut = self.live.cut or len(self.live.added) > waiting        # they said something instead
                 for row in asked:
                     row.update({"failed": "stopped"} if cut else {"declined": True})
                 told.update((i, INTERRUPTED if cut else {"error": "the user chose not to open this; answer without it"})
@@ -1190,7 +1190,9 @@ class Asker:
                 # the local records until the user explicitly resumes.
                 raw = reply = contents[-1]
             else:
-                if not getattr(self.provider, "resume_id", ""):      # an answer held for more points knows nothing of it
+                # What the user has added waits until the AI is done with a round, unless they are in a hurry.
+                # An answer held for more points knows nothing of it.
+                if (step > 1 or live.now) and not getattr(self.provider, "resume_id", ""):
                     self._take_added(state, ans)
                 last = step >= most or late
                 # The AI service has the chat in its cache together with the tools. Without them it would read
