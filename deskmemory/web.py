@@ -3959,6 +3959,7 @@ class Api:
         if asker.assistant and "past_chats" in features:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
+        asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
         asker.chat = chat
         number = len(turns) + 1
         if saved and chat:
@@ -4072,6 +4073,8 @@ class Api:
             out["web"] = a.web
         if a.did:
             out["did"] = a.did
+        if a.choices:
+            out["choices"] = a.choices
         mem = {}
         if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
             mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
@@ -4091,6 +4094,8 @@ class Api:
                 turn["web"] = a.web
             if a.did:
                 turn["did"] = a.did
+            if a.choices:
+                turn["choices"] = a.choices
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
