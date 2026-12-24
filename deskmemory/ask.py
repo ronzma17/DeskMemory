@@ -917,7 +917,11 @@ class Asker:
             return {}
         if not self.apps:
             return {i: _tool_json({"error": "nothing is connected"}) for i, *_ in jobs}
-        self.on_stage(self.apps.stage([(tool == scope.APPS_TOOL, args) for _, tool, args in jobs]))
+        wanted = [(tool == scope.APPS_TOOL, args) for _, tool, args in jobs]
+        self.on_stage(self.apps.stage(wanted))
+        steps = [self._began(ans, tool, {**args, "query": " ".join(str(args[k]) for k in ("query", "from") if args.get(k) and args[k] != "me")}
+                             if search else {}, app=self.apps.stage([(search, args)]).partition("_")[2])
+                 for (_, tool, _), (search, args) in zip(jobs, wanted)]
 
         def look(job):
             _, tool, args = job
@@ -931,9 +935,14 @@ class Asker:
         with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
             found = list(pool.map(look, jobs))
         ans.apps = self.apps.used
-        for (_, tool, args), result in zip(jobs, found):
+        for (_, tool, args), step, result in zip(jobs, steps, found):
+            missed = "error" in result or bool(result.get("not searched")) and not result["results"]
             if tool == scope.ITEM_TOOL:
                 args = {"query": str(result.get("title") or "")}
+                step["query"] = self.addresses.real(args["query"])[:80]
+            self._ended(ans, step, {"error": True} if missed else {k: result[k] for k in ("results", "total") if k in result},
+                        "stopped" if result is INTERRUPTED else None)
+            if tool == scope.ITEM_TOOL:
                 opened = {"id": result.get("id"), "title": args["query"][:80]}
                 if "text" in result and opened not in ans.memory.get("opened", []):
                     ans.memory["opened"] = [*ans.memory.get("opened", []), opened][-6:]
@@ -997,9 +1006,9 @@ class Asker:
         loose = {} if found.get("cited", True) else {"note": "it doesn't say which of these pages a fact is from"}
         return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown, **loose}]}
 
-    def _began(self, ans, tool, args) -> dict:
+    def _began(self, ans, tool, args, **more) -> dict:
         """The user sees every lookup while they wait: what the AI is looking for, then what came of it (_ended)."""
-        step = {"tool": tool, "round": ans.steps, "on": True, **{
+        step = {"tool": tool, "round": ans.steps, "on": True, **more, **{
             k: self.addresses.real(" ".join(str(args[k]).split()))[:80] for k in ("query", "since", "until") if args.get(k)}}
         if len(ans.did) < DID:
             ans.did.append(step)

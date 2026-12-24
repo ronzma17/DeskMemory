@@ -449,6 +449,9 @@ def test_a_question_that_a_mail_answers(world, mailbox_of):
     assert out["apps"] == [{"c": id, "source": "gmail", "name": "mia@example.com", "found": 1, "read": [
         {"ref": "7.11.[Gmail]/All Mail", "from": "房东 陈先生", "title": "一月的房租", "day": datetime.fromtimestamp(world.clock.now - 86440).strftime("%Y-%m-%d")}]}]
     assert world.chat_get("c")["turns"][-1]["apps"] == out["apps"] and not third["dropped"] and read_again(third) < 1500
+    assert out["did"] == world.chat_get("c")["turns"][-1]["did"] == [
+        {"tool": "search_connected_apps", "round": 1, "app": "gmail", "query": "房租", "found": 1},
+        {"tool": "read_connected_item", "round": 2, "app": "mail", "query": "一月的房租"}]
     # The mail itself isn't kept. A click on it under the answer gets it again.
     kept = str(world.store.conn.execute("SELECT turns FROM chats").fetchone())
     assert "一月的房租" in kept and "1450" not in kept

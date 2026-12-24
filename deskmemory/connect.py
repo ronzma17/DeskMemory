@@ -304,7 +304,7 @@ class Lookup:
                              else place.search(words))
         with ThreadPoolExecutor(len(where)) as pool:
             answers = list(zip(where, pool.map(look, where)))
-        lists, missing, notes = [], [], []
+        lists, missing, notes, total = [], [], [], 0
         with self.lock:
             for id, (found, failed) in answers:
                 row, called = self._row(id), self._called(id)
@@ -316,6 +316,7 @@ class Lookup:
                     continue
                 row.pop("failed", None)
                 row["found"] = max(row["found"], found["found"])
+                total += found["found"]
                 if found["found"] > len(found["items"]):
                     notes.append(f"{called} has {found['found']} matches, these are the {'best' if words else 'newest'}")
                 if found.get("latest"):
@@ -325,7 +326,8 @@ class Lookup:
         results = [x for n in range(max(map(len, lists), default=0)) for x in (row[n] for row in lists if n < len(row))][:RESULTS]
         if not results and not missing:
             return {"results": [], "hint": "nothing there. Try fewer or other words, another language, or only the sender or the days", **({"note": notes} if notes else {})}
-        return {"results": results, **({"note": notes} if notes else {}), **({"not searched": missing} if missing else {})}
+        return {"results": results, **({"total": total} if total > len(results) else {}), **({"note": notes} if notes else {}),
+                **({"not searched": missing} if missing else {})}
 
     def _result(self, id: str, called: str, x: dict, mask) -> dict:
         name, mine = _name(id, x["ref"]), self.rows[id]["name"].lower()

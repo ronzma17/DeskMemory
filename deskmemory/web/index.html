@@ -7190,6 +7190,7 @@ function stepWhat(s) {
     !from ? localPrice(`until ${to}`, `到 ${to}`) : `${from} – ${to}`;
 }
 const stepWords = (all, and) => (" " + all.filter(Boolean).join(and)).trimEnd().replace(/ 「/g, "「").replace(/」 /g, "」");
+const inApps = names => [`Looked in ${names.join(", ")}`, `查了 ${names.join("、")}`, `查了 ${names.join("、")}`];
 function stepLine({tool, rows}) {
   const labels = {
     search_screen: ["Searched screen history", "查了屏幕记录", "查了螢幕記錄"],
@@ -7203,7 +7204,12 @@ function stepLine({tool, rows}) {
     save_memory: ["Noted that down", "记下来了", "記下來了"],
     forget_memory: ["Forgot that", "删掉了这条记忆", "刪掉了這項記憶"],
     search_past_chats: ["Looked through earlier chats", "查了以前的对话", "查了以前的對話"],
-    search_this_chat: ["Looked back in this chat", "往前翻了这个对话", "往前翻了這個對話"]
+    search_this_chat: ["Looked back in this chat", "往前翻了这个对话", "往前翻了這個對話"],
+    search_connected_apps: rows.every(s => CN_FROM[s.app]) ? inApps([...new Set(rows.map(s => cnName(s.app)))]) :
+      ["Looked in your connected accounts", "查了你连接的账号", "查了你連接的帳號"],
+    read_connected_item: rows.every(s => s.app === "notion") ? ["Read Notion", "看了 Notion 页面", "看了 Notion 頁面"] :
+      rows.some(s => s.app === "notion") ? ["Read emails and Notion", "看了邮件和 Notion 页面", "看了郵件和 Notion 頁面"] :
+      [rows.length === 1 ? "Read an email" : "Read emails", "看了邮件", "看了郵件"]
   };
   const came = s => s.failed === "stopped" ? chatStopped() : s.failed === "points" ? localPrice("not enough Credits", "点数不够", "點數不夠") :
     s.failed === "unread" ? localPrice("couldn’t be read", "没读到内容", "沒讀到內容") :
@@ -7856,10 +7862,10 @@ function drewOn(x) {
   return `<div class="drew">${parts.map(([label, , open], i) => `<button type="button" class="btn sm" data-drew="${i}" aria-expanded="${open}">${label}${ASKCHEV}</button>`).join("")}</div>
     ${parts.map(([, rows, open]) => `<div class="webTurns"${open ? "" : " hidden"}>${rows}</div>`).join("")}`;
 }
-// The steps the user saw while they waited. Memories and the web have a button of their own.
+// The steps the user saw while they waited. Memories, the web and connected accounts have a button of their own.
 function stepsTaken(x) {
   const lines = stepLines(x.did);
-  return lines.some(l => !/_memory$|_memories$|^search_public_web$|^open_web_page$/.test(l.tool)) ?
+  return lines.some(l => !/_memory$|_memories$|^search_public_web$|^open_web_page$|_connected_/.test(l.tool)) ?
     [localPrice(lines.length === 1 ? "Took 1 step" : `Took ${lines.length} steps`, `用了 ${lines.length} 步`), `<ol class="steps">${lines.map(stepLine).join("")}</ol>`, false] : null;
 }
 // Automatic searches and the pages it read: what left this computer and what came back.

@@ -2,6 +2,7 @@
 our own, and a stand-in for the AI."""
 import threading
 import urllib.request
+from datetime import datetime
 
 import pytest
 
@@ -127,9 +128,10 @@ def test_notion(desk):
     assert connect.connected(desk.api.data_dir) == [] and cards.count() == 1
 
 
-@pytest.mark.parametrize("lang, words", [("en", ["Looking in Gmail", "Reading emails", "Read 1 email", "Open Gmail"]),
-                                         ("zh-Hans", ["正在查 Gmail", "正在看邮件", "看了 1 封邮件", "打开 Gmail"]),
-                                         ("zh-Hant", ["正在查 Gmail", "正在看郵件", "看了 1 封郵件", "打開 Gmail"])])
+@pytest.mark.parametrize("lang, words", [
+    ("en", ["Looking in Gmail", "Reading emails", "Read 1 email", "Open Gmail", "Looked in Gmail “房租” 1 found"]),
+    ("zh-Hans", ["正在查 Gmail", "正在看邮件", "看了 1 封邮件", "打开 Gmail", "查了 Gmail「房租」1 条"]),
+    ("zh-Hant", ["正在查 Gmail", "正在看郵件", "看了 1 封郵件", "打開 Gmail", "查了 Gmail「房租」1 筆"])])
 def test_a_mail_answers_a_question(desk, monkeypatch, lang, words):
     expect, begun, go_on = playwright.expect, threading.Semaphore(0), threading.Semaphore(0)
     assert connect.add_mailbox(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
@@ -145,9 +147,10 @@ def test_a_mail_answers_a_question(desk, monkeypatch, lang, words):
                           says("陈先生让你在 1 月 5 号之前转给他，一共 1450 元。")]
     desk.fill("#cIn", "房东说几号交房租？")
     desk.press("#cIn", "Enter")
-    for said in words[:2]:
+    for said, before in zip(words[:2], ([], words[4:])):
         assert begun.acquire(timeout=10)
         expect(desk.locator(".waitLabel")).to_have_text(said)
+        expect(desk.locator(".chatWait li")).to_have_text(before)
         go_on.release()
     expect(desk.locator("#chatScroll .answer")).to_have_text("陈先生让你在 1 月 5 号之前转给他，一共 1450 元。")
     label = desk.locator("#chatScroll [data-drew]")
@@ -170,3 +173,28 @@ def test_a_mail_answers_a_question(desk, monkeypatch, lang, words):
     mails_read.click()
     expect(desk.locator(".say").last).to_contain_text(desk.evaluate("t('cnGone')"))
     expect(desk.locator("#modal.on")).to_have_count(0)
+
+
+@pytest.mark.parametrize("lang, words", [
+    ("en", ["Took 7 steps", "Looked in Gmail, Notion “rent” 12 found, “lease” nothing found", "Looked in your connected accounts since Dec 1 didn’t work",
+            "Read an email “January rent”", "Read emails “One”, “Two”", "Read Notion “Lease”", "Read emails and Notion “One”, “Lease”", "Searched notes “rent” nothing found"]),
+    ("zh-Hans", ["用了 7 步", "查了 Gmail、Notion「rent」12 条，「lease」没找到", "查了你连接的账号 12 月 1 日起 没查成", "看了邮件「January rent」", "看了邮件「One」，「Two」",
+                 "看了 Notion 页面「Lease」", "看了邮件和 Notion 页面「One」，「Lease」", "查了笔记「rent」没找到"]),
+    ("zh-Hant", ["用了 7 步", "查了 Gmail、Notion「rent」12 筆，「lease」沒找到", "查了你連接的帳號 12 月 1 日起 沒查成", "看了郵件「January rent」", "看了郵件「One」，「Two」",
+                 "看了 Notion 頁面「Lease」", "看了郵件和 Notion 頁面「One」，「Lease」", "查了筆記「rent」沒找到"])])
+def test_the_steps_of_an_answer(desk, lang, words):
+    """They have a button of their own only when it looked somewhere else, too."""
+    find, read, mail, page = {"tool": scope.APPS_TOOL}, {"tool": scope.ITEM_TOOL}, {"app": "mail"}, {"app": "notion"}
+    did = [{**find, "round": 1, "app": "gmail", "query": "rent", "found": 12}, {**find, "round": 1, **page, "query": "lease", "found": 0},
+           {**find, "round": 2, "app": "apps", "since": f"{datetime.now().year}-12-01", "failed": "error"},
+           {**read, "round": 3, **mail, "query": "January rent"}, {**read, "round": 3, **mail, "failed": "error"},
+           {**read, "round": 4, **mail, "query": "One"}, {**read, "round": 4, **mail, "query": "Two"},
+           {**read, "round": 5, **page, "query": "Lease"},
+           {**read, "round": 6, **mail, "query": "One"}, {**read, "round": 6, **page, "query": "Lease"}]
+    show = "([lang, did]) => { LANG = lang; thread = [{q:'rent', answer:'1450', model:'demo', s:9, points:1, did}]; renderChat(); }"
+    desk.evaluate(show, [lang, did])
+    playwright.expect(desk.locator("#chatScroll [data-drew]")).to_have_count(0)
+    desk.evaluate(show, [lang, [*did, {"tool": "search_notes", "round": 7, "query": "rent", "found": 0}]])
+    desk.locator("#chatScroll [data-drew]").click()
+    playwright.expect(desk.locator("#chatScroll [data-drew]")).to_have_text(words[0])
+    playwright.expect(desk.locator("#chatScroll .steps li")).to_have_text(words[1:])
