@@ -3986,7 +3986,11 @@ class Api:
                         progress["last"] = code
                         progress["tools"] += 1
 
-            asker.on_stage = stage
+            def did(steps):
+                with self._progress_lock:      # copies: the next step changes them
+                    progress["did"] = [dict(step) for step in steps]
+
+            asker.on_stage, asker.on_did = stage, did
             asker.approve_web = lambda wanted: self._approve_web(progress, wanted)
         try:
             if online:
@@ -4066,6 +4070,8 @@ class Api:
             out.update(online=True, widget=a.widget)
         if a.web:
             out["web"] = a.web
+        if a.did:
+            out["did"] = a.did
         mem = {}
         if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
             mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
@@ -4083,6 +4089,8 @@ class Api:
                 turn["stopped"] = True
             if a.web:
                 turn["web"] = a.web
+            if a.did:
+                turn["did"] = a.did
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
