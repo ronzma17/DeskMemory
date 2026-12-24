@@ -736,7 +736,7 @@ class Clipboard:
 
         u = ctypes.windll.user32
         msg = wintypes.MSG()
-        registered = {}
+        mapping, registered = {}, {}
         pending = None
         prefs = self.history.prefs
         next_log = 0
@@ -766,14 +766,17 @@ class Clipboard:
                     wanted = shortcut_request(self, valid)
                     keys = wanted is not None and wanted.paste_slots
                     self._maintain(keys and bool(self.clip_keys["clipboard"]))
-                    if wanted != previous or (retry_at and time.monotonic() >= retry_at):
-                        pending = None
-                        mapping = wanted.bindings(mac=False) if wanted else {}
+                    changed = wanted != previous
+                    if changed or (retry_at and time.monotonic() >= retry_at):
+                        if changed:         # a retry must not drop a paste that waits for Alt to go up
+                            pending = None
+                            mapping = wanted.bindings(mac=False) if wanted else {}
                         hotkey.register_clipboard(u, mapping, registered)
                         # The tray checks for settings every second. A key it just released may
-                        # still be held on our first attempt. Retry missing registrations once.
-                        retry = wanted != previous and len(registered) < len(mapping)
-                        retry_at = time.monotonic() + 1.2 if retry else None
+                        # still be held on our first attempt. Another program can let one go at
+                        # any time, and Windows tells nobody. Keep asking for the missing ones.
+                        missing = len(registered) < len(mapping)
+                        retry_at = time.monotonic() + 1.2 if missing else None
                         previous = wanted
                         self._report_shortcuts(wanted, registered)
                     while u.PeekMessageW(ctypes.byref(msg), None, 0x312, 0x312, 1):
