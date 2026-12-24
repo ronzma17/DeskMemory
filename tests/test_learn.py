@@ -526,7 +526,7 @@ def test_a_chat_renamed_while_the_title_is_on_its_way_keeps_the_users_name(store
 def test_titles_wait_or_stay_away(store, ai, learner, monkeypatch, why):
     learner.may.add("assistant")
     monkeypatch.setattr("deskmemory.busy.busy", lambda: why == "busy")
-    chat(store, "old", "what was the parking garage called")
+    chat(store, "old", "what was the parking garage called", updated=time.time() - 60)
     chat(store, "new", "你好")
     if why == "off":                                           # automatic AI is off: only what the user just asked
         learner.connect = lambda asked: (ai if asked else None, learner.may)

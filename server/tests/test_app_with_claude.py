@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 import pytest
 
@@ -190,7 +191,7 @@ def online(body, log):
 
 
 class Clock:
-    now = time.time()
+    now = datetime.now().replace(hour=9, minute=0).timestamp()      # the AI is told the date, and no test runs past midnight
 
 
 @pytest.fixture

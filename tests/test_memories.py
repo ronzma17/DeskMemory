@@ -1,4 +1,6 @@
 """What the AI remembers: adding, changing, deleting, undoing, two computers. Made-up content only."""
+import itertools
+
 import pytest
 
 from deskmemory import memories
@@ -96,7 +98,9 @@ def test_clear_and_forget_everything(store):
     assert store.conn.execute("SELECT COUNT(*) FROM memories").fetchone() == (0,)
 
 
-def test_the_later_change_wins_between_two_computers(tmp_path):
+def test_the_later_change_wins_between_two_computers(tmp_path, monkeypatch):
+    clock = itertools.count(1_800_000_000)
+    monkeypatch.setattr(memories.time, "time", lambda: next(clock))        # on Windows two changes in a row have the same time
     a, b = Store(tmp_path / "a.db"), Store(tmp_path / "b.db")
     row, _ = memories.add(a, "Drives a Golf")
     gone, _ = memories.add(a, "Has a cat")
