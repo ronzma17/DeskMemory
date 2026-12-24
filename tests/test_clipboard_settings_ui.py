@@ -1,9 +1,11 @@
 """Exercise both settings windows against the same desktop server."""
 import io
+from types import SimpleNamespace as NS
 
 import pytest
 from PIL import Image
 
+from deskmemory import clipboard, hotkey
 from test_clipboard_live import desktop  # noqa: F401
 from test_phone_ui import browser, playwright  # noqa: F401
 
@@ -134,6 +136,52 @@ def test_clipboard_first_open_hint_is_distinct_from_disabled_shortcuts(browser, 
         main.evaluate("clipSync()")
         assert first not in main.inner_text("body")
         assert "未启用" in main.get_attribute("#clipBtn", "title")
+    finally:
+        main.close()
+
+
+def test_taken_warning_goes_away_by_itself_and_never_interrupts_a_new_key(browser, desktop, monkeypatch):
+    """12-24: it stayed until the page was opened again, after the other program let the key go."""
+    panel = desktop.api.clips
+    monkeypatch.setattr(desktop.api, "recorder", NS(state=lambda: {}))
+    for action, state in hotkey.BINDINGS.values():
+        monkeypatch.setitem(state, "key", hotkey.DEFAULTS[action])
+        monkeypatch.setitem(state, "ok", action != "pause")
+    request = clipboard.shortcut_request(panel, True)
+    panel._report_shortcuts(request, set(range(1, 11)) - {4})
+    main = browser.new_page(reduced_motion="reduce")
+    main.set_default_timeout(5000)
+    main.add_init_script("""const realFetch = window.fetch;
+        window.fetch = (url,opts) => ['/api/clipboard','/api/system'].includes(url)
+            ? realFetch(url,opts) : new Promise(()=>{});""")
+    red = "[...document.querySelectorAll('.kyrow.clash')].map(r=>r.dataset.a+r.querySelector('.kyclash').textContent)"
+    try:
+        main.goto(desktop.url)
+        main.evaluate("""s=>{
+            settings=s; LANG='zh-Hans'; prefetched=true; applyLang();document.body.classList.remove('boot');
+            renderAccount(); openSettings('keys');
+        }""", desktop.api.settings())
+        taken = "⚠ 其他程序已占用这个快捷键，请换一个。"
+        playwright.expect(main.locator(".kyrow.clash")).to_have_count(2)
+        assert main.evaluate(red) == ["pause" + taken, "paste3" + taken]
+        main.click(".kyrow[data-a=quick] .kych")
+        hotkey.STATE["ok"] = True                    # what hotkey.py says once it is free
+        panel._report_shortcuts(request, set(range(1, 11)))
+        main.evaluate("() => clipSync()")
+        playwright.expect(main.locator(".kyrow.clash, .kyclash")).to_have_count(0)
+        playwright.expect(main.locator(".kyrow[data-a=quick] .kywait")).to_be_visible()
+        main.keyboard.press("Escape")
+        # Back from the other program: looked at right away. Locked, or on another page: not at all.
+        hotkey.STATE["ok"] = False
+        main.evaluate("clearInterval(keyCheck);window.dispatchEvent(new Event('focus'))")
+        playwright.expect(main.locator(".kyrow.clash")).to_have_count(1)
+        looks = []
+        main.on("request", lambda r: looks.append(r.url))
+        main.evaluate("""async()=>{
+            document.body.classList.add('locked');await checkKeys();document.body.classList.remove('locked');
+            page='today';await checkKeys();
+        }""")
+        assert not looks
     finally:
         main.close()
 
