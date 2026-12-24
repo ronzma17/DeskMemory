@@ -6,7 +6,7 @@ DeskMemory on several computers before signing in, or switched accounts.
 Everything in `src` that `dst` doesn't have yet is copied into `dst`:
   screenshots + their text   (same moment and same picture fingerprint = the same screenshot)
   file activity, browsing history, downloads
-  chats, to-dos (per day, by id / same wording), favorites, "not a to-do" list, pinned chats
+  chats, to-dos (per day, by id / same wording), favorites, "not a to-do" list, pinned chats, projects
   day summaries that dst doesn't have
 Pictures are decrypted with src's key and encrypted again with dst's key. Text is copied as it is
 (it was already cleaned by safe mode when it was recorded). Nothing in src is changed, and running
@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-from . import memories, outside
+from . import memories, outside, projects
 from .crypto import decrypt_bytes, write_encrypted
 
 
@@ -208,6 +208,7 @@ def merge(src, src_dir: Path, dst, dst_dir: Path, progress=None) -> dict:
             dst.set_meta(key, json.dumps(a + [x for x in b if x not in a], ensure_ascii=False))
     memories.merge(dst, src)
     outside.merge(dst, src)
+    projects.merge(dst, src)
     dst.redact_enabled = True
     from .uploads import merge as merge_uploads
     counts["uploads"] = merge_uploads(src, src_dir, dst, dst_dir)        # 12-10

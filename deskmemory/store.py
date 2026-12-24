@@ -31,7 +31,7 @@ from typing import Callable, Iterable
 
 import sqlcipher3  # SQLite with encryption built in; same API as the sqlite3 module
 
-from . import links, memories, outside
+from . import links, memories, outside, projects
 from .crypto import db_key_pragma, is_plain_sqlite, load_key
 from .redact import redact
 from .textnorm import normalize
@@ -163,7 +163,7 @@ CREATE TRIGGER IF NOT EXISTS changed_meta AFTER INSERT ON meta
       OR NEW.key LIKE 'loops:%' OR NEW.key LIKE 'diary:%'
 BEGIN
     INSERT OR REPLACE INTO meta (key, value) VALUES ('user_changed_at', (julianday('now') - 2440587.5) * 86400.0); END;
-""" + memories.SCHEMA + outside.SCHEMA
+""" + memories.SCHEMA + outside.SCHEMA + projects.SCHEMA
 
 # The word index of the screen text. content='lines': it reads the text from `lines` instead of
 # keeping its own copy. columnsize: we never rank by length. detail=none (12-22): it knows on which
