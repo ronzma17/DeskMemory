@@ -41,15 +41,23 @@ turned it off.
 After sending, the Send button is a Stop button. With something typed below it is Send again.
 
 - **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.
-- **Enter** adds what was typed. The AI gets it with its next round, and the round that is running goes on
-  undisturbed. If there is no next round, it becomes the next question, asked by itself.
-- **Ctrl+Enter** (⌘+Enter on a Mac) interrupts: the round that is running is cut, and the next one starts with the
-  addition. Rounds that were done stay as they are, so nothing is looked up twice.
+- **Enter** sends. The message waits in line, in a lighter bubble below the one that says what the AI is doing, and the
+  round that is running goes on undisturbed. The AI gets it with its next round. If there is no next round, it becomes
+  the next question, asked by itself. Several messages keep their order and go together. One that is sent right after
+  the question waits, too: the first round is always about the question alone.
+- **Ctrl+Enter** (⌘+Enter on a Mac) interrupts: the round that is running is cut, and the next one starts with
+  everything that waits and with what is still in the message box. The button below what waits does the same, but
+  leaves the message box alone. Rounds that were done stay as they are, so nothing is looked up twice.
 
-`live.py` holds this for one question, `web.py` offers it to the page as `/api/ask/stop` and `/api/ask/add`. Every
-request to the server has an `id`, and `/v1/stop` ends the one with that id. Cloud Run may hand the stop to another
-machine than the one that is waiting for Claude. It then leaves a note, and the other machine looks for one every
-two seconds.
+A message that can't go along, because the question was asked without the web and this one may use it, is the next
+question, together with what was sent after it. Stop leaves what waits with the question that was stopped. It isn't
+asked, and the AI sees it with the next one.
+
+`live.py` holds this for one question, `web.py` offers it to the page as `/api/ask/stop`, `/api/ask/add` and
+`/api/ask/now`. The page sends them in the order in which they happened, and `taken` in `/api/chat/progress` says how
+many additions the AI has got. Every request to the server has an `id`, and `/v1/stop` ends the one with that id.
+Cloud Run may hand the stop to another machine than the one that is waiting for Claude. It then leaves a note, and the
+other machine looks for one every two seconds.
 
 What it costs:
 

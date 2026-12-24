@@ -3626,8 +3626,11 @@ class Api:
                                  if not own_window(h.app, h.window_title)]}
 
     def chat_progress(self, chat):
+        """taken: how many of the additions to the question ("added") have reached the AI. The others wait."""
         with self._progress_lock:
-            return {k: v for k, v in self._chat_progress.get(chat, {}).items() if not k.startswith("_")}
+            progress = self._chat_progress.get(chat)
+            return {**{k: v for k, v in progress.items() if not k.startswith("_")},
+                    "taken": progress["_first"] + len(progress["_live"].taken)} if progress else {}
 
     def recent_players(self):
         """Local, user-invoked picker. Only ID#tag candidates, never a whole OCR line."""
@@ -3710,7 +3713,8 @@ class Api:
         with self._progress_lock:
             progress.update(stage=stage, confirm={"id": wait["id"], "wanted": wanted}, _wait=wait)
         with live.changed:                         # no reply: answer without the web
-            live.changed.wait_for(lambda: "yes" in wait or live.cut or live.added, WEB_CONFIRM_S)
+            waiting = len(live.added)
+            live.changed.wait_for(lambda: "yes" in wait or live.cut or len(live.added) > waiting, WEB_CONFIRM_S)
         with self._progress_lock:
             progress.pop("confirm", None)
             progress.pop("_wait", None)
@@ -3720,7 +3724,7 @@ class Api:
     # ---- while the AI works on a question: stop it, or say something more (live.py)
     def _follow(self, chat):
         """From now on the page can see how far the answer is, stop it and add something."""
-        progress = {"stage": "prepare", "tools": 0, "_live": Live()}
+        progress = {"stage": "prepare", "tools": 0, "_live": Live(), "_first": 0}      # _first: additions it begins with
         with self._progress_lock:
             progress["_before"] = self._chat_progress.get(chat)
             if chat:
@@ -3734,8 +3738,9 @@ class Api:
         return {"ok": bool(progress) and progress["_live"].stop()}
 
     def ask_add(self, body: dict) -> dict:
-        """More for the question that is being answered. now: the AI drops what it is doing for it. When the
-        answer is there already it is the next question, and the page gets that turn as "next"."""
+        """More for the question that is being answered. It waits until the AI is done with its round. now: the AI
+        drops what it is doing for it. When the answer is there already it is the next question, and the page gets
+        that turn as "next"."""
         chat, text = str(body.get("c", ""))[:40], str(body.get("text", "")).strip()
         attach = body.get("attach") if isinstance(body.get("attach"), dict) else None
         if not chat or not text:
@@ -3752,20 +3757,26 @@ class Api:
                                              _request=progress["_request"]), progress["_request"])
         return {"ok": True}
 
+    def ask_now(self, body: dict) -> dict:
+        """What waits goes to the AI at once: it drops what it is doing. ok False: nothing does."""
+        with self._progress_lock:
+            progress = self._chat_progress.get(str(body.get("c", "")))
+        return {"ok": bool(progress) and progress["_live"].hurry()}
+
     def _go_on(self, chat: str, items: list[dict]) -> dict:
-        """Ask what came too late for the last answer. The page follows it like any chat that is being answered."""
-        question, files = "\n\n".join(x["text"] for x in items), [x["attach"] for x in items if x["attach"]]
-        attach = {"name": ", ".join(str(f.get("name", "")) for f in files),
-                  "text": "\n\n".join(str(f.get("text", "")) for f in files)} if files else None
-        progress, turn, handle = self._follow(chat), self._new_turn(question, attach), secrets.token_hex(16)
+        """Ask what came too late for the last answer, all of it as one question. The page follows it like any chat
+        that is being answered."""
+        first, *more = items
+        turn, handle, progress = self._new_turn(first["text"], first["attach"]), secrets.token_hex(16), self._follow(chat)
+        turn = self._with(turn, more)
         with self.store.lock:
-            self._save_turn(chat, question, dict(turn, pending=True, _request=handle))
-            progress.update(_request=handle, _turn=turn)
+            self._save_turn(chat, first["text"], dict(turn, pending=True, _request=handle))
+            progress.update(_request=handle, _turn=turn, _first=len(more))
 
         def run():
             try:
-                result = self._ask(question, chat, items[-1]["model"], attach, False, True, web=items[-1]["web"],
-                                   progress=progress, turn=turn)
+                result = self._ask(turn["q"], chat, items[-1]["model"], [x["attach"] for x in items if x["attach"]],
+                                   False, True, web=items[-1]["web"], progress=progress, turn=turn)
             except Exception as e:                 # a bug
                 from . import crash
                 crash.record(self.data_dir, e, "web")
@@ -3773,15 +3784,17 @@ class Api:
             if result.get("error") and not result.get("paused"):         # the chat may have it already
                 self._finish_turn(chat, {**self._with(turn, progress["_live"].said), "error": result["error"]}, handle)
         threading.Thread(target=run, name="ask", daemon=True).start()
-        return {k: turn[k] for k in ("q", "att", "ts")}
+        return {"att": turn["att"], **self._said(turn), "taken": len(more)}
 
     @staticmethod
     def _said(turn: dict) -> dict:
         """What the page shows of the question, when its answer comes."""
         return {"q": turn["q"], "added": turn.get("added", []), "ts": turn["ts"]}
 
-    @staticmethod
-    def _attached(attach: dict | None) -> str:
+    @classmethod
+    def _attached(cls, attach: dict | list | None) -> str:
+        if isinstance(attach, list):
+            return "\n\n".join(filter(None, map(cls._attached, attach)))
         return (f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
                 if attach and attach.get("text") else "")
 
@@ -3931,6 +3944,8 @@ class Api:
         file = self._attached(attach)
         full = question + ("\n\n" + file if file else "")
         turn_info = saved["turn"] if saved else begun or self._new_turn(question, attach)
+        if saved:
+            progress["_first"] = len(turn_info.get("added", []))
         history = [(x["q"], said, x["memory"]) if x.get("memory") else (x["q"], said)
                    for x in turns if (said := conversation.answered(x))]
         # How much of a chat may go along. A server that doesn't say so gets the last few exchanges.
@@ -4493,6 +4508,8 @@ class Api:
         for turn in turns:
             if turn.get("mem"):
                 turn["mem"] = self._memory_view(turn["mem"])
+            if turn.get("pending") and turn.get("added") and not whole:
+                turn["taken"] = self.chat_progress(chat).get("taken", len(turn["added"]))
         # 12-11: a picture may have been cleaned up since the answer: say so now, with a stand-in
         with self.store.lock:
             for tn in turns:
@@ -5299,6 +5316,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.ask_stop(body))
                 if url.path == "/api/ask/add":
                     return self._json(api.ask_add(body))
+                if url.path == "/api/ask/now":
+                    return self._json(api.ask_now(body))
                 if url.path == "/api/ask":
                     return self._json(api.ask(str(body.get("q", "")), str(body.get("c", ""))[:40],
                                               str(body.get("model", ""))[:60],

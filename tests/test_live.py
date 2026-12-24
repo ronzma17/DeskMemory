@@ -69,9 +69,33 @@ def test_which_additions_wait_for_the_next_question():
     assert now.add(item(), now=True) and now.stopped and now.go_on
 
     now = Live()
-    now.offline = True                             # asked without the web. This one may use it
-    assert now.add(item()) and now.add(item("off")) and [x["web"] for x in now.take()] == ["off"]
-    assert [x["web"] for x in now.finish()] == ["auto"]
+    now.offline = True                             # asked without the web. The second one may use it, the third was said after that
+    assert all(now.add(item(web)) for web in ("off", "auto", "off")) and [x["web"] for x in now.take()] == ["off"]
+    assert now.take() == [] and [x["web"] for x in now.finish()] == ["auto", "off"]
+
+
+def test_what_waits_can_be_hurried():
+    now = Live()
+    assert not now.hurry() and not now.cut         # nothing waits
+    for text in "ab":
+        now.add({"text": text})
+    assert not now.cut and now.hurry() and now.cut and not now.stopped
+    assert [x["text"] for x in now.take()] == ["a", "b"] and not now.cut and not now.hurry()
+    now.add({"text": "c"})
+    now.finish()
+    assert not now.hurry()                         # the answer is there
+
+    now = Live()
+    now.offline = True
+    now.add({"text": "a", "web": "off"})
+    now.add({"text": "b", "web": "auto"})          # it can't go along, so both of them are the next question
+    assert now.hurry() and now.stopped and now.go_on and now.take() == []
+    assert [(x["text"], x["later"]) for x in now.finish()] == [("a", True), ("b", True)]
+
+    now = Live()
+    now.add({"text": "a"})
+    now.stop()                                     # it stays with the question that was stopped, unless ...
+    assert not now.go_on and now.hurry() and now.go_on
 
 
 # ---- the app and a stand-in for the server
@@ -239,20 +263,85 @@ def test_more_goes_along_with_the_next_round(desk):
     assert conversation.first_asked(stored) == "When was lunch?"
 
 
+def test_more_waits_until_the_ai_is_done_with_its_first_round(desk, monkeypatch):
+    """Two messages in a row: the second one may be there before the first has even been sent."""
+    account = desk.api._me_real
+
+    def slow(**more):
+        if not desk.api._chat_progress["one"]["_live"].added:
+            desk.add("And dinner?")
+        return account(**more)
+    monkeypatch.setattr(desk.api, "_me_real", slow)
+    desk.relay.replies = [desk.relay.held(looks(query="lunch")), says("Both at noon.")]
+    asking = desk.begin("When was lunch?")
+    assert desk.relay.asked() == ["When was lunch?"] and desk.api.chat_progress("one")["taken"] == 0
+    assert desk.turns()[0]["added"] == [{"q": "And dinner?", "att": ""}] and desk.turns()[0]["taken"] == 0
+    desk.relay.go()
+    out = asking.result(10)
+    assert out["answer"] == "Both at noon." and desk.relay.asked() == ["When was lunch?", scope.ADDED + "And dinner?"]
+    assert not desk.relay.stops and len(desk.settled()) == 1
+
+
+def test_the_page_can_see_what_the_ai_has_got(desk):
+    desk.relay.replies = [desk.relay.held(looks(query="lunch")), desk.relay.held(says("Both at noon.")), says("Fine.")]
+    asking = desk.begin("When was lunch?")
+    assert "taken" not in desk.turns()[0]                                               # nothing was added yet
+    desk.add("And dinner?")
+    assert desk.api.chat_progress("one")["taken"] == desk.turns()[0]["taken"] == 0
+    desk.relay.go()
+    assert desk.relay.began.acquire(timeout=10)
+    desk.add("With whom?")
+    assert desk.api.chat_progress("one")["taken"] == desk.turns()[0]["taken"] == 1 and len(desk.turns()[0]["added"]) == 2
+    desk.relay.go()
+    assert asking.result(10)["next"]["q"] == "With whom?"
+    assert not any("taken" in t for t in desk.settled())
+    # Left over from an app that was closed: nobody will take it any more, so nothing waits.
+    desk.api._save_turn("one", "", {"q": "Hello\n\nthere", "added": [{"q": "there", "att": ""}], "ts": time.time(), "pending": True})
+    assert desk.turns()[-1]["taken"] == 1
+
+
 def test_more_that_comes_with_the_last_words_is_the_next_question(desk):
-    desk.relay.replies = [desk.relay.held(says("At noon.")), says("At seven.", 4)]
+    desk.relay.replies = [desk.relay.held(says("At noon.")), desk.relay.held(says("At seven.", 4))]
     asking = desk.begin("When was lunch?")
     desk.add("And dinner?")
     desk.add("With whom?")
     desk.relay.go()
     out = asking.result(10)
-    assert out["answer"] == "At noon." and out["q"] == "When was lunch?" and not out["added"] and out["next"]["q"] == "And dinner?\n\nWith whom?"
+    assert out["answer"] == "At noon." and out["q"] == "When was lunch?" and not out["added"]
+    more = {"q": "And dinner?\n\nWith whom?", "added": [{"q": "With whom?", "att": ""}]}
+    assert {k: out["next"][k] for k in ("q", "added", "att", "taken")} == {**more, "att": "", "taken": 1}
+    assert desk.relay.began.acquire(timeout=10)
+    assert desk.api.chat_progress("one")["taken"] == desk.turns()[1]["taken"] == 1       # it began with both
+    desk.relay.go()
     first, second = desk.settled()
     assert (first["q"], first["answer"], first["points"]) == ("When was lunch?", "At noon.", 10) and "added" not in first
-    assert (second["q"], second["answer"], second["points"]) == ("And dinner?\n\nWith whom?", "At seven.", 4)
-    assert second["ts"] == out["next"]["ts"] and "added" not in second
+    assert (second["q"], second["added"], second["answer"], second["points"]) == (more["q"], more["added"], "At seven.", 4)
+    assert second["ts"] == out["next"]["ts"]
     said = [m["parts"][0]["text"] for m in desk.relay.calls[-1][1]["contents"]]
     assert said == ["When was lunch?", "At noon.", "And dinner?\n\nWith whom?"]
+
+
+def test_the_files_of_the_next_question_stay_apart(desk):
+    desk.relay.replies = [desk.relay.held(says("At noon.")), says("Soup, then cake.")]
+    asking = desk.begin("When was lunch?")
+    desk.add("What was there?", attach={"name": "menu.txt", "text": "Soup"})
+    desk.add("Just tell me", attach=None)
+    desk.add("And after that?", attach={"name": "sweets.txt", "text": "Cake"})
+    desk.relay.go()
+    following = asking.result(10)["next"]
+    assert following["att"] == "menu.txt" and [x["att"] for x in following["added"]] == ["", "sweets.txt"]
+    files = "[Attached file: menu.txt]\nSoup\n\n[Attached file: sweets.txt]\nCake"
+    assert desk.settled()[1]["answer"] == "Soup, then cake."
+    assert desk.relay.asked()[-1] == "What was there?\n\nJust tell me\n\nAnd after that?\n" + files
+    assert desk.api.chat_get("one", whole=True)["turns"][1]["file"] == files
+
+
+def test_the_next_question_without_a_file_has_none(desk, monkeypatch):
+    seen = []
+    monkeypatch.setattr(desk.api, "_answer", lambda question, chat, model, attach, *more: seen.append(attach) or {"error": "signin"})
+    desk.add("Hello")
+    desk.settled()
+    assert seen == [[]]                            # [None] would pass for an attachment
 
 
 def test_ctrl_enter_interrupts(desk):
@@ -266,6 +355,21 @@ def test_ctrl_enter_interrupts(desk):
     assert desk.relay.asked() == ["When was lunch?", scope.ADDED + "No, I mean dinner"]
     assert "I looked at" not in str(desk.relay.calls[-1][1]["contents"])
     assert len(desk.settled()) == 1
+
+
+def test_interrupting_for_what_waits_already(desk):
+    desk.relay.replies = [looks(query="lunch"), desk.relay.held(None, says("I looked at", 6, stopped=True)), says("Dinner was at seven.", 8)]
+    assert desk.api.ask_now({"c": "one"}) == {"ok": False}                              # no question at all
+    asking = desk.begin("When was lunch?")
+    assert desk.api.ask_now({"c": "one"}) == {"ok": False}                              # nothing waits
+    desk.add("No, I mean dinner")
+    desk.add("With Dana")
+    assert not desk.relay.stops and desk.api.ask_now({"c": "one"}) == {"ok": True}
+    out = asking.result(10)
+    assert out["answer"] == "Dinner was at seven." and "stopped" not in out and out["points"] == 19 and len(desk.relay.stops) == 1
+    assert desk.relay.asked() == ["When was lunch?", scope.ADDED + "No, I mean dinner", scope.ADDED + "With Dana"]
+    assert len(desk.settled()) == 1 and [x["q"] for x in out["added"]] == ["No, I mean dinner", "With Dana"]
+    assert desk.api.ask_now({"c": "one"}) == {"ok": False}
 
 
 def test_interrupting_a_search_on_the_web(desk):
@@ -393,8 +497,11 @@ def test_a_pause_keeps_what_was_added(desk):
     turn, = desk.settled()
     assert turn["paused"] and turn["q"] == pause["q"] and turn["added"] == pause["added"]
 
-    desk.relay.replies = [looks(query="lunch"), says("Noon and seven.")]                 # the held reply knows nothing of it
-    out = desk.api.ask("", "one", interactive=True, resume_id=pause["resume_id"])
+    desk.relay.replies = [desk.relay.held(looks(query="lunch")), says("Noon and seven.")]                 # the held reply knows nothing of it
+    asking = desk.begin("", resume_id=pause["resume_id"])
+    assert desk.api.chat_progress("one")["taken"] == 0
+    desk.relay.go()
+    out = asking.result(10)
     assert out["answer"] == "Noon and seven." and out["q"] == pause["q"] and out["added"] == pause["added"]
     assert desk.relay.calls[1][1]["resume_id"] == "ticket" and "contents" not in desk.relay.calls[1][1]
     first, more = desk.relay.asked()
@@ -467,6 +574,24 @@ def test_instead_of_a_yes_or_no(desk, monkeypatch):
         out = asking.result(10)
     assert out["answer"] == "Then without it." and out["web"][0]["failed"] == "stopped" and "declined" not in out["web"][0]
     assert desk.relay.asked()[-1] == scope.ADDED + "Forget the page"
+
+
+def test_what_was_said_before_the_question_about_a_page_is_no_answer_to_it(desk, monkeypatch):
+    url = "https://www.example.org/private"
+    desk.relay.replies = [desk.relay.held(looks(scope.PAGE_TOOL, url=url, look_for="the date")), says("Then without it.")]
+    monkeypatch.setattr(Addresses, "page", lambda self, url: (url, True))
+    asking = desk.begin("What does that page say?")
+    desk.add("And who wrote it?")
+    desk.relay.go()
+    deadline = time.monotonic() + 10
+    while "confirm" not in desk.api.chat_progress("one") and time.monotonic() < deadline:
+        time.sleep(.01)
+    time.sleep(.3)
+    card = desk.api.chat_progress("one")["confirm"]                                      # it still waits for a yes or no
+    assert not asking.done() and desk.api.web_answer({"c": "one", "id": card["id"], "yes": False}) == {"ok": True}
+    out = asking.result(10)
+    assert out["answer"] == "Then without it." and out["web"][0]["declined"] and "failed" not in out["web"][0]
+    assert desk.relay.asked()[-1] == scope.ADDED + "And who wrote it?"
 
 
 def test_the_web_button_was_switched_off_in_between(desk):
