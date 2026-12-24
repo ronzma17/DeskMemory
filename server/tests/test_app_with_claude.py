@@ -13,13 +13,14 @@ from datetime import datetime
 import pytest
 import uvicorn
 
-from deskmemory import addresses, ask, conversation, privacy, web
+from deskmemory import addresses, ask, connect, conversation, mailbox, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
 from server.tests.claude_stream import Connection, events, lines, streamed
 from server.tests.test_answer_live import pieces
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
+from tests.fake_mail import Mail, Server, mail
 
 OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
 FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks",
@@ -163,7 +164,8 @@ class Claude:
                          for b in m["content"] if b["type"] == "text" and "题" in b["text"] and "摘要" not in b["text"]), "")
         wanted = re.search(r"查(\d+)次", question)
         if wanted and rounds < int(wanted[1]) and "Stop searching now" not in words:
-            tool, value = re.search(r"用(\w+)(?:=(\{.*?\}))?", question + "用search_screen").groups()
+            tools = re.findall(r"用(\w+)(?:=(\{.*?\}))?", question)                  # one for each round
+            tool, value = tools[min(rounds, len(tools) - 1)] if tools else ("search_screen", "")
             args = json.loads(value) if value else {"query": f"发票 {rounds}"}
             return [{"type": "tool_use", "id": f"t{len(self.log)}", "name": tool, "input": args}]
         return [{"type": "text", "text": "回答：" + "这是一个有内容的回答。" * 60}]
@@ -417,6 +419,109 @@ def test_a_link_is_read_and_the_chat_goes_on_from_the_cache(world):
     world.say("第9题", web="auto")
     out = world.say(f"第10题，查1次，用{call % FOUND}", web="auto")
     assert out["web"][0]["page"] == FOUND and FOUND in words(asked(out)[0]) and read_again(asked(out)[0]) < 1500
+
+
+# ---- the user's mail and Notion ----------------------------------------------------------------------------------
+@pytest.fixture
+def mailbox_of(world, monkeypatch):
+    """Connects a mailbox the way the settings page does. The mails in it, and its id."""
+    text = "Mia 你好，房租请在 1 月 5 号之前转给我，一共 1450 元。我的卡号是 4111 1111 1111 1111。\n"
+    mails = [Mail(11, mail("房东 陈先生 <chen@example.com>", "一月的房租", text + "详情：https://pay.example.com/r/" + "a1B2" * 30, world.clock.now - 86400)),
+             Mail(12, mail("Omar Reyes <omar@example.com>", "Lunch", "Friday?", world.clock.now - 3600))]
+    server = Server("gmail", {"INBOX": ("", mails), "[Gmail]/All Mail": ("\\All", mails)})
+    monkeypatch.setattr(mailbox, "_open", server.connect)
+    out = world.connect({"action": "mailbox", "source": "gmail", "address": "mia@example.com", "password": "secret-key"})
+    yield server, out["connected"][0]["id"]
+    server.close()
+
+
+def test_a_question_that_a_mail_answers(world, mailbox_of):
+    server, id = mailbox_of
+    item, search = connect._name(id, "7.11.[Gmail]/All Mail"), '用search_connected_apps={"query": "房租"}'
+    world.say("第1题")
+    out = world.say(f'第2题，查2次，{search}，再用read_connected_item={{"id": "{item}"}}')
+    first, second, third = asked(out)
+    assert "error" not in out and "the user has connected Gmail." in str(first["system"]) and "Settings > Connections" in str(first["system"])
+    assert {"search_connected_apps", "read_connected_item"} <= set(first["tools"])
+    found, read = (json.loads(x["messages"][-1]["content"][0]["content"]) for x in (second, third))
+    assert [x["id"] for x in found["results"]] == [item] and found["results"][0]["from"] == "房东 陈先生 <chen@example.com>"
+    assert "1450 元" in read["text"] and "4111" not in str(second) + str(third) and "a1B2a1B2" not in str(third)
+    assert out["apps"] == [{"c": id, "source": "gmail", "name": "mia@example.com", "found": 1, "read": [
+        {"ref": "7.11.[Gmail]/All Mail", "from": "房东 陈先生", "title": "一月的房租", "day": datetime.fromtimestamp(world.clock.now - 86440).strftime("%Y-%m-%d")}]}]
+    assert world.chat_get("c")["turns"][-1]["apps"] == out["apps"] and not third["dropped"] and read_again(third) < 1500
+    # The mail itself isn't kept. A click on it under the answer gets it again.
+    kept = str(world.store.conn.execute("SELECT turns FROM chats").fetchone())
+    assert "一月的房租" in kept and "1450" not in kept
+    shown = world.connect({"action": "open", "id": id, "ref": out["apps"][0]["read"][0]["ref"]})
+    assert "4111 1111 1111 1111" in shown["text"] and shown["title"] == "一月的房租"
+    # The next question knows what was read, and can read it again without a search.
+    out = world.say(f'第3题，查1次，用read_connected_item={{"id": "{item}"}}')
+    before, after = asked(out)
+    assert item in words(before) and "1450 元" in str(after["messages"][-1]) and read_again(before) < 1500
+    assert out["apps"][0]["read"] and out["apps"][0]["found"] == 0
+
+
+def test_without_a_connection_only_a_word_about_it(world):
+    entry, = asked(world.say("第1题"))
+    assert "hasn't connected a mailbox" in entry["system"][0]["text"] and "search_connected_apps" not in entry["tools"]
+    assert world.connect({"action": "list"}) == {"offer": ["gmail", "icloud", "qq", "163", "notion"], "connected": [], "job": {}}
+
+
+def test_the_server_can_take_an_app_out(world, mailbox_of, monkeypatch):
+    monkeypatch.setattr(scope, "APPS", {k: v for k, v in scope.APPS.items() if k != "gmail"})
+    world._me = None
+    entry, = asked(world.say("第1题"))
+    assert "hasn't connected" in entry["system"][0]["text"] and "search_connected_apps" not in entry["tools"]
+    assert "gmail" not in world.connect({"action": "list"})["offer"]
+
+
+@pytest.mark.parametrize("disconnected", [False, True])
+def test_a_question_that_stops_for_credits_after_a_mail(world, mailbox_of, monkeypatch, disconnected):
+    """It goes on from there later, with what it had found. Not when the mailbox was disconnected meanwhile."""
+    server, id = mailbox_of
+    item, real = connect._name(id, "7.11.[Gmail]/All Mail"), connect.Lookup.read
+
+    def read(self, *args):                                              # meanwhile the Credits were used somewhere else
+        world.r.usage.charge(USER, 10 ** 6, world.r._points_period(world.r.plan_of(USER, world.r.account(USER))))
+        return real(self, *args)
+    monkeypatch.setattr(connect.Lookup, "read", read)
+    out = world.say(f'第1题，查3次，用search_connected_apps={{"query": "房租"}}，再用read_connected_item={{"id": "{item}"}}')
+    assert out["paused"] and len(asked(out)) == 2
+    paused, = (world.data_dir / "paused-ai").iterdir()
+    assert "1450".encode() not in paused.read_bytes()                  # encrypted
+    monkeypatch.setattr(connect.Lookup, "read", real)
+    world.r.add_credits(USER, 5000)
+    if disconnected:
+        assert world.connect({"action": "disconnect", "id": id})["connected"] == [] and not paused.exists()
+    logins = server.logins
+    world.claude.log.clear()
+    done = world.ask("", "c", interactive=True, resume_id=out["resume_id"])
+    if disconnected:
+        assert done == {"error": "resume_expired"} and not world.claude.log
+        assert world.chat_get("c")["turns"][-1]["error"] == "resume_expired"
+        return
+    assert done["answer"].startswith("回答：") and [r["title"] for r in done["apps"][0]["read"]] == ["一月的房租"]
+    assert "1450 元" in str(world.claude.log[0]["messages"]) and server.logins == logins + 1            # it read once more: the third round
+    assert not paused.exists()
+
+
+def test_stopping_while_a_mailbox_is_slow(world, mailbox_of, monkeypatch):
+    server, id = mailbox_of
+    begun, go_on, real = threading.Event(), threading.Event(), connect.Lookup.search
+
+    def search(self, *args):
+        begun.set()
+        go_on.wait(10)
+        return real(self, *args)
+    monkeypatch.setattr(connect.Lookup, "search", search)
+    out = {}
+    thread = threading.Thread(target=lambda: out.update(world.say('第1题，查1次，用search_connected_apps={"query": "房租"}')), daemon=True)
+    thread.start()
+    assert begun.wait(10) and world.chat_progress("c")["stage"] == "search_gmail"
+    assert world.ask_stop({"c": "c"}) == {"ok": True}
+    thread.join(10)
+    go_on.set()
+    assert out["stopped"] and "owing" not in out and "error" not in out and out["points"] > 0
 
 
 # ---- while the AI is still working on it --------------------------------------------------------------------------

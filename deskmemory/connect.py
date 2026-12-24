@@ -192,6 +192,7 @@ class Lookup:
         self.items: dict[str, dict] = {}                   # by the name the AI has for it: {"c": connection, "ref", "from", "title", "ts"}
         self.used: list[dict] = []                         # for the page, and kept with the chat: see row()
         self.places: dict[str, object] = {}                # mailboxes and conversations that are open
+        self.closed = False
         self.texts: dict[str, dict] = {}                   # mails that were read, for their next part
         self.left = {"search": SEARCHES, "read": READS}
         self.failures: dict[str, list[str]] = {}           # what went wrong with a connection since it last worked
@@ -224,7 +225,7 @@ class Lookup:
 
     def close(self) -> None:
         with self.lock:
-            open, self.places = list(self.places.values()), {}
+            self.closed, open, self.places = True, list(self.places.values()), {}
         for place in open:
             threading.Thread(target=place.close, name="connect-close", daemon=True).start()       # it may be busy
 
@@ -233,6 +234,8 @@ class Lookup:
         if not x:                                          # disconnected while the question was being answered
             raise accounts.SignIn
         with self.lock:
+            if self.closed:                                # the user stopped the answer
+                raise ConnectionError("closed")
             if id not in self.places:
                 self.places[id] = (mailbox.Mailbox(x["source"], x["name"], x["login"].get("password", "")) if x["source"] in MAIL
                                    else notion.Pages(lambda again: NOTION._access(self.data_dir, id, again)))
