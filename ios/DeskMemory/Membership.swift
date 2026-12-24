@@ -106,9 +106,9 @@ struct MembershipStatus {
         var notes: [String] = []
         if paid {
             notes.append(language.text(
-                "Monthly and annual plans reset credits each month on your subscription date (UTC). Unused plan credits expire at reset.",
-                "月付和年付的套餐点数均按订阅日（UTC）每月重置，未用完的套餐点数不结转。",
-                traditional: "月繳和年繳方案的點數都會在每月的訂閱日（UTC）重設，剩餘的方案點數不累計。"))
+                "Plan credits reset on the date shown, counted from your subscription date (UTC). Unused plan credits expire at reset.",
+                "套餐点数从订阅日（UTC）算起，到上面显示的日期重置，未用完的套餐点数不结转。",
+                traditional: "方案點數從訂閱日（UTC）算起，在上方顯示的日期重設，剩餘的方案點數不累計。"))
         }
         if paid || extra > 0 {
             notes.append(language.text("Purchased credits never expire.", "加购点数长期有效。",

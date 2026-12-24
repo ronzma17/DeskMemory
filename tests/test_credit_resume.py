@@ -204,7 +204,7 @@ def test_desktop_resume_with_real_relay(local, monkeypatch, tmp_path):
     db = relay.Usage(str(tmp_path / "usage.db"))
     monkeypatch.setattr(relay, "usage", db)
     db.set_account(user, dict(plan="pro", why="paid", until=time.time()+86400))
-    db.charge(user, 8980, relay.period_key("month"))
+    db.charge(user, 9980, relay.period_key("month"))
     generated = []
 
     def inference(model, payload):

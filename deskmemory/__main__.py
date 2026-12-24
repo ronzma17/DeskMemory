@@ -1032,7 +1032,8 @@ def plan_line(info: dict) -> str:
         extra = " (complimentary)"
     elif until:
         extra = f" (until {datetime.fromtimestamp(until):%Y-%m-%d})"
-    per = {"month": "this month", "gift": "so far"}.get(info.get("per"), "today")
+    per = {"month": {7: "this week", 14: "in these two weeks"}.get(info.get("points_days"), "this month"),
+           "gift": "so far"}.get(info.get("per"), "today")
     used = info.get("points_used", info.get("used_today", 0))
     limit = info.get("points_limit", info.get("daily_limit", 0))
     return f"{name}{extra}: {used}/{limit} Credits used {per}."

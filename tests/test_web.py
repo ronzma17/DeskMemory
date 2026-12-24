@@ -269,7 +269,7 @@ def test_preview_states_change_only_what_the_page_sees(data):
     assert me["preview"] == "free" and me["ai"] is False and me["signed_in"] is True
     assert api._ai_ok() is False                                    # Today shows the local summary
     api.store.set_meta("dev:preview", "out")
-    assert api.me()["points_used"] == api.me()["points_limit"] == 9000
+    assert api.me()["points_used"] == api.me()["points_limit"] == 2500
     assert api.billing()["credits"]                                  # buttons enabled in preview
     api.store.set_meta("dev:preview", "update")
     assert api.update_check(force=True)["newer"] is True

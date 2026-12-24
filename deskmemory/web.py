@@ -259,12 +259,12 @@ PREVIEW_HELP = {
     "free": "Preview: FREE plan (no AI). Try: Ask, the Today summary, the week draft, Subscription.",
     "welcome": "Preview: new account, 880 of 1,000 free Credits left. Gift Credits last 30 days.",
     "gift": "Preview: reach 10 minutes, then claim the gift on Today or from the top bar.",
-    "pro": "Preview: Pro, 1,830 of 9,000 Credits used.",
+    "pro": "Preview: Pro, 610 of this week's 2,500 Credits used.",
     "pro86": "Preview: Pro at 86% used: the notice bottom right, the orange 'Credits left'.",
     "out": "Preview: Pro with no Credits left: try asking -> the 'out of Credits' card.",
-    "credits": "Preview: Pro, month used up, 2,998 bought Credits left.",
+    "credits": "Preview: Pro, week used up, 2,998 bought Credits left.",
     "cancel": "Preview: Pro with renewal switched off (Subscription page).",
-    "max": "Preview: Max, 12,000 of 63,000 Credits used (7 times Pro's, and two bigger sizes to upgrade to).",
+    "max": "Preview: Max, 5,000 of 25,000 Credits used in two weeks (5 times Pro's, and two bigger sizes to upgrade to).",
     "whatsnew": "Next start shows the 'DeskMemory is now v...' card once.",
     "update": "Preview: GitHub has v9.9.9 (corner notice, red dot, Settings > What's new).",
     "store": "Preview: installed from the Microsoft Store (What's new says the Store updates it).",
@@ -290,8 +290,8 @@ def _preview_me(state: str, base: dict) -> dict:
     month = datetime.now().replace(day=1)
     nxt = (month.replace(year=month.year + 1, month=1) if month.month == 12
            else month.replace(month=month.month + 1)).timestamp()
-    pro = {"plan": "pro", "why": "paid", "ai": True, "per": "month", "points_limit": 9000,
-           "points_used": 1830, "resets_at": nxt, "plan_until": nxt, "diary_used": 5,
+    pro = {"plan": "pro", "why": "paid", "ai": True, "per": "month", "points_days": 7, "points_limit": 2500,
+           "points_used": 610, "resets_at": now + 4 * 86400, "plan_until": nxt, "diary_used": 5,
            "diary_limit": 6, "credits": 0, "cancels": False}
     states = {
         "free": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
@@ -304,11 +304,12 @@ def _preview_me(state: str, base: dict) -> dict:
                     "points_used": 120, "plan_until": now + 29 * 86400, "resets_at": None, "diary_until": now + 29 * 86400,
                     "diary_limit": 2, "diary_used": 1},
         "pro": pro,
-        "pro86": {**pro, "points_used": 7740},
-        "out": {**pro, "points_used": 9000},
-        "credits": {**pro, "points_used": 9000, "credits": 2998, "credits_until": None},
+        "pro86": {**pro, "points_used": 2150},
+        "out": {**pro, "points_used": 2500},
+        "credits": {**pro, "points_used": 2500, "credits": 2998, "credits_until": None},
         "cancel": {**pro, "cancels": True},
-        "max": {**pro, "plan": "max", "max_size": 100, "points_limit": 63000, "points_used": 12000, "diary_limit": 12},
+        "max": {**pro, "plan": "max", "max_size": 100, "points_days": 14, "points_limit": 25000, "points_used": 5000,
+                "resets_at": now + 9 * 86400, "diary_limit": 12},
     }
     if state == "guest":                       # signed out: only what the page needs to draw that
         return {"login": base.get("login"), "ai_enabled": base.get("ai_enabled"), "has_token": False,
@@ -1109,6 +1110,7 @@ class Api:
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
                 "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
                 "points_used": info.get("points_used"), "points_limit": info.get("points_limit"),
+                "points_days": info.get("points_days"), "points_days_next": info.get("points_days_next"),
                 "resets_at": info.get("resets_at"), "diary_used": info.get("diary_used"),
                 "diary_resets_at": info.get("diary_resets_at"), "diary_until": info.get("diary_until"),
                 "cancels": bool(info.get("cancels")), "next_plan": info.get("next_plan"),
@@ -1540,10 +1542,11 @@ class Api:
     def billing(self) -> dict:
         if self._preview():                     # buttons enabled, pointing nowhere real
             demo = "https://example.com/deskmemory-preview"
-            sizes = [{"id": size, "times": times, "updates": updates, "month": month, "year": year, "each": each,
-                      "checkout": demo, "checkout_year": demo} for size, times, updates, month, year, each in (
-                (100, 7, 12, "$100", "$1,068", "$89"), (200, 15, 24, "$200", "$2,136", "$178"),
-                (500, 40, 48, "$500", "$5,340", "$445"))]
+            sizes = [{"id": size, "times": times, "updates": updates, "days": days, "month": month, "year": year,
+                      "each": each, "checkout": demo, "checkout_year": demo}
+                     for size, times, updates, days, month, year, each in (
+                         (100, 5, 12, 14, "$100", "$1,068", "$89"), (200, 10, 24, 14, "$200", "$2,136", "$178"),
+                         (500, 25, 48, None, "$500", "$5,340", "$445"))]
             return {"price": "$16.99/month", "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
                     "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": 3000, "price": "$5", "url": demo},
                                                                           {"points": 13000, "price": "$20", "url": demo}]}

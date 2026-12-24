@@ -151,7 +151,7 @@ for (const size of [small,middle,big]) for (annualPlans of [false,true]) {
   assert.equal(payWait.size,size.id);
   payWaitStop();
 }
-assert.equal(promoLimit()," Not valid for Max 15× or Max 40×.");
+assert.equal(promoLimit()," Not valid for Max 10× or Max 25×.");
 billing.max_sizes=[small];
 assert.equal(promoLimit(),"");
 """)
@@ -178,12 +178,12 @@ me=pro;
 payWaitStart("upgrade");
 account=at(200);
 await payCheck();
-assert.match(receipt.innerHTML,/payDone Max 15×/);
+assert.match(receipt.innerHTML,/payDone Max 10×/);
 receipt.button.onclick();
 payWaitStart("upgrade");
 account=at(500);
 await payCheck();
-assert.match(receipt.innerHTML,/payDone Max 40×/);
+assert.match(receipt.innerHTML,/payDone Max 25×/);
 receipt.button.onclick();
 payWaitStart("upgrade");
 for (const size of [500,200,undefined]) {

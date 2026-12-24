@@ -164,11 +164,11 @@ for (billing.max_sizes of [[good[0]],[],undefined,[{...good[0],times:'7'}],[{...
 def test_max_member_moves_up_right_away_and_down_at_the_end_of_the_period(js):
     check(js, SIZES + r"""
 me=at(200);
-assert.match(card(0),/aria-pressed="true">15×/);
+assert.match(card(0),/aria-pressed="true">10×/);
 assert.match(card(200),/dp-current/);
 assert.doesNotMatch(card(200),/subToSize|subToYear/);
-assert.match(card(500),/id="subToSize">Upgrade to Max 40×<[\s\S]*Review your Max 15× credit and the amount due/);
-assert.match(card(100),/id="subToSize">Switch to Max 7× monthly<[\s\S]*keep Max 15× until the end of this billing period, then move to Max 7×/);
+assert.match(card(500),/id="subToSize">Upgrade to Max 25×<[\s\S]*Review your Max 10× credit and the amount due/);
+assert.match(card(100),/id="subToSize">Switch to Max 5× monthly<[\s\S]*keep Max 10× until the end of this billing period, then move to Max 5×/);
 assert.match(planCards(),/id="subToPro">[\s\S]*then move to Pro/);
 annualPlans=true;
 assert.match(card(200),/subToYear/);
@@ -176,15 +176,15 @@ for (const other of [100,500]) assert.doesNotMatch(card(other),/subToYear|dp-cur
 annualPlans=false;
 // scheduled: that one is marked, and a bigger one asks to cancel it first
 me=at(200,{next_plan:{at:172800,plan:'max',size:100,cycle:'month'}});
-assert.match(billingStatus(),/switch to Max 7× · Monthly on 1970-01-03/);
-assert.match(billingStatus(),/id="subKeepMax">Keep Max 15×</);
+assert.match(billingStatus(),/switch to Max 5× · Monthly on 1970-01-03/);
+assert.match(billingStatus(),/id="subKeepMax">Keep Max 10×</);
 assert.match(card(100),/disabled>Scheduled</);
-assert.match(card(500),/disabled>Upgrade to Max 40×<[\s\S]*“Keep Max 15×” above first/);
+assert.match(card(500),/disabled>Upgrade to Max 25×<[\s\S]*“Keep Max 10×” above first/);
 assert.doesNotMatch(card(500),/subToSize/);
 LANG='zh-Hans';
-assert.ok(card(500).includes('请先点上方的「保留 Max 15 倍」'));
+assert.ok(card(500).includes('请先点上方的「保留 Max 10 倍」'));
 LANG='zh-Hant';
-assert.ok(card(500).includes('請先點上方的「保留 Max 15 倍」'));
+assert.ok(card(500).includes('請先點上方的「保留 Max 10 倍」'));
 """)
 
 
@@ -195,8 +195,8 @@ post({...quote,to:'max500',amount_due:30000},{upgraded:true});
 await run('max500');
 assert.deepEqual(calls.map(c=>c.data),[{to:'max500',from_plan:'max200'},
   {to:'max500',confirmation:quote.confirmation,from_plan:'max200'}]);
-assert.equal(confirmations[0][0],'Upgrade to Max 40× · Monthly');
-for (const text of ['unused Max 15× time','US$300.00','Max 40× activates','$500 per month'])
+assert.equal(confirmations[0][0],'Upgrade to Max 25× · Monthly');
+for (const text of ['unused Max 10× time','US$300.00','Max 25× activates','$500 per month'])
   assert.ok(confirmations[0][1].includes(text),text);
 post(at(500));
 await payCheck();
@@ -218,12 +218,12 @@ post({scheduled:true,next_plan:next});
 await run('max200_year');
 assert.deepEqual(calls.at(-1).data,{to:'max200_year',from_plan:'max500'});
 assert.deepEqual(me.next_plan,next);
-assert.match(confirmations.at(-1)[1],/Max 15× would start on 1970-01-03/);
+assert.match(confirmations.at(-1)[1],/Max 10× would start on 1970-01-03/);
 assert.match(confirmations.at(-1)[1],/\$2,136 per year/);
 post({scheduled:false});
 await run('max500');
 assert.equal(me.next_plan,null);
-assert.match(notices.at(-1),/switch to Max 15× is canceled. You're staying on Max 40×/);
+assert.match(notices.at(-1),/switch to Max 10× is canceled. You're staying on Max 25×/);
 """)
 
 
@@ -497,16 +497,16 @@ def test_last_yearly_upgrade_names_the_sizes_it_was_between(js):
 const last={at:172800,cycle:'year',unused_months:11,pro_credit:97900,amount_due:115700,remaining_credit:0,from:'max',to:'max200'};
 const html=change=>balanceHtml({currency:'usd',remaining_credit:0,last_upgrade:{...last,...change}});
 for (const [lang,...texts] of [
-  ['en','Last upgrade from annual Max 7×','Max 7× Yearly → Max 15× Yearly','11 full months of Max 7×'],
-  ['zh-Hans','最近一次 Max 7 倍年付升级','Max 7 倍年付 → Max 15 倍年付'],
-  ['zh-Hant','最近一次 Max 7 倍年付升級','Max 7 倍年付 → Max 15 倍年付'],
+  ['en','Last upgrade from annual Max 5×','Max 5× Yearly → Max 10× Yearly','11 full months of Max 5×'],
+  ['zh-Hans','最近一次 Max 5 倍年付升级','Max 5 倍年付 → Max 10 倍年付'],
+  ['zh-Hant','最近一次 Max 5 倍年付升級','Max 5 倍年付 → Max 10 倍年付'],
 ]) {
   LANG=lang;
   for (const text of [...texts,'US$979.00','US$1157.00']) assert.ok(html().includes(text),text);
 }
 LANG='en';
-assert.ok(html({from:'max200',to:'max500',cycle:'month'}).includes('Max 15× Yearly → Max 40× Monthly'));
-assert.ok(html({from:undefined,to:undefined}).includes('Pro Yearly → Max 7× Yearly'));   // a receipt from before the sizes
+assert.ok(html({from:'max200',to:'max500',cycle:'month'}).includes('Max 10× Yearly → Max 25× Monthly'));
+assert.ok(html({from:undefined,to:undefined}).includes('Pro Yearly → Max 5× Yearly'));   // a receipt from before the sizes
 for (const wrong of ['max300','<b>',7]) assert.equal(html({from:wrong}),'');
 """)
 
@@ -745,11 +745,13 @@ for (const [lang, desktop, rate, caps, pack] of [
       assert.match(table(h), caps);
       assert.match(h, rate);
       assert.ok(h.includes(pack));
-      for (const v of ['$8.99', '$16.99', '$179.88', '$1,068', '$2,136', '$5,340', '9,000','3,000','13,000'])
+      for (const v of ['$8.99', '$16.99', '$179.88', '$1,068', '$2,136', '$5,340', '3,000','13,000'])
         assert.ok(h.includes(v), v);
-      // Max is described as so many times Pro. Its Credits a month are in the terms and on the usage page
-      assert.match(table(h), lang === 'en' ? /7, 15 or 40 times the Credits of Pro/ : /Pro 的 7、15 或 40 倍/);
-      assert.doesNotMatch(h, /60,000|63,000|135,000|360,000/);
+      // Max is described as so many times Pro. How many Credits that is stands in the terms and on the usage page
+      assert.match(table(h), lang === 'en' ? /5, 10 or 25 times the Credits of Pro/ : /Pro 的 5、10 或 25 倍/);
+      assert.match(table(h), {en:/Every week.*Every two weeks \(5×, 10×\) or every month \(25×\)/,
+        zhs:/每周.*每两周（5 倍、10 倍）或每月（25 倍）/, zht:/每週.*每兩週（5 倍、10 倍）或每月（25 倍）/}[lang]);
+      assert.doesNotMatch(h, /[^\d,](2,500|10,000|25,000|50,000|100,000|250,000)\b/);
     }
   }
 }
