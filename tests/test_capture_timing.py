@@ -2,11 +2,13 @@
 window switch, and a video-like window taken 3x less often."""
 import random
 import threading
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from deskmemory import recorder
+from deskmemory.capture import GameScreen
 from deskmemory.config import Config
 from deskmemory.privacy import load_settings, save_settings
 
@@ -80,6 +82,9 @@ def run(tmp_path, monkeypatch, every, script, seconds, video=False, sensors=None
     monkeypatch.setattr(recorder, "active_window", lambda: script(clock.t - start)[:2])
     monkeypatch.setattr(recorder, "visible_windows", lambda: [])
     monkeypatch.setattr(recorder, "grab_screen", grab)
+    if recorder.GameScreen is GameScreen:                # on Windows it would take the real screen
+        monkeypatch.setattr(recorder, "GameScreen", lambda: SimpleNamespace(
+            possible=True, grab=lambda: grab(None), close=lambda: None))
     monkeypatch.setattr(recorder, "is_blank", lambda img: False)
     monkeypatch.setattr(recorder, "MultiOcr", Ocr)
     monkeypatch.setattr(recorder, "save_image", lambda img, cfg, ts, key: "x.jpg")
@@ -262,3 +267,50 @@ def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch)
     times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
     assert not [t for t in times if 10 <= t < 60]
     assert 60 in times and [t for t in times if t > 60]
+
+
+@pytest.mark.parametrize("choice, game, works, new_way, usual_way", [
+    (0, True, True, True, False),               # no adjustment: as often as ever, but the game doesn't feel it
+    (0, True, False, True, True),               # ... if this PC can. If not, the usual way
+    (15, True, True, False, False),             # any other choice pauses it for a game
+    (15, False, True, True, False),             # a film
+])
+def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys, choice, game, works, new_way, usual_way):
+    from deskmemory import busy
+    now, quiet, taken, closed = [0], [], [], []
+
+    class Screen:
+        possible = True
+
+        def grab(self):
+            taken.append(round(now[0]))
+            if not works:
+                raise OSError("not on this PC")
+            return Image.new("RGB", (160, 90), (int(now[0]) * 4, 90, 160)), 0, 0
+
+        def close(self):
+            closed.append(round(now[0]))
+
+    class Quiet:
+        def set(self, on):
+            if quiet[-1:] != [on]:
+                quiet.append(on)
+
+    def script(t):
+        now[:] = [t]
+        return ("tower.exe", "Tower", int(t)) if 30 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
+    real = recorder.Pace
+    monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors, game=lambda: game and 30 <= now[0] < 60))
+    monkeypatch.setattr(recorder, "GameScreen", Screen)
+    monkeypatch.setattr(busy, "Quiet", Quiet)
+    s = load_settings(tmp_path)
+    s.pace_fullscreen = choice
+    save_settings(tmp_path, s)
+    times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75, sensors=lambda t: (0.0, None, not game and 30 <= t < 60))]
+    assert bool(taken) == new_way and all(30 <= t < 60 for t in taken)
+    assert all(b - a >= choice for a, b in zip(taken, taken[1:]))
+    assert any(30 <= t < 60 for t in times) == usual_way
+    assert [t for t in times if t < 30] and [t for t in times if t >= 60]
+    assert quiet == ([False, True, False] if new_way else [False])
+    assert not new_way or not [t for t in closed if 30 <= t < 60]         # stays open for the whole game
+    assert capsys.readouterr().out.count("[game] screenshots through " + ("DXGI" if works else "GDI")) == new_way

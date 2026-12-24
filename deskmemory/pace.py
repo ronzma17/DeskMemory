@@ -3,7 +3,10 @@ would get in their way.
 
   * on battery: at most every 10 s; battery at 20% or less: every 30 s
   * a game in front: none at all. Even one every 15 s was reported as stutter on fast PCs,
-    and every frame of a game is new, so each one goes through the whole text recognition
+    and every frame of a game is new, so each one goes through the whole text recognition.
+    Somebody who asked for no adjustment gets them as usual, but taken and read in a way that
+    should not hold the game up (12-23: capture.GameScreen, busy.Quiet; recorder.py uses it for
+    anything recorded in full screen)
   * something else full screen in front (a film, slides): none on Windows, every 15 s on a Mac
     (privacy.FULLSCREEN), or what the user chose
   * the computer is busy with OTHER programs (ours don't count, or our own OCR would slow us
@@ -67,6 +70,11 @@ class Pace:
                 self._game = bool(self.game())
             except Exception:
                 self._game = False
+
+    @property
+    def playing(self) -> bool:
+        """A game, or something else full screen, is in front."""
+        return self._game or self._full
 
     def took(self, seconds: float) -> None:
         """How long the last kept screenshot took, grab to text."""

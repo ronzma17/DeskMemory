@@ -24,6 +24,8 @@ _EVENTS = {
     "[pause] recording paused": "recording paused",
     "[pause] recording resumed": "recording resumed",
     "[skip] capture failed": "capture failed",
+    "[game] screenshots through DXGI": "game screenshots through DXGI",
+    "[game] screenshots through GDI": "game screenshots through GDI",
     "[skip] couldn't save": "capture save failed",
     "[keep] cleanup failed": "cleanup failed",
     "[cloud] backup failed": "cloud backup failed",
