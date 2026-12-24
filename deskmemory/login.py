@@ -33,9 +33,10 @@ import threading
 import urllib.parse
 import urllib.request
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 
 from . import busy
+from .localserver import LocalServer
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -120,7 +121,7 @@ def wait_for_code(port_holder: list, state: str, timeout: float = 180) -> str:
             self.end_headers()
             self.wfile.write(body)
 
-    server = HTTPServer(("127.0.0.1", 0), Back)   # port 0 = any free port
+    server = LocalServer(("127.0.0.1", 0), Back)   # port 0 = any free port
     port_holder.append(server.server_address[1])
     server.timeout = timeout
     server.handle_request()                       # exactly one request, then stop
