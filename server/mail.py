@@ -131,9 +131,10 @@ SUB = {
         "why": "你收到這封郵件，是因為你訂閱了 DeskMemory {plan}。",
     },
 }
-# The name in English and in Chinese, and the price of a month and of a year. The bigger sizes of Max are called
-# by their Credits next to Pro's, as in the app.
-PLANS = {"pro": ("Pro", "Pro", "$16.99", "$179.88"), "max": ("Max", "Max", "$100", "$1,068"),
+# The name in English and in Chinese, and the price of a month and of a year. "pro" is Pro at its former price.
+# The bigger sizes of Max are called by their Credits next to Pro's, as in the app.
+PLANS = {"pro": ("Pro", "Pro", "$16.99", "$179.88"), "pro20": ("Pro", "Pro", "$20", "$204"),
+         "max": ("Max", "Max", "$100", "$1,068"),
          "max200": ("Max 10×", "Max 10 倍", "$200", "$2,136"), "max500": ("Max 25×", "Max 25 倍", "$500", "$5,340")}
 
 

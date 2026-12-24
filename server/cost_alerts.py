@@ -13,6 +13,7 @@ import os
 
 
 _LIST_CENTS = {("pro", "month"): 1699, ("pro", "year"): 17988,
+               ("pro20", "month"): 2000, ("pro20", "year"): 20400,
                ("max", "month"): 10000, ("max", "year"): 106800}
 
 
@@ -88,7 +89,8 @@ def budget(plan, acct=None):
         return None
     acct = acct or {}
     cycle = plan.get("billing_cycle") or acct.get("billing_cycle") or "month"
-    standard = _LIST_CENTS.get((plan.get("name"), cycle))
+    name = "pro20" if plan.get("name") == "pro" and str(acct.get("product")).startswith("pro20") else plan.get("name")
+    standard = _LIST_CENTS.get((name, cycle))
     if standard is None:
         return None
     standard = standard * (plan.get("max_size") or 100) // 100

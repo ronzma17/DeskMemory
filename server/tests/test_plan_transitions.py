@@ -9,7 +9,7 @@ from server.tests.test_billing import pack
 from server.tests.test_relay import _signed, auth, relay  # noqa: F401
 
 USER = "a@example.com"
-CENTS = {"pro": 1699, "max": 10000, "pro_year": 17988, "max_year": 106800,
+CENTS = {"pro": 1699, "max": 10000, "pro_year": 17988, "max_year": 106800, "pro20": 2000, "pro20_year": 20400,
          "max200": 20000, "max200_year": 213600, "max500": 50000, "max500_year": 534000}
 SIZES = {"max": 100, "max200": 200, "max500": 500}
 SUB = "subscriptions/sub_test"
@@ -209,7 +209,7 @@ class Billing:
         self.current = deepcopy(self.original)
         self.invoices["in_old"] = invoice("in_old", plan, self.start, self.end)
         if intro:
-            assert plan == "pro"
+            assert plan in ("pro", "pro20")
             self.invoices["in_old"].update(total=899, amount_paid=899, amount_due=899)
         if discount:
             paid = CENTS[plan] - discount
@@ -281,14 +281,14 @@ def billing(relay, monkeypatch):
     return b
 
 
-@pytest.mark.parametrize("before", ["pro", "pro_year"])
+@pytest.mark.parametrize("before", ["pro", "pro_year", "pro20", "pro20_year"])
 @pytest.mark.parametrize("target", ["max", "max_year"])
 def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     b = billing
     b.paid_account(before)
     b.r.usage.charge(USER, 300, b.r._points_period(b.r.plan_of(USER, b.r.account(USER))))
     b.r.add_credits(USER, 500)
-    token = b.preview(target, months=3 if before == "pro_year" else None)
+    token = b.preview(target, months=3 if cycle(before) == "year" else None)
     b.check(before, b.end, "in_old")
     b.now += 30  # The payable amount has not changed while the user reviewed the quote.
     response = b.switch(target, confirmation=token)
@@ -297,8 +297,9 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     (form, options), = [(form, opts) for path, form, opts in b.calls if path == SUB]
     assert form["items[0][id]"] == "si_test" and form["items[0][price]"] == "price_" + target
     assert form["billing_cycle_anchor"] == "now"
-    if before == "pro_year":
-        assert b.invoices["in_new"]["amount_paid"] == {"max": 5503, "max_year": 102303}[target]
+    if cycle(before) == "year":
+        months = {"pro_year": 4497, "pro20_year": 5100}[before]
+        assert b.invoices["in_new"]["amount_paid"] == CENTS[target] - months
     assert form["payment_behavior"] == "pending_if_incomplete" and options["idempotency_key"]
     assert form["expand[]"] == "latest_invoice"
     assert b.current["billing_cycle_anchor"] == b.now
@@ -989,7 +990,7 @@ def first_purchase(plan="max"):
     return doc, checkout
 
 
-@pytest.mark.parametrize("plan", ["pro", "max", "pro_year", "max_year"])
+@pytest.mark.parametrize("plan", ["pro", "max", "pro_year", "max_year", "pro20", "pro20_year"])
 @pytest.mark.parametrize("first", ["invoice", "checkout", "existing_customer"])
 def test_first_payment_order_does_not_need_redelivery(billing, monkeypatch, plan, first):
     b = billing

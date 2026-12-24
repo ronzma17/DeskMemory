@@ -186,8 +186,11 @@ PAID = ("pro", "max")
 CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
 # What is sold by subscription: the plan, the size of Max, how often it renews and the price in cents. The first
 # size is plain "max", so apps, links and settings from before there were sizes still say the right thing.
+# "pro" is Pro at its former price. Members who pay it keep it for as long as they stay, and apps from before
+# "pro20" show and sell it for as long as its own Payment Links are set.
 SOLD = {
     "pro": ("pro", None, "month", 1699), "pro_year": ("pro", None, "year", 17988),
+    "pro20": ("pro", None, "month", 2000), "pro20_year": ("pro", None, "year", 20400),
     "max": ("max", 100, "month", 10000), "max_year": ("max", 100, "year", 106800),
     "max200": ("max", 200, "month", 20000), "max200_year": ("max", 200, "year", 213600),
     "max500": ("max", 500, "month", 50000), "max500_year": ("max", 500, "year", 534000),
@@ -2036,7 +2039,7 @@ def billing() -> dict:
     RELAY_CHECKOUT_URL / RELAY_PORTAL_URL (e.g. Stripe Payment Link + customer portal)
     once it exists; until then the page shows "coming soon"."""
     if notice := _maintenance("billing"):
-        return {"maintenance": notice, "portal": _portal_login(), "credits": [], "intro": False,
+        return {"maintenance": notice, "portal": _portal_login(), "credits": [], "intro": False, "pro": None,
                 "checkout": "", "max_checkout": "", "pro_year": "", "max_year": "", "max_sizes": []}
     try:
         packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
@@ -2066,33 +2069,50 @@ def billing() -> dict:
             cents = SOLD[product][3]
             result[product + "_price"] = f"${cents // 100}.{cents % 100:02d}/year"
     result["credits"] = [p for p in packs if p.get("url")]
-    result["max_sizes"] = _max_sizes(result)
+    result["pro"], result["max_sizes"] = _pro_card(), _max_sizes(result)
     return result
 
 
-def _max_sizes(links) -> list[dict]:
-    """The sizes of Max on sale, smallest first, as their card shows them. A bigger one is on sale once both of
-    its Payment Links are here and RELAY_STRIPE_LINKS knows them: a payment it can't tell apart gives nothing."""
-    def dollars(cents):
-        return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else "")
+def _dollars(cents) -> str:
+    return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else "")
 
+
+def _on_sale(month) -> dict:
+    """The prices and Payment Links of a plan as its card shows them, or {}. It is on sale once both of its links
+    are here and RELAY_STRIPE_LINKS knows them: a payment it can't tell apart gives nothing."""
+    year = month + "_year"
+    urls = [env(f"RELAY_{name.upper()}_URL") for name in (month, year)]
     try:
         known = set(json.loads(env("RELAY_STRIPE_LINKS") or "{}").values())
     except (ValueError, AttributeError, TypeError):
         known = {""}
+    if (not all(urls) or known and not {month, year} <= known
+            or _beta_service() and not (_test_key() and all(_test_link(url, "payment") for url in urls))):
+        return {}
+    return {**_card(month), "checkout": urls[0], "checkout_year": urls[1]}
+
+
+def _card(month) -> dict:
+    year = SOLD[month + "_year"][3]
+    return {"month": _dollars(SOLD[month][3]), "year": _dollars(year), "each": _dollars(year // 12)}
+
+
+def _pro_card() -> dict | None:
+    """Pro at the price it has now. None: only the former one is on sale, in the fields that every app knows."""
+    card = _on_sale("pro20")
+    return {"id": "pro20", **card, "intro": bool(env("RELAY_PRO20_PRICE_ID") and env("RELAY_PRO20_INTRO_COUPON")
+                                                 and env("STRIPE_SECRET_KEY"))} if card else None
+
+
+def _max_sizes(links) -> list[dict]:
+    """The sizes of Max on sale, smallest first."""
     rows = []
     for size, one in MAX_SIZES.items():
-        month, year = _product("max", size), _product("max", size, "year")
-        urls = [links["max_checkout"], links["max_year"]]
-        if size > 100:
-            urls = [env(f"RELAY_{month.upper()}_URL"), env(f"RELAY_{year.upper()}_URL")]
-            if (not all(urls) or known and not {month, year} <= known
-                    or _beta_service() and not (_test_key() and all(_test_link(url, "payment") for url in urls))):
-                continue
-        rows.append({"id": size, "times": one["times"], "updates": one["diary"], "days": CREDIT_DAYS.get(month),
-                     "month": dollars(SOLD[month][3]),
-                     "year": dollars(SOLD[year][3]), "each": dollars(SOLD[year][3] // 12),
-                     "checkout": urls[0], "checkout_year": urls[1]})
+        name = _product("max", size)
+        card = _on_sale(name) if size > 100 else {**_card(name), "checkout": links["max_checkout"],
+                                                  "checkout_year": links["max_year"]}
+        if card:
+            rows.append({"id": size, "times": one["times"], "updates": one["diary"], "days": CREDIT_DAYS.get(name), **card})
     return rows
 
 
@@ -3074,8 +3094,16 @@ def _own(acct) -> str:
 
 
 def _owns(acct, cents) -> bool:
-    """Whether this is a price of the plan the account pays for, by the month or by the year."""
-    return _product_of(cents).removesuffix("_year") == _own(acct)
+    """Whether this is a price of the plan the account pays for: by the month or by the year, now or formerly."""
+    name = _product_of(cents)
+    return name in SOLD and _product(*SOLD[name][:2]) == _own(acct)
+
+
+def _paid_product(acct) -> str:
+    """Exactly what the account pays for, a name in SOLD. Pro has had two prices. Without a note it's the former."""
+    usual = _product(acct.get("paid_plan") or acct.get("plan"), acct.get("max_size"), acct.get("billing_cycle") or "month")
+    noted = acct.get("product")
+    return noted if noted in SOLD and usual in SOLD and SOLD[noted][:3] == SOLD[usual][:3] else usual
 
 
 def _rank(plan, size=None) -> int:
@@ -3095,28 +3123,38 @@ def intro_eligible(acct):
     return not any(acct.get(k) for k in ("paid_plan", "stripe_sub", "ever_subscribed")) and acct.get("why") != "paid"
 
 
+# The first month of Pro costs $8.99 with either price. What its coupon takes off, in cents.
+INTRO_OFF = {"pro": 800, "pro20": 1101}
+
+
 @app.post("/v1/billing/intro")
-def intro_checkout(authorization: str | None = Header(None)):
+async def intro_checkout(request: Request, authorization: str | None = Header(None)):
     """An authenticated first Pro month. Never fall back to a full-price checkout."""
-    if notice := _paused("billing"):
+    if notice := await run_in_threadpool(_paused, "billing"):
         return notice
-    user = user_of(authorization)
-    if not billing()["intro"]:
+    user, body = user_of(authorization), await _body(request)
+    # Older apps don't say which. They show the former price.
+    return await run_in_threadpool(_intro_checkout, user, "pro20" if body.get("plan") == "pro20" else "pro")
+
+
+def _intro_checkout(user, plan):
+    offers = billing()
+    if not (offers["intro"] if plan == "pro" else (offers["pro"] or {}).get("intro")):
         raise HTTPException(503, "intro offer not configured")
     acct = get_usage().get_account(user) or {}
     if not intro_eligible(acct) or plan_of(user, acct)["name"] in PAID:
         raise HTTPException(409, "offer unavailable")
     ref = base64.urlsafe_b64encode(user.encode()).decode().rstrip("=")
-    price = env("RELAY_PRO_PRICE_ID")
-    coupon = env("RELAY_INTRO_COUPON")
-    # A one-time USD 8 discount on the regular $16.99 recurring price.
+    price = env(f"RELAY_{plan.upper()}_PRICE_ID")
+    coupon = env("RELAY_INTRO_COUPON" if plan == "pro" else "RELAY_PRO20_INTRO_COUPON")
+    # A one-time discount on the regular recurring price.
     c = stripe_get("coupons/" + urllib.parse.quote(coupon))
-    if (c.get("duration") != "once" or c.get("amount_off") != 800
+    if (c.get("duration") != "once" or c.get("amount_off") != INTRO_OFF[plan]
             or c.get("currency") != "usd" or not c.get("valid")):
         raise HTTPException(503, "intro coupon mismatch")
     item = stripe_get("prices/" + urllib.parse.quote(price))
     period = item.get("recurring") or {}
-    if (item.get("unit_amount") != 1699 or item.get("currency") != "usd"
+    if (item.get("unit_amount") != SOLD[plan][3] or item.get("currency") != "usd"
             or period.get("interval") != "month" or period.get("interval_count") != 1):
         raise HTTPException(503, "intro price mismatch")
     form = {"mode": "subscription", "line_items[0][price]": price, "line_items[0][quantity]": 1,
@@ -3125,7 +3163,7 @@ def intro_checkout(authorization: str | None = Header(None)):
             "success_url": _billing_return("RELAY_CHECKOUT_SUCCESS", "https://mydeskmemory.com/thanks.html"),
             "cancel_url": _billing_return("RELAY_PORTAL_RETURN", "https://mydeskmemory.com/")}
     session = stripe_api("checkout/sessions", form)
-    if session.get("amount_total") != 899 or not session.get("url"):
+    if session.get("amount_total") != SOLD[plan][3] - INTRO_OFF[plan] or not session.get("url"):
         raise HTTPException(503, "intro checkout mismatch")
     return {"url": _session_url(session, "checkout")}
 
@@ -3145,12 +3183,13 @@ def _terms(cents):
 
 
 def _bought(obj: dict) -> str:
-    """What a finished checkout bought: "pro", "max", "max200", "credits:N" or "". The Payment Link
+    """What a finished checkout bought: "pro", "pro20", "max", "max200", "credits:N" or "". The Payment Link
     ids in RELAY_STRIPE_LINKS decide; without them, the amount does."""
     links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
     if (obj.get("metadata") or {}).get("dm_offer") == "first_pro":
-        return "pro" if (obj.get("amount_subtotal") == 1699 and obj.get("amount_total") == 899
-                         and obj.get("currency") == "usd") else ""
+        plan = _product_of(obj.get("amount_subtotal"))
+        return plan if (plan in INTRO_OFF and obj.get("amount_total") == SOLD[plan][3] - INTRO_OFF[plan]
+                        and obj.get("currency") == "usd") else ""
     if links:
         product = links.get(obj.get("payment_link"), "")
         if product in SOLD and product not in ("pro", "max"):          # a link under the wrong name gives nothing
@@ -3181,7 +3220,7 @@ def _stripe_error(e) -> HTTPException:
     return HTTPException(502, f"Stripe said {e.code}")
 
 
-STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "max_size", "cancels", "next_plan", "paid_invoice",
+STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "max_size", "product", "cancels", "next_plan", "paid_invoice",
                 "billing_cycle", "last_upgrade", "refunded_term")
 
 
@@ -3533,7 +3572,7 @@ def _check_max_phase(acct, schedule, sched, current_price, end):
             or len(phases) != (2 if nxt else 1) or not _phase_matches(phases[0], start, end, current_price)):
         raise HTTPException(409, "Invalid subscription schedule")
     if nxt:
-        old_to = _product(nxt["plan"], nxt.get("size"), nxt["cycle"])
+        old_to = nxt.get("product") or _product(nxt["plan"], nxt.get("size"), nxt["cycle"])
         old_end = (_year_end if nxt["cycle"] == "year" else _month_end)(end)
         if (nxt["at"] != end or nxt.get("schedule") != sched
                 or not _phase_matches(phases[1], end, old_end, _switch_price(old_to))):
@@ -3597,7 +3636,7 @@ def _plan_next(user, acct, to):
         if (current.get("stripe_sub") != sub or current.get("stripe_customer") != acct["stripe_customer"]
                 or _own(current) != _own(acct) or current.get("ended")):
             raise HTTPException(409, "Subscription changed")
-        current["next_plan"] = dict(upcoming, schedule=sched)
+        current["next_plan"] = dict(upcoming, schedule=sched, product=to)
         for field in ("scheduled_payment", "paid_downgrade"):
             current.pop(field, None)
 
@@ -3839,7 +3878,7 @@ def _check_paid_downgrade(acct, snapshot, item, invoice):
             or invoice.get("status") != "paid" or invoice.get("paid") is False or invoice.get("amount_remaining")
             or (invoice.get("lines") or {}).get("has_more")):
         raise error
-    own = _product(acct["paid_plan"], acct.get("max_size"), cycle)
+    own = _paid_product(acct)
     price = _switch_price(own)
     line, cents = _term_line(invoice)
     period = line.get("period") or {}
@@ -4062,14 +4101,18 @@ def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> di
     if confirmation:
         raise HTTPException(409, "The subscription has already changed")
     if wanted < rank:
+        if to in ("pro", "pro_year") and (offers := billing())["pro"] and not offers["checkout" if to == "pro" else to]:
+            raise HTTPException(409, "Pro has a new price. Update DeskMemory to see it before you switch")
         return _plan_next(user, acct, to)
     if acct.get("next_plan"):
         return _keep_plan(user, sub)
-    if to == current + ("_year" if acct.get("billing_cycle") == "year" else ""):
+    if SOLD[to][2] == (acct.get("billing_cycle") or "month"):
         return {"unchanged": True}
+    # From monthly to yearly or back, at the price this member has.
+    to = _paid_product(acct).removesuffix("_year") + ("_year" if SOLD[to][2] == "year" else "")
     # Isolate same-tier billing interval changes from managed upgrades.
     form = {"customer": customer}
-    config = env(f"RELAY_{current.upper()}_PORTAL_CONFIG")
+    config = env(f"RELAY_{to.removesuffix('_year').upper()}_PORTAL_CONFIG")
     if config:
         form["configuration"] = config
     if return_url := _billing_return("RELAY_PORTAL_RETURN"):
@@ -4286,6 +4329,7 @@ def _paid_receipt(user, invoice, now, *, expected=None):
         if nxt and start and start >= cutoff and rank != coming:
             return False
         fields = dict(plan=target, paid_plan=target, max_size=size, why="paid",
+                      product=bought if name else acct.get("product"),
                       billing_cycle=cycle or acct.get("billing_cycle", "month"),
                       invoice_start=start, invoice_end=end, invoice_created=created, until=end + GRACE,
                       cost_receipt=cost_alerts.receipt(invoice, cents, row),
@@ -4508,6 +4552,7 @@ async def stripe_webhook(request: Request):
             if acct.get("stripe_customer") != customer:
                 acct.pop("last_upgrade", None)
             acct.update(plan=plan, paid_plan=plan, max_size=size, why="paid", until=end, ever_subscribed=True,
+                        product=what + ("_year" if annual else ""),
                         checkout_start=start, credit_carry=carry, diary_version=2, credit_version=2,
                         credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
                         credit_day=datetime.fromtimestamp(start, timezone.utc).day,
@@ -4599,7 +4644,7 @@ def _renewal_reminder(user: str, acct: dict, sub: str, invoice: dict, now: float
           or acct.get("invoice_end") or 0)
     if not at or at <= now:
         return {"ok": True, "note": "no renewal date"}
-    plan = _own(acct) or "pro"
+    plan = _paid_product(acct).removesuffix("_year") or "pro"
     # one email per subscription and renewal day, however often Stripe sends the event
     sent = get_usage().fulfill(f"renewal_notice:{sub}:{int(at) // 86400}", user, now, lambda a: (0, "", "send"))
     if sent is None:
@@ -5049,6 +5094,8 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "intro_eligible": not admin and intro_eligible(acct),
             "billing_cycle": None if admin else acct.get("billing_cycle", "month"),
             "max_size": plan.get("max_size"),      # which Max: 100, 200 or 500
+            # which price they pay: "pro" is the former one of Pro, "pro20" the one it has now
+            "product": _paid_product(acct) if plan["why"] == "paid" else None,
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": not admin and bool(acct.get("cancels")) and plan["name"] in PAID,
@@ -5061,7 +5108,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "last_upgrade": acct.get("last_upgrade"),
             "dup_refund": acct.get("dup_refund") or 0,   # 12-11: a second payment was refunded (when)
             "next_plan": None if admin else {k: v for k, v in (acct.get("next_plan") or {}).items()
-                                             if k != "schedule"} or None,
+                                             if k not in ("schedule", "product")} or None,
             "admin": admin,      # sees problem reports in a window of their own
             "models": choices,
             "auto_model": auto_model(plan, {}, choices),
