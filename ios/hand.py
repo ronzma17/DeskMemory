@@ -5,8 +5,11 @@ hand.py find  "TEXT|OTHER" [front] [last] [wait=S]  is that text there? front: o
 hand.py click "TEXT|OTHER" [front] [last] [wait=S] [gone]   gone: click again if the text stays
 hand.py switch TEXT                                 the switch at the end of that row in System Settings
 hand.py asks                                        does macOS ask for the password?
-hand.py type PASSWORD                               types it there, and Return
+hand.py fill keys|field USER PASSWORD                fills them in there, by typing or directly
+hand.py enter                                       Return: does the question go away?
+hand.py escape
 hand.py keys TEXT                                   only types
+hand.py size APP W H                                makes its window that big, in the corner
 """
 import os
 import subprocess
@@ -19,28 +22,44 @@ from Foundation import NSURL
 
 QUIET = {"Window Server", "Dock", "Control Center", "SystemUIServer", "Notification Center", "Spotlight", "WindowManager", "TextInputMenuAgent", "Wallpaper"}
 ASKS = {"SecurityAgent", "coreautha", "coreauthd", "LocalAuthenticationRemoteService"}
-FIELD = """on run argv
+FIELDS = """on run argv
     set said to ""
     tell application "System Events"
         repeat with n in {"SecurityAgent", "coreautha", "coreauthd", "LocalAuthenticationRemoteService"}
             repeat with p in (every process whose name is (n as text))
                 repeat with w in windows of p
-                    set said to said & (n as text) & ", " & (count of text fields of w) & " fields: "
-                    try
-                        set focused of last text field of w to true
-                        set value of last text field of w to (item 1 of argv)
-                        delay 0.5
-                        key code 36
-                        set said to said & "filled in. "
-                    on error e
-                        set said to said & e & " "
-                    end try
+                    set many to count of text fields of w
+                    set said to said & (n as text) & ", " & many & " fields. "
+                    if (count of argv) > 0 then
+                        try
+                            if many > 1 then set value of text field 1 of w to (item 1 of argv)
+                            set focused of last text field of w to true
+                            set value of last text field of w to (item 2 of argv)
+                        on error e
+                            set said to said & e & " "
+                        end try
+                    end if
                 end repeat
             end repeat
         end repeat
     end tell
     return said
 end run"""
+
+
+def script(*lines, args=()):
+    """AppleScript: what it says, or its error."""
+    done = subprocess.run(["osascript", *(x for line in lines for x in ("-e", line)), *args], capture_output=True, text=True, timeout=40)
+    return (done.stdout + done.stderr).strip()
+
+
+def keys(*what):
+    """Texts are typed, numbers are keys: 48 Tab, 36 Return, 53 Esc, -48 Shift Tab, 0 select all."""
+    lines = []
+    for x in what:
+        lines.append(f'keystroke "{x}"' if isinstance(x, str) else 'keystroke "a" using command down' if x == 0 else f"key code {-x} using shift down" if x < 0 else f"key code {x}")
+        lines.append("delay 0.4")
+    return script('tell application "System Events"', *lines, "end tell")
 
 
 def windows():
@@ -131,18 +150,8 @@ def asking():
     for owner, _, frame in shown:
         if owner in ASKS:
             return owner, frame
-    if shown and find("your password|the password", ["front", "wait=0"]):
+    if shown and find("your password|the password|password to allow", ["front", "wait=0"]):
         return shown[0][0], shown[0][2]
-
-
-def by_keys(text, enter=True):
-    more = ["-e", "delay 0.5", "-e", 'tell application "System Events" to key code 36'] if enter else []
-    print(subprocess.run(["osascript", "-e", f'tell application "System Events" to keystroke "{text}"', *more], capture_output=True, text=True, timeout=30).stderr)
-
-
-def by_field(text):
-    done = subprocess.run(["osascript", "-e", FIELD, text], capture_output=True, text=True, timeout=30)
-    print(done.stdout, done.stderr)
 
 
 def main(what, wanted="", *options):
@@ -169,6 +178,9 @@ def main(what, wanted="", *options):
         if not found:
             return False
         owner, _, (left, _, width, _) = windows()[0]
+        if owner != "System Settings":
+            print("in front is", owner)
+            return False
         y = found[2]
         places = [left + width - from_right for from_right in (44, 38, 50, 32, 56, 62)]
         x = next((p for p in places if element(p, y).get("Role") in ("AXCheckBox", "AXSwitch")), places[0])
@@ -187,19 +199,34 @@ def main(what, wanted="", *options):
         print("nobody asks for a password")
         return False
     elif what == "keys":
-        by_keys(wanted, enter=False)
-    elif what == "type":
-        for way in (by_keys, by_field):
-            way(wanted)
-            end = time.time() + 8
-            while time.time() < end:
-                time.sleep(1)
-                if not asking():
-                    print(f"{way.__name__}: the question is gone")
-                    return True
-            print(f"{way.__name__}: it still asks")
-        subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], timeout=30)
+        print(keys(wanted))
+    elif what == "fill":
+        user, password = options
+        there = script(FIELDS)
+        print("its fields:", there)
+        if wanted == "field":
+            print(script(FIELDS, args=(user, password)))
+        elif " 2 fields" in there:
+            print(keys(-48, 0, user, 48, 0, password))
+        else:
+            print(keys(0, password))
+    elif what == "enter":
+        keys(36)
+        end = time.time() + 8
+        while time.time() < end:
+            time.sleep(1)
+            if not asking():
+                print("the question is gone")
+                return True
+        print("it still asks")
         return False
+    elif what == "escape":
+        keys(53)
+    elif what == "size":
+        w, h = options
+        print(script('tell application "System Events"', f'repeat with p in (every process whose name is "{wanted}")',
+                     "if (count of windows of p) > 0 then", "set position of window 1 of p to {10, 34}", f"set size of window 1 of p to {{{w}, {h}}}", "end if", "end repeat", "end tell"))
+        time.sleep(1.5)
     return True
 
 

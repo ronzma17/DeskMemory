@@ -25,10 +25,17 @@ picture() {      # name: the whole screen, small, printed so it can be put toget
 hand() { limit 120 python "$tools/hand.py" "$@" 2>&1; }      # the mouse and the keyboard
 running() { pgrep -f "^/Applications/DeskMemory.app/Contents/MacOS/DeskMemory" >/dev/null; }
 password="maple$RANDOM"      # this Mac is thrown away after the run
-signin() {    # types the password if macOS asks for it
+signin() {    # if macOS asks for a password: the one of the second administrator
     hand asks || return 1
     picture "password-$1"
-    hand type "$password"
+    local way
+    for way in keys field; do
+        hand fill $way maple "$password"
+        picture "password-$1-$way"
+        hand enter && return 0
+    done
+    hand escape
+    return 1
 }
 
 title "This Mac"
@@ -95,7 +102,18 @@ hand windows
 hand click Harbor
 wait $question; cat "$tmp/dialog.txt"
 grep -q "returned:Harbor" "$tmp/dialog.txt" || { echo "Not with the mouse: System Events clicks instead"; export CLICK=osascript; }
-sudo dscl . -passwd /Users/runner "$password"; dscl . -authonly runner "$password" && echo "password set"
+sudo sysadminctl -addUser maple -fullName "Maple Harbor" -password "$password" -admin 2>&1 | tail -2
+if ! dscl . -authonly maple "$password"; then
+    sudo dscl . -create /Users/maple
+    sudo dscl . -create /Users/maple UserShell /bin/zsh
+    sudo dscl . -create /Users/maple RealName "Maple Harbor"
+    sudo dscl . -create /Users/maple UniqueID 5055
+    sudo dscl . -create /Users/maple PrimaryGroupID 20
+    sudo dscl . -create /Users/maple NFSHomeDirectory /Users/maple
+    sudo dscl . -passwd /Users/maple "$password"
+    sudo dseditgroup -o edit -a maple -t user admin
+fi
+dscl . -authonly maple "$password" && dseditgroup -o checkmember -m maple admin
 security create-keychain -p "$password" friend.keychain && security set-keychain-settings friend.keychain && security unlock-keychain -p "$password" friend.keychain
 security list-keychains -d user -s friend.keychain login.keychain; security default-keychain -s friend.keychain; security default-keychain
 plutil -convert xml1 -o - /System/Library/Security/authorization.plist | grep -ioE '<key>[^<]*(gatekeeper|syspolicy|preferences\.security|privacy|tcc)[^<]*</key>' | sort -u
@@ -123,6 +141,37 @@ app=/Applications/DeskMemory.app
 spctl --status 2>&1 | grep -q enabled || sudo spctl --global-enable
 spctl --status
 spctl --assess --type execute -vv "$app"
+cat > "$tmp/net.d" <<'D'
+#pragma D option quiet
+syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
+/execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL/
+{
+    this->a = (uint8_t *)copyin(arg1, 16);
+    this->family = this->a[1];
+    printf("%Y %s %s[%d] family %d", walltimestamp, probefunc, execname, pid, this->family);
+}
+syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
+/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 2/
+{ printf(" %d.%d.%d.%d port %d", this->a[4], this->a[5], this->a[6], this->a[7], (this->a[2] << 8) | this->a[3]); }
+syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
+/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 30/
+{ printf(" %x%02x:%x%02x:%x%02x:%x%02x... port %d", this->a[8], this->a[9], this->a[10], this->a[11], this->a[12], this->a[13], this->a[14], this->a[15], (this->a[2] << 8) | this->a[3]); }
+syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
+/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 1/
+{ printf(" %s", copyinstr(arg1 + 2)); }
+syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
+/execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL/
+{ printf("\n"); }
+syscall::sendto:entry, syscall::sendto_nocancel:entry
+/execname == "DeskMemory" && arg4 != 0/
+{
+    this->b = (uint8_t *)copyin(arg4, 8);
+    printf("%Y sendto %s[%d] family %d %d.%d.%d.%d port %d\n", walltimestamp, execname, pid, this->b[1], this->b[4], this->b[5], this->b[6], this->b[7], (this->b[2] << 8) | this->b[3]);
+}
+D
+sudo dtrace -s "$tmp/net.d" > "$tmp/net.txt" 2>&1 &
+tracing=$!
+ifconfig | grep -E "^[a-z]|inet "; netstat -rn -f inet | head -20
 limit 90 open "$app" &        # it waits for the answer in the window that macOS shows
 opening=$!
 sleep 8
@@ -202,24 +251,38 @@ picture first-start
 hand windows
 look
 limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
-look Allow
+sudo kill $tracing; sleep 1
+echo "-- where it went:"; sort "$tmp/net.txt" | uniq -c | head -60
+sudo lsof -nP -i | grep -i -E "deskmem|COMMAND" | head -20
+echo "-- what macOS noted:"
+limit 100 sudo log show --last 3m --style compact --info --debug --predicate '(process == "nehelper" OR process == "nesessionmanager" OR process == "mDNSResponder" OR process == "UserNotificationCenter" OR process == "kernel" OR process == "DeskMemory") AND (eventMessage CONTAINS[c] "deskmemory" OR eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork")' > "$tmp/asked.txt" 2>&1
+wc -l "$tmp/asked.txt"; grep -i "local.\?network" "$tmp/asked.txt" | cut -c1-330 | head -30; grep mDNSResponder "$tmp/asked.txt" | cut -c1-330 | head -30
+look "Don’t Allow"                       # it should work without
 limit 60 open "$app"; sleep 4            # its window in front, as when a person clicks it
 picture sign-in
 hand click "Use without an account" front gone || failed+=("Use without an account")
 hand find "Record locally only" front wait=45
 picture welcome
 hand click "Record locally only" front gone || failed+=("Record locally only")
-sleep 10
-picture today
-look Allow
-ls "$HOME/Library/LaunchAgents"
-hand click "Open System Settings" front || failed+=("Open System Settings in the app")
-sleep 6
-hand windows
-picture asks-for-screen
-look "Open System Settings"
-sleep 6
 row() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client, auth_value, auth_reason, length(csreq), datetime(last_modified, 'unixepoch') FROM access WHERE service = 'kTCCServiceScreenCapture' AND client LIKE '%deskmemory%'"; }
+sleep 10
+hand windows
+picture agreed
+ls "$HOME/Library/LaunchAgents"
+echo "macOS wrote down: $(row)"
+said=$(look "Open System Settings"); echo "$said"      # macOS may ask by itself, on the first screenshot
+if [[ "$said" != *"-> Open System Settings"* ]]; then
+    hand click "Not now" front gone
+    hand size DeskMemory 1000 660        # this screen is narrower than the window
+    sleep 2
+    picture today
+    hand click "Open System Settings" front wait=45 || failed+=("Open System Settings in the app")
+    sleep 5
+    hand windows
+    picture asks-for-screen
+    look "Open System Settings"
+fi
+sleep 6
 echo "macOS wrote down: $(row)"
 hand windows
 picture screen-recording
@@ -301,6 +364,28 @@ python "$tools/drive_intel.py" first "$tmp"
 picture next-version-open
 look
 echo "macOS wrote down: $(row)"
+hand size DeskMemory 1000 660
+hand click "Open System Settings" front wait=30
+sleep 5
+look "Open System Settings"
+sleep 4
+hand windows
+picture next-screen-recording
+for n in off on; do
+    hand switch DeskMemory
+    sleep 2
+    signin "next-$n"
+    sleep 3
+    picture "next-$n"
+    echo "$n, macOS wrote down: $(row)"
+    hand click "Later" front wait=4
+done
+limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
+python "$tools/drive_intel.py" quit "$tmp"
+limit 60 open "$app"
+python "$tools/drive_intel.py" first "$tmp"
+picture next-again
+look
 
 title "Result"
 if [[ ${#failed[@]} == 0 ]]; then echo "ALL FINE"; else printf 'FAILED: %s\n' "${failed[@]}"; fi
