@@ -36,13 +36,13 @@ def tray():
     return next((p for p in ours() if len(p.info["cmdline"] or []) == 1), None)
 
 
-def photo(name):
-    """The screen, in the log: PNG in base64, in lines of 4000."""
+def photo(name, picture=None):
+    """The screen, or this picture, in the log: PNG in base64, in lines of 4000."""
     import base64
     import io
     from PIL import ImageGrab
     out = io.BytesIO()
-    ImageGrab.grab().resize((1280, 720)).convert("P", palette=1).save(out, "PNG", optimize=True)
+    (picture or ImageGrab.grab().resize((1280, 720))).convert("P", palette=1).save(out, "PNG", optimize=True)
     text = base64.b64encode(out.getvalue()).decode()
     for i in range(0, len(text), 4000):
         say(f"@@{name}@@{text[i:i + 4000]}")
@@ -83,9 +83,10 @@ def text_of(hwnd):
     n = win32gui.SendMessage(hwnd, 0x0E, 0, 0)                 # WM_GETTEXTLENGTH
     if not 0 < n < 3000:
         return ""
-    buffer = win32gui.PyMakeBuffer(2 * n + 2)
-    got = win32gui.SendMessage(hwnd, 0x0D, n + 1, buffer)      # WM_GETTEXT
-    return bytes(buffer[:2 * got]).decode("utf-16-le", "replace")
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(n + 1)
+    ctypes.windll.user32.SendMessageW(ctypes.c_void_p(hwnd), 0x0D, ctypes.c_void_p(n + 1), buffer)      # WM_GETTEXT
+    return buffer.value
 
 
 def install(setup, name):
@@ -119,6 +120,28 @@ def install(setup, name):
         raise RuntimeError(f"the wizard of {name} is stuck")
     time.sleep(3)
     say(f"== installed {name}: exit {p.returncode}, {time.time() - began:.0f} s, running before {before}, after {[(q.pid, (q.info['cmdline'] or [])[1:2]) for q in ours()]}")
+
+
+def quit_from_tray():
+    """A right click on the brain, then the last item of the menu: Quit DeskMemory."""
+    import win32gui
+    icons = []
+    win32gui.EnumWindows(lambda h, _: icons.append(h) if win32gui.GetClassName(h).endswith("SystemTrayIcon") else None, None)
+    say("   tray icons:", [win32gui.GetClassName(h) for h in icons])
+    win32gui.PostMessage(icons[0], 0x400 + 11, 0, 0x205)
+    end, menu = time.monotonic() + 8, 0
+    while not menu and time.monotonic() < end:
+        time.sleep(.2)
+        menu = win32gui.FindWindow("#32768", None)
+    time.sleep(1)
+    photo("tray menu")
+    for key in (0x26, 0x0D):                                   # up: the last one, Enter
+        win32gui.PostMessage(menu, 0x100, key, 0)
+        time.sleep(.4)
+    began = time.monotonic()
+    while ours() and time.monotonic() - began < 40:
+        time.sleep(.5)
+    say(f"== quit from the tray: {time.monotonic() - began:.0f} s, still running {[q.pid for q in ours()]}")
 
 
 def log():
@@ -161,23 +184,35 @@ def game(label):
     p.wait(timeout=PLAYS + 60)
     time.sleep(8)
     say(f"== {label}: in front {shown} | the app (priority, cores) before {before}, during the game {during}, after {state()}")
-    stamps = [t for t in json.loads(times.read_text())]
-    stamps = [t for t in stamps if t > stamps[0] + 15]
-    gaps = sorted(((b - a) * 1000, a) for a, b in zip(stamps, stamps[1:]))
-    late = [(round(ms, 1), round(at - stamps[0], 1)) for ms, at in gaps if ms > 12.5]
-    say(f"   {len(gaps)} frames in {stamps[-1] - stamps[0]:.0f} s, later than 12.5 ms: {len(late)}, slowest {[round(g, 1) for g, _ in gaps[-5:]]} ms, late ones (ms, second): {late[-30:]}")
-    return began, time.time()
+    stamps = json.loads(times.read_text())
+    gaps = [((b - a) * 1000, a) for a, b in zip(stamps, stamps[1:]) if a > stamps[0] + 15]
+    late = [(round(ms, 1), at) for ms, at in gaps if ms > 12.5]
+    say(f"   {len(gaps)} frames in {stamps[-1] - stamps[0] - 15:.0f} s, later than 12.5 ms: {len(late)}, slowest {sorted(round(g, 1) for g, _ in gaps)[-6:]} ms")
+    if before:
+        saved(label, stamps[0] + 15, stamps[-1], late)
+    else:
+        say("   late ones (ms, second):", [(ms, round(at - stamps[0], 1)) for ms, at in late])
 
 
-def saved(began, ended):
+def saved(label, began, ended, late):
+    """What the app kept of the game, and how many of the late frames came with a screenshot."""
+    import io
     from contextlib import closing
+    from PIL import Image
+    from deskmemory import web
     from deskmemory.store import Store
-    with closing(Store(DATA / "screenmemory.db")) as store:
+    with closing(Store(DATA / "screenmemory.db", threads=True)) as store:
         rows = store.conn.execute("SELECT id, ts, app, window_title, width, height FROM captures WHERE ts BETWEEN ? AND ? ORDER BY ts", (began, ended)).fetchall()
-        say(f"   saved in that time: {len(rows)}", [(round(ts - began), app, title, w, h) for _, ts, app, title, w, h in rows])
-        found = store.search("slain", limit=100, since=began, until=ended, group_episodes=False)
-        say(f"   ... with the words of the game in them: {len(found)}")
-        say(f"   all saved so far: {store.conn.execute('SELECT COUNT(*) FROM captures').fetchone()[0]}")
+        near = lambda at: [ts for _, ts, *_ in rows if -1 <= at - ts <= 3]          # noqa: E731
+        say(f"   screenshots saved of it: {len(rows)}, of {sorted({r[2:] for r in rows})}, seconds between them:",
+            [round(b[1] - a[1], 1) for a, b in zip(rows, rows[1:])])
+        say(f"   late frames around a screenshot: {sum(bool(near(at)) for _, at in late)}, screenshots with a late frame: {len({near(at)[0] for _, at in late if near(at)})}, "
+            f"late frames at other times: {[(ms, round(at - began + 15, 1)) for ms, at in late if not near(at)]}")
+        if rows:
+            say("   words read in the last one:", repr((store.capture_text(rows[-1][0]) or "")[:300]))
+            picture = web.Api(store, DATA).thumb(rows[-1][0], 960)
+            photo(label, Image.open(io.BytesIO(picture)).convert("RGB") if picture else None)
+        say("   everything saved so far:", store.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0])
 
 
 def settings(**changes):
@@ -204,12 +239,14 @@ def main():
     install(old, "1.0.6")
     start(0)
     photo("1.0.6 started")
-    saved(*game("with 1.0.6, no adjustment"))
+    game("with 1.0.6, no adjustment")
     n = log().count("recorder started")
-    install(new, "this version")            # over the running one, as somebody does who forgets to quit it first
+    quit_from_tray()
+    install(new, "this version")
     start(n)
     photo("this version started")
-    saved(*game("with this version, no adjustment"))
+    game("with this version, no adjustment")
+    game("with this version, once more")
     say("== its log\n" + log())
     say("== the end of the installer's log\n" + "\n".join((TEMP / "this version.txt").read_text(encoding="utf-8", errors="replace").splitlines()[-25:]))
 
