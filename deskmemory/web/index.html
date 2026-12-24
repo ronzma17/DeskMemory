@@ -1001,6 +1001,7 @@
   .imais { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
   .imwait { margin-top:16px; border:1.5px dashed var(--edge); border-radius:10px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:14px; }
   .imbox textarea { width:100%; min-height:130px; margin-top:14px; resize:vertical; }
+  .imrest { margin:10px 0 0; font-size:13px; font-weight:600; }
   .imlist { max-height:min(46vh,420px); overflow:auto; margin-top:12px; }
   .imlist h2 { font-size:13px; margin:14px 0 2px; }
   .imlist h2:first-child { margin-top:0; }
@@ -2501,9 +2502,9 @@
   .pet { position: fixed; left: 14px; bottom: 10px; width: 156px; z-index: 20; outline: none; user-select: none;
          transition: width .25s, left .25s; }
   .pet svg { display: block; width: 100%; height: auto; overflow: visible; }
-  /* The 40 x 32 idle canvas shares the SVG's 28 x 24 viewBox origin, with room for props. */
+  /* The 40 x 40 idle canvas shares the SVG's 28 x 24 viewBox origin, with room for props. */
   .pet > .idle-act { position: absolute; pointer-events: none; image-rendering: pixelated;
-                     width: calc(100% * 40 / 28); left: calc(-100% * 6 / 28); top: -12.5%; }
+                     width: calc(100% * 40 / 28); left: calc(-100% * 6 / 28); top: calc(-100% * 11 / 24); }
   .pet > .idle-act + svg { visibility: hidden; }
   .pet.hide { visibility: hidden; }
   .pet.lift { z-index: 86; }
@@ -2622,16 +2623,19 @@
   .pet[data-mode="flag"] .x-drip { display: inline; animation: drip 1.4s ease-in infinite; }
   @keyframes drip { 0% { transform: translateY(-2px); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(3px); opacity: 0 } }
   .pet[data-mode="drop"] .x-eHappy, .pet[data-mode="drop"] .pb { animation: none; }
-  .pet .bubble, .pet .quip {
+  :is(.pet, .talk) .bubble, .pet .quip {
     --paper: #fff8e6; color: #321c37; background: var(--paper); white-space: nowrap;
     font: 800 14px/1.4 ui-monospace, monospace; outline: 2px solid #321c37;
     box-shadow: 0 5px #321c37, inset 0 -3px #edc9ac; padding: 7px 10px 9px;
   }
   .pet .bubble { left: 72%; bottom: 86%; z-index: 2; transform-origin: 12px bottom; }
-  .pet .bubble::after { content: ""; position: absolute; left: 8px; bottom: -10px; width: 4px; height: 4px;
+  .pet .bubble.loud { zoom: 1.35; }
+  .talk { position: absolute; }
+  .talk .bubble { position: absolute; left: 0; bottom: 14px; transform-origin: 12px bottom; zoom: 1.9; }
+  :is(.pet, .talk) .bubble::after { content: ""; position: absolute; left: 8px; bottom: -10px; width: 4px; height: 4px;
     background: #321c37; box-shadow: 0 -4px #321c37,0 -8px #321c37,4px -4px #321c37,4px -8px var(--paper),8px -8px #321c37; }
   .pet .quip { padding: 3px 6px 5px; font-size: 12px; }
-  .pet .bubble i { color: #d04567; font-style: normal; margin-left: 6px; }
+  :is(.pet, .talk) .bubble i { color: #d04567; font-style: normal; margin-left: 6px; }
   .pet[data-mode="flag"] .pb { animation: sob .65s steps(8,end) infinite; }
   @keyframes sob { 33% { transform: translateY(.45px) scale(1.025,.975) } 70% { transform: translateY(-.2px) } }
   .pet[data-mode="tidy"] .pb { animation: jump .8s steps(10,end) 1; }
@@ -2639,6 +2643,20 @@
     .pet:is([data-mode="dizzy"], [data-mode="shake"], [data-mode="flag"], [data-mode="drop"], [data-mode="tidy"]) :is(.pb,[class^="x-"]) { animation: none; }
   }
   .pet.land .pb { animation: squish .35s ease-out; }
+  /* past 100 clicks: fed up, then with a hard hat, then bandaged. .staged = it is out, on the stage */
+  .pet[data-mode="fed"] :is(.x-eOpen, .x-eShut) { display: none; }
+  .pet[data-mode="fed"] .x-eFed { display: inline; }
+  .pet[data-mode="fed"]:not([data-gear]) .x-drip { display: inline; animation: drip 1.4s ease-in infinite; }
+  .pet[data-gear="plaster"] .x-plaster, .pet[data-gear="cracked"] .x-crack, .pet:is([data-gear="helmet"], [data-gear="cracked"]) .x-helmet { display: inline; }
+  .pet[data-mode="fed"][data-gear="plaster"] .x-eHurt { display: inline; }
+  .pet[data-mode="fed"][data-gear="plaster"] .x-eFed, .pet.wince[data-mode="fed"] :is(.x-eFed, .x-eHurt) { display: none !important; }
+  .pet.wince[data-mode="fed"] .x-eCry { display: inline; }
+  .pet.staged > svg { visibility: hidden; }
+  .pet .combo .rest { position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; background: var(--hot); transform-origin: left; }
+  #tapStage { position: fixed; inset: 0; z-index: 98; overflow: hidden; }
+  #tapStage.off { pointer-events: none; }
+  #tapStage.grab:not(.off) { cursor: none; } #tapStage.crash { cursor: pointer; }
+  #tapStage canvas { position: absolute; image-rendering: pixelated; }
   /* safe mode on: sunglasses come down, then the shield goes up hard (the screen shakes) */
   .pet[data-mode="safe"] :is(.x-shades, .x-shield, .x-flash) { display: inline; }
   .pet[data-mode="safe"] .x-shades { animation: shadesOn .7s steps(4, end) forwards; }
@@ -3125,17 +3143,19 @@
   #hoopBall.behind { z-index: 2; }
   #hoopBall svg { display: block; overflow: visible; }
   #hoopBall [class^="x-"] { display: none; } #hoopBall .x-eOpen { display: inline; }
-  html:has(#luckScene) { translate: var(--luck-jolt, none); }
+  html:has(#luckScene, #tapStage) { translate: var(--luck-jolt, none); }
   #luckScene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 99; pointer-events: none; image-rendering: pixelated; }
   header .brand { position: relative; }
-  #luckStamp {
+  #luckStamp, #boredStamp {
     position: absolute; left: 0; top: calc(50% + 9px); transform: rotate(-4deg);
     display: flex; gap: 4px; align-items: center; justify-content: center; pointer-events: none;
     width: 101px; height: 17px; border: 2px solid #a43a26; color: #922b1c; background: #ffedbd;
     box-shadow: inset 0 0 0 1px #ffedbd, inset 0 0 0 2px #da834d;
     font: 900 10px/1 Arial, sans-serif; white-space: nowrap; letter-spacing: .02em;
   }
-  #luckStamp svg { shape-rendering: crispEdges; }
+  #boredStamp { left: -5px; width: 126px; border-color: #4a3f9e; color: #41348f; background: #e9e4ff; box-shadow: inset 0 0 0 1px #e9e4ff, inset 0 0 0 2px #9a8ee0; }
+  #luckStamp + #boredStamp, #boredStamp:has(+ #luckStamp) { top: auto; bottom: calc(50% + 9px); transform: rotate(3deg); }
+  :is(#luckStamp, #boredStamp) svg { shape-rendering: crispEdges; }
   /* the football pitch and the bowling lane are drawn in the page (one SVG), people and pins on top */
   #court .field, #court .goal { position: absolute; left: 0; top: 0; z-index: 1; }
   #court .goal { z-index: 3; }
@@ -4109,7 +4129,7 @@ const I18N = {
     others: "{0} small things, {1} in total", todo: "To do",
     weekTitle: "This week at a glance", weekOf: "Week of {0} · {1} in total", prevWeek: "‹ Last week", nextWeek: "Next week ›",
     weekHint: "Click a block to see that screen. Grey blocks are minor activities.", noWeek: "Nothing recorded this week yet.",
-    draft: "Weekly report draft", writingWeek: "Writing this week's summary…", more: "+{0} more", writeWeek: "Write report", rewriteWeek: "Rewrite", copy: "Copy", done: "Done this week", next: "Next week", loadingPage: "Loading", lastTime: "Last time, you did this", earlyNote: "Today has just started, so your last working day is shown.", rateT: "How is DeskMemory doing?", rateSub: "Your rating helps us improve. We won't ask often.", ratePh: "Anything we should do better? (optional)", rateNever: "Don't ask again", rateLater: "Not now", rateThanks: "Thank you!", draftNothing: "Nothing recorded this week yet.", draftNeedsAI: "Sign in to get a weekly report.", dayNeedSignin: "Sign in to get today's summary.", loopsSignin: "Sign in to find to-dos automatically. You can still add them yourself.", signExpired: "Your sign-in has expired. Please sign in again.", draftFailed: "The draft couldn't be generated. Please try again later.", netSrvWait: "Can't reach DeskMemory. It will be generated once the connection is back.", netOffPill: "Offline", netSrvPill: "Service unavailable", netTip: "Offline: recording and search still work. AI features, sign-in and payments need a connection.", netOffMsg: "You're offline. AI features are unavailable.", netSrvMsg: "Can't reach DeskMemory. Try again later.", netLater: "Offline. It will be generated once you're back online.", dayEarly: "Today's summary starts after {1} of activity ({0} so far).", dayEmpty: "No activity yet today.", draftShort: "{0} recorded this week. A report needs at least {1}.", draftReady: "Ready to write this week's report.", draftFew: "Little activity recorded this week.", signinT: "Signing in", safeOnBadge: "Safe mode is on", luckBig: "King of Luck · Today", luckStamp: "KING OF LUCK", dartBull: "Bullseye!", dartMiss: "Miss",
+    draft: "Weekly report draft", writingWeek: "Writing this week's summary…", more: "+{0} more", writeWeek: "Write report", rewriteWeek: "Rewrite", copy: "Copy", done: "Done this week", next: "Next week", loadingPage: "Loading", lastTime: "Last time, you did this", earlyNote: "Today has just started, so your last working day is shown.", rateT: "How is DeskMemory doing?", rateSub: "Your rating helps us improve. We won't ask often.", ratePh: "Anything we should do better? (optional)", rateNever: "Don't ask again", rateLater: "Not now", rateThanks: "Thank you!", draftNothing: "Nothing recorded this week yet.", draftNeedsAI: "Sign in to get a weekly report.", dayNeedSignin: "Sign in to get today's summary.", loopsSignin: "Sign in to find to-dos automatically. You can still add them yourself.", signExpired: "Your sign-in has expired. Please sign in again.", draftFailed: "The draft couldn't be generated. Please try again later.", netSrvWait: "Can't reach DeskMemory. It will be generated once the connection is back.", netOffPill: "Offline", netSrvPill: "Service unavailable", netTip: "Offline: recording and search still work. AI features, sign-in and payments need a connection.", netOffMsg: "You're offline. AI features are unavailable.", netSrvMsg: "Can't reach DeskMemory. Try again later.", netLater: "Offline. It will be generated once you're back online.", dayEarly: "Today's summary starts after {1} of activity ({0} so far).", dayEmpty: "No activity yet today.", draftShort: "{0} recorded this week. A report needs at least {1}.", draftReady: "Ready to write this week's report.", draftFew: "Little activity recorded this week.", signinT: "Signing in", safeOnBadge: "Safe mode is on", luckBig: "King of Luck · Today", boredBig: "King of Boredom · Today", luckStamp: "KING OF LUCK", dartBull: "Bullseye!", dartMiss: "Miss",
     gameSwish: "SWISH!", gameGoal: "GOAL!", gameBlock: "BLOCK", gameSave: "SAVE!", gameIn: "IN!", gameRim: "RIM", gameStrike: "STRIKE!", gameGutter: "GUTTER",
     dartDouble: "Double", dartTriple: "Triple", archBull: "10 · Dead centre!", general: "General", signOutNote: "Your memory stays on this computer. AI needs you signed in.", petLabel: "DeskMemory mascot", combo: "×{0}", welSkip: "Skip", welGo: "Got it", welHi: "Hi! I’m DeskMemory.", welEmpty: "Ready to start recording?", welNext: "Next", winMin: "Minimize", winMax: "Maximize", winRestore: "Restore", winClose: "Close (DeskMemory keeps recording)", followUp: "Ask a follow-up…", chats: "Chats", noChats: "Your conversations show up here.", readAloud: "Read aloud", gallery: "Gallery", nShots: "{0} screenshots", allDay: "All day", allApps: "All apps", noShotsDay: "No pictures from this day.", fit: "Fit", zoomHint: "Scroll or click to zoom, double-click for actual pixels, right-click to zoom out, drag to move", zoomActual: "Actual pixels (1:1)", open: "Open full size", otherThings: "Other things", bits: "Bits and pieces", skipLogin: "Use without an account", offline: "Can't connect to DeskMemory. Check your internet connection and try again.", tryLater: "The service is temporarily unavailable. Please try again later.", loadFail: "The page failed to load.", retry: "Try again", problemsT: "Problems (admin)", problemsNote: "Only admins see this window. Users never see these: the app carries on.", noProblems: "No problems so far.", firstWelcome: "Welcome to DeskMemory", firstWelcomeSub: "Find screens, files and pages you’ve seen on this computer.", welcome: "Welcome back", welcomeSub: "Sign in to ask AI about your day.", google: "Continue with Google", orEmail: "or with your email", emailL: "Email", passwordL: "Password", signInBtn: "Sign in", forgot: "Forgot password?", newHere: "Create a free account", createAcct: "Create an account", haveAcct: "Already have an account?", signupTitle: "Create your account", signupSub: "We'll send a 6-digit code to verify your email.", forgotTitle: "Reset your password", forgotSub: "We'll email you a 6-digit code.", sendCode: "Send code", codeSent: "We sent a code to {0}. It works for 10 minutes.", codeL: "Code from the email", newPw: "New password", pwRule: "At least 8 characters", totpL: "Code from your authenticator app", setPw: "Set password and sign in", back: "Back", googleNote: "Google shares only your email address with us.", secT: "Account and security", pwT: "Password", pwNone: "You sign in with Google. Add a password to also sign in with your email.", addPw: "Add password", curPw: "Current password", changePw: "Change password", pwChanged: "Password changed. Your other computers are signed out.", twoT: "Two-step sign-in (optional)", twoNote: "Also asks for a 6-digit code from an authenticator app when you sign in.", twoOn: "On · {0} backup codes left", twoSetup: "Turn on", twoScan: "1. Scan this with your authenticator app, or type in the key below it.", twoType: "2. Type the 6-digit code the app shows.", twoBackup: "Save these backup codes. Each works once if you lose your phone. Shown only once.", twoOff: "Turn off", copyCodes: "Copy codes",
     recT: "Recording", recNow: "Recording · {0} kept since it started", recPaused: "Paused", recOff: "This window wasn't opened from the tray, so recording can't be controlled here.", pauseRec: "Pause recording", resumeRec: "Resume recording", safeT: "Safe mode", privRecT: "Record private browser windows", privRecNote: "Off by default: InPrivate and Incognito windows aren't recorded.", safeNote: "Skips password managers and hides card numbers, passwords and codes.", safeGood: "Card numbers, passwords, keys and one-time codes are masked before saving.", safeBad: "Masked information can't be looked up later.", autoT: "Start with Windows (recommended)", backupT: "Backup", backupNow: "Back up now", backingUp: "Backing up…", backedUp: "Backed up to {0}", noBackupPlace: "No backup location set: sign in to turn on Drive backup, or choose a backup folder.", recovT: "Recovery code", recovOk: "Set up. Your data can be opened on a new computer.", recovNo: "Not set up: your data can't be opened on a new computer.", recovGo: "Set up recovery code", troubleT: "Troubleshooting", openFolder: "Open data folder", openLog: "Open log",
@@ -4376,7 +4396,7 @@ proOnly: "Pro feature", upT: "This is a Pro feature", upSub: "Recording, local s
     others: "还有 {0} 件小事，一共 {1}", todo: "待办",
     weekTitle: "本周时间分布", weekOf: "{0} 这一周 · 共 {1}", prevWeek: "‹ 上周", nextWeek: "下周 ›",
     weekHint: "点击色块查看当时的屏幕，灰色为零碎事项。", noWeek: "这周还没有记录。",
-    draft: "周报草稿", writingWeek: "正在生成本周总结…", more: "其他 {0} 件", writeWeek: "写周报", rewriteWeek: "重写", copy: "复制", done: "本周完成", next: "下周计划", loadingPage: "正在加载", lastTime: "上次你做了这些", earlyNote: "今天刚开始，先显示上一个工作日的内容。", rateT: "DeskMemory 用得怎么样？", rateSub: "你的评分对我们很重要，我们不会频繁询问。", ratePh: "有什么想让我们改进的？（可选）", rateNever: "不再询问", rateLater: "以后再说", rateThanks: "谢谢你！", draftNothing: "本周暂无记录。", draftNeedsAI: "登录后可生成周报。", dayNeedSignin: "登录后可生成今日小结。", loopsSignin: "登录后可自动识别待办，你仍可手动添加。", signExpired: "登录已过期，请重新登录。", draftFailed: "草稿生成失败，请稍后重试。", netSrvWait: "无法连接服务，恢复后自动生成。", netOffPill: "离线", netSrvPill: "服务不可用", netTip: "离线时可正常录制和搜索；AI 功能、登录和付费需联网。", netOffMsg: "网络已断开，AI 功能暂不可用。", netSrvMsg: "无法连接 DeskMemory 服务，请稍后重试。", netLater: "网络已断开，联网后自动生成。", dayEarly: "今日记录满 {1}后生成小结（已记录 {0}）。", dayEmpty: "今日暂无记录。", draftShort: "本周已记录 {0}，满 {1}后可生成周报。", draftReady: "可以生成本周周报了。", draftFew: "本周记录较少。", signinT: "登录方式", safeOnBadge: "安全模式已打开", luckBig: "运气之王 of Today", luckStamp: "运气之王", dartBull: "正中靶心！", dartMiss: "没中",
+    draft: "周报草稿", writingWeek: "正在生成本周总结…", more: "其他 {0} 件", writeWeek: "写周报", rewriteWeek: "重写", copy: "复制", done: "本周完成", next: "下周计划", loadingPage: "正在加载", lastTime: "上次你做了这些", earlyNote: "今天刚开始，先显示上一个工作日的内容。", rateT: "DeskMemory 用得怎么样？", rateSub: "你的评分对我们很重要，我们不会频繁询问。", ratePh: "有什么想让我们改进的？（可选）", rateNever: "不再询问", rateLater: "以后再说", rateThanks: "谢谢你！", draftNothing: "本周暂无记录。", draftNeedsAI: "登录后可生成周报。", dayNeedSignin: "登录后可生成今日小结。", loopsSignin: "登录后可自动识别待办，你仍可手动添加。", signExpired: "登录已过期，请重新登录。", draftFailed: "草稿生成失败，请稍后重试。", netSrvWait: "无法连接服务，恢复后自动生成。", netOffPill: "离线", netSrvPill: "服务不可用", netTip: "离线时可正常录制和搜索；AI 功能、登录和付费需联网。", netOffMsg: "网络已断开，AI 功能暂不可用。", netSrvMsg: "无法连接 DeskMemory 服务，请稍后重试。", netLater: "网络已断开，联网后自动生成。", dayEarly: "今日记录满 {1}后生成小结（已记录 {0}）。", dayEmpty: "今日暂无记录。", draftShort: "本周已记录 {0}，满 {1}后可生成周报。", draftReady: "可以生成本周周报了。", draftFew: "本周记录较少。", signinT: "登录方式", safeOnBadge: "安全模式已打开", luckBig: "运气之王 of Today", boredBig: "无聊之王 of Today", luckStamp: "运气之王", dartBull: "正中靶心！", dartMiss: "没中",
     gameSwish: "进球！", gameGoal: "进球！", gameBlock: "被挡住了", gameSave: "被扑出", gameIn: "投进了！", gameRim: "碰到桶沿", gameStrike: "全倒！", gameGutter: "落沟了",
     dartDouble: "双倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "通用", signOutNote: "记忆仍保留在本机，使用 AI 需要登录。", petLabel: "DeskMemory 小脑袋", combo: "×{0}", welSkip: "跳过", welGo: "知道了", welHi: "嗨，我是 DeskMemory！", welEmpty: "现在开始记录吗？", welNext: "下一步", winMin: "最小化", winMax: "最大化", winRestore: "还原", winClose: "关闭（DeskMemory 会继续在后台记录）", followUp: "继续追问…", chats: "对话", noChats: "你和 AI 的对话会出现在这里。", readAloud: "朗读", gallery: "截图库", nShots: "{0} 张截图", allDay: "全天", allApps: "全部程序", noShotsDay: "这一天没有截图。", fit: "适应窗口", zoomHint: "滚轮缩放，单击放大，双击查看原始像素，右键缩小，按住拖动", zoomActual: "原始像素 (1:1)", open: "打开大图", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登录，直接使用", offline: "无法连接 DeskMemory 服务，请检查网络后重试。", tryLater: "服务暂时出现问题，请稍后重试。", loadFail: "页面加载失败。", retry: "再试一次", problemsT: "问题（管理员）", problemsNote: "只有管理员能看到这个窗口。普通用户永远看不到这些，app 会照常运行。", noProblems: "目前没有问题。", firstWelcome: "欢迎使用 DeskMemory", firstWelcomeSub: "搜一个词，找回看过的画面、文件和网页。", welcome: "欢迎回来", welcomeSub: "登录后即可使用 AI 问答。", google: "用 Google 继续", orEmail: "或者用邮箱", emailL: "邮箱", passwordL: "密码", signInBtn: "登录", forgot: "忘记密码？", newHere: "免费创建账号", createAcct: "创建账号", haveAcct: "已经有账号了？", signupTitle: "创建你的账号", signupSub: "我们将向你的邮箱发送 6 位验证码，用于确认邮箱。", forgotTitle: "重设密码", forgotSub: "我们将向你的邮箱发送 6 位验证码。", sendCode: "发送验证码", codeSent: "验证码已发到 {0}，10 分钟内有效。", codeL: "邮件里的验证码", newPw: "新密码", pwRule: "至少 8 个字符", totpL: "验证器 App 里的验证码", setPw: "设置密码并登录", back: "返回", googleNote: "Google 只会告诉我们你的邮箱地址。", secT: "账号与安全", pwT: "密码", pwNone: "你当前使用 Google 登录。添加密码后，也可以使用邮箱登录。", addPw: "添加密码", curPw: "当前密码", changePw: "修改密码", pwChanged: "密码已修改，其他电脑上的登录已退出。", twoT: "两步登录（可选）", twoNote: "登录时还需输入验证器 App 的 6 位验证码。", twoOn: "已开启 · 还剩 {0} 个备用码", twoSetup: "开启", twoScan: "1. 用验证器 App 扫这个二维码，或者手动输入下面的密钥。", twoType: "2. 输入 App 里显示的 6 位数字。", twoBackup: "请保存这些备用码。手机丢失时每个可用一次，仅显示一次。", twoOff: "关闭", copyCodes: "复制备用码",
     recT: "录制", recNow: "正在录制 · 本次启动以来存了 {0} 屏", recPaused: "已暂停", recOff: "当前窗口未从托盘启动，无法在此控制录制。", pauseRec: "暂停录制", resumeRec: "继续录制", safeT: "安全模式", privRecT: "录制无痕窗口", privRecNote: "默认关闭：不录制 InPrivate、无痕等隐私窗口。", safeNote: "不录密码管理器，遮盖卡号、密码和验证码。", safeGood: "保存前自动遮盖卡号、密码、密钥和验证码。", safeBad: "之后无法查询这些被遮盖的信息。", autoT: "开机自动启动（推荐）", backupT: "备份", backupNow: "立即备份", backingUp: "正在备份……", backedUp: "已备份到 {0}", noBackupPlace: "尚未设置备份位置：请登录后开启 Drive 备份，或选择备份文件夹。", recovT: "恢复码", recovOk: "已设置，更换电脑后仍可打开你的数据。", recovNo: "尚未设置：更换电脑后将无法打开你的数据。", recovGo: "设置恢复码", troubleT: "排查问题", openFolder: "打开数据文件夹", openLog: "打开日志",
@@ -4643,7 +4663,7 @@ proOnly: "Pro 功能", upT: "这是 Pro 功能", upSub: "录制、本地搜索�
     others: "還有 {0} 件小事，一共 {1}", todo: "待辦",
     weekTitle: "本週時間分佈", weekOf: "{0} 這一週 · 共 {1}", prevWeek: "‹ 上週", nextWeek: "下週 ›",
     weekHint: "點選色塊檢視當時的螢幕，灰色為零碎事項。", noWeek: "這週還沒有紀錄。",
-    draft: "週報草稿", writingWeek: "正在生成本週總結…", more: "其他 {0} 件", writeWeek: "寫週報", rewriteWeek: "重寫", copy: "複製", done: "本週完成", next: "下週計畫", loadingPage: "正在載入", lastTime: "上次你做了這些", earlyNote: "今天剛開始，先顯示上一個工作日的內容。", rateT: "DeskMemory 用得怎麼樣？", rateSub: "你的評分對我們很重要，我們不會頻繁詢問。", ratePh: "有什麼想讓我們改進的？（可选）", rateNever: "不再詢問", rateLater: "以後再說", rateThanks: "謝謝你！", draftNothing: "本週暫無記錄。", draftNeedsAI: "登入後可產生週報。", dayNeedSignin: "登入後可產生今日小結。", loopsSignin: "登入後可自動識別待辦，你仍可手動新增。", signExpired: "登入已過期，請重新登入。", draftFailed: "草稿生成失敗，請稍後重試。", netSrvWait: "無法連線服務，恢復後自動產生。", netOffPill: "離線", netSrvPill: "服務無法使用", netTip: "離線時可正常錄製和搜尋；AI 功能、登入和付費需連網。", netOffMsg: "網路已中斷，AI 功能暫不可用。", netSrvMsg: "無法連線 DeskMemory 服務，請稍後重試。", netLater: "網路已中斷，連網後自動產生。", dayEarly: "今日記錄滿 {1}後產生小結（已記錄 {0}）。", dayEmpty: "今日尚無記錄。", draftShort: "本週已記錄 {0}，滿 {1}後可產生週報。", draftReady: "可以生成本週週報了。", draftFew: "本週記錄較少。", signinT: "登入方式", safeOnBadge: "安全模式已開啟", luckBig: "運氣之王 of Today", luckStamp: "運氣之王", dartBull: "正中靶心！", dartMiss: "沒中",
+    draft: "週報草稿", writingWeek: "正在生成本週總結…", more: "其他 {0} 件", writeWeek: "寫週報", rewriteWeek: "重寫", copy: "複製", done: "本週完成", next: "下週計畫", loadingPage: "正在載入", lastTime: "上次你做了這些", earlyNote: "今天剛開始，先顯示上一個工作日的內容。", rateT: "DeskMemory 用得怎麼樣？", rateSub: "你的評分對我們很重要，我們不會頻繁詢問。", ratePh: "有什麼想讓我們改進的？（可选）", rateNever: "不再詢問", rateLater: "以後再說", rateThanks: "謝謝你！", draftNothing: "本週暫無記錄。", draftNeedsAI: "登入後可產生週報。", dayNeedSignin: "登入後可產生今日小結。", loopsSignin: "登入後可自動識別待辦，你仍可手動新增。", signExpired: "登入已過期，請重新登入。", draftFailed: "草稿生成失敗，請稍後重試。", netSrvWait: "無法連線服務，恢復後自動產生。", netOffPill: "離線", netSrvPill: "服務無法使用", netTip: "離線時可正常錄製和搜尋；AI 功能、登入和付費需連網。", netOffMsg: "網路已中斷，AI 功能暫不可用。", netSrvMsg: "無法連線 DeskMemory 服務，請稍後重試。", netLater: "網路已中斷，連網後自動產生。", dayEarly: "今日記錄滿 {1}後產生小結（已記錄 {0}）。", dayEmpty: "今日尚無記錄。", draftShort: "本週已記錄 {0}，滿 {1}後可產生週報。", draftReady: "可以生成本週週報了。", draftFew: "本週記錄較少。", signinT: "登入方式", safeOnBadge: "安全模式已開啟", luckBig: "運氣之王 of Today", boredBig: "無聊之王 of Today", luckStamp: "運氣之王", dartBull: "正中靶心！", dartMiss: "沒中",
     gameSwish: "進球！", gameGoal: "進球！", gameBlock: "被擋住了", gameSave: "被撲出", gameIn: "投進了！", gameRim: "碰到桶沿", gameStrike: "全倒！", gameGutter: "落溝了",
     dartDouble: "雙倍", dartTriple: "三倍", archBull: "10 · 正中靶心！", general: "一般", signOutNote: "記憶仍保留在本機，使用 AI 需要登入。", petLabel: "DeskMemory 小腦袋", combo: "×{0}", welSkip: "跳過", welGo: "知道了", welHi: "嗨，我是 DeskMemory！", welEmpty: "現在開始記錄嗎？", welNext: "下一步", winMin: "最小化", winMax: "最大化", winRestore: "還原", winClose: "關閉（DeskMemory 會繼續在背景記錄）", followUp: "繼續追問…", chats: "對話", noChats: "你和 AI 的對話會出現在這裡。", readAloud: "朗讀", gallery: "截圖庫", nShots: "{0} 張截圖", allDay: "全天", allApps: "全部程式", noShotsDay: "這一天沒有截圖。", fit: "適應視窗", zoomHint: "滾輪縮放，按一下放大，按兩下查看原始像素，右鍵縮小，按住拖動", zoomActual: "原始像素 (1:1)", open: "開啟大圖", otherThings: "其他事情", bits: "零碎的小事", skipLogin: "先不登入，直接使用", offline: "無法連線 DeskMemory 服務，請檢查網路後重試。", tryLater: "服務暫時出現問題，請稍後重試。", loadFail: "頁面載入失敗。", retry: "再試一次", problemsT: "問題（管理員）", problemsNote: "只有管理員能看到這個視窗。一般使用者永遠看不到這些，app 會照常運作。", noProblems: "目前沒有問題。", firstWelcome: "歡迎使用 DeskMemory", firstWelcomeSub: "搜尋一個詞，找回看過的畫面、檔案和網頁。", welcome: "歡迎回來", welcomeSub: "登入後即可使用 AI 問答。", google: "用 Google 繼續", orEmail: "或者用電子郵件", emailL: "電子郵件", passwordL: "密碼", signInBtn: "登入", forgot: "忘記密碼？", newHere: "免費建立帳號", createAcct: "建立帳號", haveAcct: "已經有帳號了？", signupTitle: "建立你的帳號", signupSub: "我們將向你的郵箱傳送 6 位驗證碼，用於確認郵箱。", forgotTitle: "重設密碼", forgotSub: "我們將向你的郵箱傳送 6 位驗證碼。", sendCode: "傳送驗證碼", codeSent: "驗證碼已寄到 {0}，10 分鐘內有效。", codeL: "郵件裡的驗證碼", newPw: "新密碼", pwRule: "至少 8 個字元", totpL: "驗證器 App 裡的驗證碼", setPw: "設定密碼並登入", back: "返回", googleNote: "Google 只會告訴我們你的電子郵件地址。", secT: "帳號與安全", pwT: "密碼", pwNone: "你當前使用 Google 登入。新增密碼後，也可以使用郵箱登入。", addPw: "新增密碼", curPw: "目前密碼", changePw: "修改密碼", pwChanged: "密碼已修改，其他電腦上的登入已登出。", twoT: "兩步登入（選填）", twoNote: "登入時還需輸入驗證器 App 的 6 位驗證碼。", twoOn: "已開啟 · 還剩 {0} 個備用碼", twoSetup: "開啟", twoScan: "1. 用驗證器 App 掃這個 QR 碼，或者手動輸入下面的金鑰。", twoType: "2. 輸入 App 裡顯示的 6 位數字。", twoBackup: "請儲存這些備用碼。手機遺失時每個可用一次，僅顯示一次。", twoOff: "關閉", copyCodes: "複製備用碼",
     recT: "錄製", recNow: "正在錄製 · 本次啟動以來存了 {0} 屏", recPaused: "已暫停", recOff: "當前視窗未從托盤啟動，無法在此控制錄製。", pauseRec: "暫停錄製", resumeRec: "繼續錄製", safeT: "安全模式", privRecT: "錄製無痕視窗", privRecNote: "預設關閉：不錄製 InPrivate、無痕等隱私視窗。", safeNote: "不錄密碼管理器，遮蓋卡號、密碼和驗證碼。", safeGood: "儲存前自動遮蓋卡號、密碼、金鑰和驗證碼。", safeBad: "之後無法查詢這些被遮蓋的資訊。", autoT: "開機自動啟動（推薦）", backupT: "備份", backupNow: "立即備份", backingUp: "正在備份……", backedUp: "已備份到 {0}", noBackupPlace: "尚未設定備份位置：請登入後開啟 Drive 備份，或選擇備份資料夾。", recovT: "復原碼", recovOk: "已設定，更換電腦後仍可開啟你的資料。", recovNo: "尚未設定：更換電腦後將無法開啟你的資料。", recovGo: "設定復原碼", troubleT: "排查問題", openFolder: "打開資料夾", openLog: "打開日誌",
@@ -4916,6 +4936,7 @@ const IMPORT_TEXT = {
     imFree: "Importing doesn’t use Credits",
     imFound: "Memories found: {0}",
     imFrom: "From {0}. Clear any you don’t want. Click the text to edit it.",
+    imRest: "This answer doesn’t seem finished. Ask it to continue and copy again. The rest is added here.",
     imFromOther: "another AI",
     imK_me: "About me",
     imK_preference: "Preferences",
@@ -5020,7 +5041,7 @@ const IMPORT_TEXT = {
     imHiTodo: "To-dos and calendar",
     imNoTodo: "No to-dos yet",
     imNoTodoGo: "Bring in the ones you have",
-    imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
+    imPrompt: "I've started using DeskMemory, and its AI has a memory too. Please write down everything you know about me, so that it understands what kind of person I am from day one. Be as complete as you can. There is no length limit. This is my own information, and I'll read through it before I import it.\n\n## Look back first\nGo through everything you can see: saved memories, custom instructions and profile, your summary of me, past chats and project instructions. If you can search past chats, search several times with different words for each of the 16 areas below before you start writing.\n\n## The 16 areas\nGo through them in order and cover each one in full. Skip what you don't know. The word in brackets is the kind each line starts with.\n1. Basics (me): what to call me, pronouns, age or birthday, the city I live in, where I'm from, time zone, languages, who I live with\n2. Education and work (me): degrees, field, job, company, industry, responsibilities, skills, earlier jobs, what I know well and where I'm a beginner\n3. Daily life (me): routine, habits, weekly commitments, home, car, pets, places I often go\n4. Health and food (me): allergies, what I don't eat, conditions, medication, exercise, sleep, accessibility needs\n5. Personality and views (me): how I decide, what I value and believe in, what motivates me, what annoys me, strengths and weaknesses, sense of humor, how I talk and write\n6. Life events and dates (me): birthdays, anniversaries, graduation, moves, job changes, with their dates\n7. Lately (me): what keeps me busy, what I worry about, what I look forward to\n8. Devices and tools (me): computer, phone, operating system, apps, services and programming languages, with models\n9. Interests (preference): music, films and shows, books, games, sports, collections, what I like and what I don't\n10. Food, clothes and shopping (preference): tastes, favorite places, brands, style and sizes, what matters when I buy, budgets\n11. Travel and design (preference): where I've been, where I want to go, how I like to travel, colors and styles I like\n12. How to answer me (preference): language, tone, length, format, level of detail, what comes first, what I corrected you on, what you should always or never do, in my own words. Start each of these lines with \"In answers to me\"\n13. People around me (person): family, partner, children, friends, colleagues, clients, teachers. For each: name, relationship, birthday, job, where they live, likes, what they don't eat, how they are doing, what happened between us. Several lines per person are fine\n14. What I'm working on (project): for each, the goal, status, deadline, people, tools, decisions and the reasons, what is stuck, next step\n15. Goals and plans (project): long-term goals, what I'm learning, what comes next, what I tried and how it went\n16. Anything else (other): topics I keep coming back to, my opinions, what I often ask you for, and anything a new assistant should know\n\n## How to write\n- One fact per line, at most 35 words. Don't start with \"The user\".\n- Each line must make sense on its own a year from now: names and full dates, no \"he\" or \"next week\".\n- In the language I usually write to you in. Keep my wording, and copy names, numbers and units exactly.\n- Write down as much as you know. Dozens to hundreds of lines are normal. Don't summarize, don't merge, don't pick only the important ones. Include things I mentioned once, but not one-off trivia like a weather question.\n- If something changed, write how it is now.\n- Include what you can tell from several chats, with \"(inferred)\" at the end. Nothing without a basis, and nothing made up to fill the list.\n- Health, beliefs, politics, relationships and money: only what I said myself, never inferred.\n- No passwords, codes, keys, ID numbers or card numbers.\n\n## Format\n- Put everything in one code block, directly in your answer, not in a file or canvas.\n- The first line of the code block is only DESKMEMORY-MEMORY-1. Then one fact per line: kind | date | content\n- For the kind, use only these five words: me, preference, person, project, other. The date is the day I told you, as YYYY-MM-DD or YYYY-MM. Leave it empty if you don't know. No headings or numbering.\n- When you're done, check all 16 areas once more and add what you missed. Then write only DESKMEMORY-END as the last line.\n- If it doesn't fit in one answer, close the code block after a complete line, without DESKMEMORY-END, and tell me there is more. When I say \"continue\", open another code block, again with DESKMEMORY-MEMORY-1 as its first line, and go on with the rest."
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
@@ -5052,6 +5073,7 @@ const IMPORT_TEXT = {
     imFree: "导入不扣点数",
     imFound: "找到 {0} 条记忆",
     imFrom: "来自 {0}。取消勾选不想要的，也可以点文字修改。",
+    imRest: "这份回答好像还没写完。让它继续，再复制一次，会自动加进来。",
     imFromOther: "其他 AI",
     imK_me: "关于我",
     imK_preference: "偏好",
@@ -5156,7 +5178,7 @@ const IMPORT_TEXT = {
     imHiTodo: "待办和日历",
     imNoTodo: "还没有待办",
     imNoTodoGo: "把以前的带过来",
-    imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
+    imPrompt: "我开始用 DeskMemory 了，它的 AI 也有记忆。请把你对我的全部了解写下来，让它从第一天就知道我是个什么样的人。越全面越好，篇幅不限。这是我自己的资料，导入前我会先看一遍。\n\n## 先回顾，再动笔\n把你能看到的都看一遍：保存的记忆、自定义指令和个人资料、你对我的总结、以前的聊天、项目里的说明。如果能搜索以前的聊天，下面 16 类每一类都换几种说法多搜几次，再开始写。\n\n## 要写的 16 类\n按顺序一类一类写，每一类都写全，不知道的跳过。括号里的英文是每条开头要写的类别。\n1. 基本情况（me）：怎么称呼我、性别、年龄或生日、住在哪个城市、老家、时区、会说的语言、和谁一起住\n2. 学习和工作（me）：学历、专业、职业、公司、行业、职责、技能、以前的工作，哪些方面很懂，哪些还是新手\n3. 日常生活（me）：作息、习惯、每周固定的安排、房子、车、宠物、常去的地方\n4. 身体和饮食（me）：过敏、忌口、身体状况、用药、运动、睡眠，行动、视力或听力上的不便\n5. 性格和想法（me）：怎么做决定、看重什么、相信什么、什么让我有动力、什么让我烦、优点和弱点、幽默感、说话和写东西的习惯\n6. 经历和重要日子（me）：生日、纪念日、毕业、搬家、换工作这类，写明时间\n7. 近况（me）：最近在忙什么、操心什么、期待什么\n8. 设备和工具（me）：电脑、手机、系统、常用的软件、服务和编程语言，写明型号\n9. 兴趣爱好（preference）：音乐、影视、书、游戏、运动、收藏，喜欢哪些，不喜欢哪些\n10. 吃穿用（preference）：口味、常去的店、品牌、穿衣风格和尺码、买东西看重什么、预算\n11. 旅行和审美（preference）：去过哪、想去哪、喜欢怎么玩，喜欢的颜色和设计风格\n12. 怎么回答我（preference）：语言、语气、长短、格式、讲多细、先说什么，我纠正过你什么，我要你一直做或者不要做什么，用我的原话。这一类每条都以「回答我时」开头\n13. 身边的人（person）：家人、伴侣、孩子、朋友、同事、客户、老师等。每个人的名字、和我的关系、生日、工作、住在哪、喜好、忌口、近况、我们之间的事，一个人可以写很多条\n14. 正在做的事（project）：每件事的目标、进展、期限、一起做的人、用的工具、做过的决定和原因、卡在哪里、下一步\n15. 目标和计划（project）：长期目标、正在学的东西、接下来的打算，试过什么办法、结果怎样\n16. 其他（other）：反复聊到的话题、我的观点、经常让你帮的忙，还有一个新助手应该知道的任何事\n\n## 怎么写\n- 一条只写一件事，不超过 80 个字，开头不用写「用户」。\n- 每条在一年以后单独看也能看懂：写清楚人名和具体日期，不写「他」「下周」这种说法。\n- 用我平时和你聊天的语言。尽量用我的原话，名字、数字、单位照抄。\n- 知道多少写多少，几十条到几百条都正常。不要总结，不要合并，不要只挑重要的。只提过一次的也写，问天气这种一次性的小事不用写。\n- 变过的事，写最新的情况。\n- 从多次聊天里看出来的也写，句末加「（推测）」。没有依据的不写，不要为了凑数编。\n- 健康、信仰、政治、感情和钱，只写我自己说过的，不要推测。\n- 不要写密码、验证码、密钥、证件号和银行卡号。\n\n## 格式\n- 全部放进一个代码块，直接写在回答里，不要做成文件或画布。\n- 代码块第一行只写 DESKMEMORY-MEMORY-1，之后每行一条：类别 | 日期 | 内容\n- 类别只用 me、preference、person、project、other 这五个词。日期是我告诉你的那天，写 YYYY-MM-DD 或 YYYY-MM，不知道就空着。不要加标题和序号。\n- 写完对照 16 类检查一遍，漏掉的补在后面。全部写完后，最后一行只写 DESKMEMORY-END。\n- 一次写不完，就在写完一条后结束代码块，不写 DESKMEMORY-END，告诉我还没写完。我说「继续」，你再开一个代码块，第一行还是 DESKMEMORY-MEMORY-1，接着写剩下的。"
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
@@ -5188,6 +5210,7 @@ const IMPORT_TEXT = {
     imFree: "匯入不扣點數",
     imFound: "找到 {0} 項記憶",
     imFrom: "來自 {0}。取消勾選不想要的，也可以點文字修改。",
+    imRest: "這份回答好像還沒寫完。讓它繼續，再複製一次，會自動加進來。",
     imFromOther: "其他 AI",
     imK_me: "關於我",
     imK_preference: "偏好",
@@ -5292,7 +5315,7 @@ const IMPORT_TEXT = {
     imHiTodo: "待辦和行事曆",
     imNoTodo: "還沒有待辦",
     imNoTodoGo: "把以前的帶過來",
-    imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
+    imPrompt: "我開始用 DeskMemory 了，它的 AI 也有記憶。請把你對我的全部了解寫下來，讓它從第一天就知道我是個什麼樣的人。越全面越好，篇幅不限。這是我自己的資料，匯入前我會先看一遍。\n\n## 先回顧，再動筆\n把你能看到的都看一遍：儲存的記憶、自訂指令和個人資料、你對我的總結、以前的聊天、專案裡的說明。如果能搜尋以前的聊天，下面 16 類每一類都換幾種說法多搜幾次，再開始寫。\n\n## 要寫的 16 類\n按順序一類一類寫，每一類都寫全，不知道的跳過。括號裡的英文是每條開頭要寫的類別。\n1. 基本情況（me）：怎麼稱呼我、性別、年齡或生日、住在哪個城市、老家、時區、會說的語言、和誰一起住\n2. 學習和工作（me）：學歷、科系、職業、公司、產業、職責、技能、以前的工作，哪些方面很懂，哪些還是新手\n3. 日常生活（me）：作息、習慣、每週固定的安排、房子、車、寵物、常去的地方\n4. 身體和飲食（me）：過敏、忌口、身體狀況、用藥、運動、睡眠，行動、視力或聽力上的不便\n5. 個性和想法（me）：怎麼做決定、看重什麼、相信什麼、什麼讓我有動力、什麼讓我煩、優點和弱點、幽默感、說話和寫東西的習慣\n6. 經歷和重要日子（me）：生日、紀念日、畢業、搬家、換工作這類，寫明時間\n7. 近況（me）：最近在忙什麼、擔心什麼、期待什麼\n8. 裝置和工具（me）：電腦、手機、系統、常用的軟體、服務和程式語言，寫明型號\n9. 興趣愛好（preference）：音樂、影劇、書、遊戲、運動、收藏，喜歡哪些，不喜歡哪些\n10. 吃穿用（preference）：口味、常去的店、品牌、穿衣風格和尺寸、買東西看重什麼、預算\n11. 旅行和審美（preference）：去過哪、想去哪、喜歡怎麼玩，喜歡的顏色和設計風格\n12. 怎麼回答我（preference）：語言、語氣、長短、格式、講多細、先說什麼，我糾正過你什麼，我要你一直做或者不要做什麼，用我的原話。這一類每條都以「回答我時」開頭\n13. 身邊的人（person）：家人、伴侶、孩子、朋友、同事、客戶、老師等。每個人的名字、和我的關係、生日、工作、住在哪、喜好、忌口、近況、我們之間的事，一個人可以寫很多條\n14. 正在做的事（project）：每件事的目標、進度、期限、一起做的人、用的工具、做過的決定和原因、卡在哪裡、下一步\n15. 目標和計畫（project）：長期目標、正在學的東西、接下來的打算，試過什麼辦法、結果怎樣\n16. 其他（other）：反覆聊到的話題、我的觀點、經常請你幫的忙，還有一個新助理應該知道的任何事\n\n## 怎麼寫\n- 一條只寫一件事，不超過 80 個字，開頭不用寫「使用者」。\n- 每條在一年以後單獨看也能看懂：寫清楚人名和具體日期，不寫「他」「下週」這種說法。\n- 用我平時和你聊天的語言。盡量用我的原話，名字、數字、單位照抄。\n- 知道多少寫多少，幾十條到幾百條都正常。不要總結，不要合併，不要只挑重要的。只提過一次的也寫，問天氣這種一次性的小事不用寫。\n- 變過的事，寫最新的情況。\n- 從多次聊天裡看出來的也寫，句尾加「（推測）」。沒有依據的不寫，不要為了湊數編。\n- 健康、信仰、政治、感情和錢，只寫我自己說過的，不要推測。\n- 不要寫密碼、驗證碼、金鑰、證件號碼和信用卡號。\n\n## 格式\n- 全部放進一個程式碼區塊，直接寫在回答裡，不要做成檔案或畫布。\n- 程式碼區塊第一行只寫 DESKMEMORY-MEMORY-1，之後每行一條：類別 | 日期 | 內容\n- 類別只用 me、preference、person、project、other 這五個詞。日期是我告訴你的那天，寫 YYYY-MM-DD 或 YYYY-MM，不知道就空著。不要加標題和序號。\n- 寫完對照 16 類檢查一遍，漏掉的補在後面。全部寫完後，最後一行只寫 DESKMEMORY-END。\n- 一次寫不完，就在寫完一條後結束程式碼區塊，不寫 DESKMEMORY-END，告訴我還沒寫完。我說「繼續」，你再開一個程式碼區塊，第一行還是 DESKMEMORY-MEMORY-1，接著寫剩下的。"
   },
 };
 for (const [lang, words] of Object.entries(IMPORT_TEXT)) Object.assign(I18N[lang], words);
@@ -9309,6 +9332,14 @@ function importGuide(pick, back = importClose) {
   $("imBack").onclick = back;
   $("imNow").onclick = () => importStart(on);
 }
+// Looks at the clipboard now and then while this step is open, until an answer is there that `take` wants.
+function importLook(run, take) {
+  clearTimeout(imTimer);
+  imTimer = setTimeout(async () => {
+    const r = importOpen(run) && await api("/api/import", { action:"clipboard" }).catch(() => null);
+    if (importOpen(run) && !(r?.items?.length && take(r))) importLook(run, take);
+  }, 1200);
+}
 function importAI(from = "") {
   let source = "";
   imReturn = from;                         // "memory": opened from the AI memory window, so back to there
@@ -9319,14 +9350,6 @@ function importAI(from = "") {
     ${step(2, "imS2", "imS2Note")}${step(3, "imS3", "imS3Note")}
     <div class="imwait"><span id="imState" role="status">${t("imChoose")}</span><button class="btn sm" id="imPaste">${t("imPaste")}</button></div>
     <div class="imfoot"><span class="meta imnote">${t("imFree")}</span><button class="btn" id="imBack">${t("back")}</button></div>`);
-  const look = async () => {
-    if (!importOpen(run)) return;
-    const r = await api("/api/import", { action:"clipboard" }).catch(() => null);
-    if (!importOpen(run)) return;
-    if (r?.items?.length) return importPreview(r, source);
-    clearTimeout(imTimer);
-    imTimer = setTimeout(look, 1200);
-  };
   $("modalBody").querySelectorAll("[data-ai]").forEach(b => b.onclick = async () => {
     source = b.dataset.ai;
     $("modalBody").querySelectorAll("[data-ai]").forEach(x => { x.classList.toggle("dark", x === b); x.setAttribute("aria-pressed", x === b); });
@@ -9336,8 +9359,7 @@ function importAI(from = "") {
     toast(t("copied"));
     $("imState").textContent = t("imWait");
     if (IM_AI[source][1]) openExternal(IM_AI[source][1]);
-    clearTimeout(imTimer);
-    imTimer = setTimeout(look, 1200);
+    importLook(run, r => (importPreview(r, source), true));
   });
   $("imBack").onclick = () => imReturn ? memoryBox() : importHub();
   $("imPaste").onclick = () => importPaste(source || "other");
@@ -9359,13 +9381,14 @@ function importPaste(source) {
 }
 function importPreview(found, source) {
   const items = found.items;
-  const row = (x, i) => `<div class="imitem"><input type="checkbox" data-i="${i}" ${x.have || x.cut ? "" : "checked"} aria-labelledby="imx${i}">
-    <span id="imx${i}" contenteditable="plaintext-only" spellcheck="false">${esc(x.text)}</span><small>${x.have ? t("imHave") : esc((x.source_date || "").slice(0, 7))}</small></div>`;
+  const row = (x, i) => `<div class="imitem"><input type="checkbox" data-i="${i}" ${x.on ?? !(x.have || x.cut) ? "checked" : ""} aria-labelledby="imx${i}">
+    <span id="imx${i}" contenteditable="plaintext-only" spellcheck="false">${esc(x.now ?? x.text)}</span><small>${x.have ? t("imHave") : esc((x.source_date || "").slice(0, 7))}</small></div>`;
   const groups = ["me", "preference", "person", "project", "other"].map(k => {
     const rows = items.map((x, i) => x.kind === k ? row(x, i) : "").join("");
     return rows && `<h2>${t("imK_" + k)}</h2>${rows}`;
   }).join("");
   const run = importStep(`<h1>${t("imFound", items.length)}</h1><p class="meta" style="margin:0">${esc(t("imFrom", IM_AI[source]?.[0] || t("imFromOther")))}</p>
+    ${found.more ? `<p class="imrest" role="status">${t("imRest")}</p>` : ""}
     <div class="imlist">${groups}</div>
     ${found.removed ? `<div class="meta imnote" style="margin-top:10px">${t("imRemoved", found.removed)}</div>` : ""}
     <div class="imfoot"><button class="btn" id="imNone"></button><button class="btn dark" id="imSave"></button></div>`);
@@ -9378,7 +9401,19 @@ function importPreview(found, source) {
   boxes.forEach(b => b.onchange = paint);
   $("imNone").onclick = () => { const v = !on().length; boxes.forEach(b => b.checked = v); paint(); };
   paint();
+  let saving = false;
+  if (found.more) importLook(run, r => {                 // the rest of a long answer joins what is here
+    const had = new Set(items.map(x => x.text)), rest = r.items.filter(x => !had.has(x.text));
+    if (saving || !rest.length && r.more) return false;
+    boxes.forEach(b => Object.assign(items[+b.dataset.i], { on:b.checked, now:$("imx" + b.dataset.i).textContent }));
+    const kept = items.filter(x => !rest.some(y => y.text.startsWith(x.text)));      // not the half sentence it was writing
+    const list = () => $("modalBody").querySelector(".imlist"), top = list().scrollTop;
+    importPreview({ items:[...kept, ...rest], more:r.more, removed:found.removed + rest.reduce((n, x) => n + (x.cut || 0), 0) }, source);
+    list().scrollTop = top;
+    return true;
+  });
   $("imSave").onclick = async () => {
+    saving = true;
     const chosen = on().map(b => ({ ...items[+b.dataset.i], text:$("imx" + b.dataset.i).textContent })).filter(x => x.text.trim());
     $("imSave").disabled = true;
     let id = "", added = 0;
@@ -9390,6 +9425,7 @@ function importPreview(found, source) {
     } catch {
       if (id) await api("/api/import", { action:"undo", import_id:id }).catch(() => null);
       toast(t("imFail"));
+      saving = false;
       if (importOpen(run)) paint();
       return;
     }
@@ -21046,7 +21082,7 @@ setTimeout(() => revealShell("boot"), 2500);    // never stay hidden by mistake
 //  shakes it off; 100 = white flag and tears for 5 s (clicks don't count), then it tidies up.
 const PAL = { O: "#fc873c", A: "#ffbb63", l: "#22846b", L: "#7fe3b0", o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", e: "#281428", r: "#ff6e82",
   k: "#1e1530", w: "#ffffff", g: "#b9b6c2", G: "#6b6478", y: "#ffd75e", b: "#7ec8f2", B: "#378add",
-  c: "#8b5a2b", C: "#c58b4a", t: "#5ab8f0", m: "#f4efe4", f: "#ffd9b8", v: "#d9d4e0" };
+  c: "#8b5a2b", C: "#c58b4a", t: "#5ab8f0", m: "#f4efe4", f: "#ffd9b8", v: "#d9d4e0", R: "#c93d56", u: "#b69af9" };
 const BRAIN = ["................", "................", "....ooo.ooo.....", "..oohhoohppoo...",
   ".ohhpppsppspso..", "ohppsspppsspppo.", "ohpppppsppppspso", "oppsppppsspppppo", "oppspsppppspsppo",
   "opppppppppppppso", ".opprpppppprppo.", "..osspppppppsso.", "...oossssoossoo.", ".......oosso....",
@@ -21083,6 +21119,12 @@ const BOOK = pxRows([".ooooo.ooooo.", "ommmmmommmmmo", "omGGmmomGGGmo", "ommGGmo
 const note = (x, y, c) => pxDots([[x + 1, y], [x + 2, y], [x + 1, y + 1], [x + 1, y + 2], [x, y + 2], [x, y + 3], [x + 1, y + 3]], c);
 const LENS = (x, y) => pxRows(["..GGG..", ".GbwbG.", "GbwbbbG", "GbbbbbG", "GbbbbbG", ".GbbbG.", "..GGG.."], x, y);
 const LAPTOP = pxRows(["..GGGGGGGGGG..", "..GggggggggG..", "..GgggwggggG..", "..GggggggggG..", "GGGGGGGGGGGGGG", "GvvvvvvvvvvvvG"], 0, 10);
+const E_FED = pxDots([[3, 8], [4, 8], [5, 8], [9, 8], [10, 8], [11, 8]], "o") + pxDots([[4, 9], [10, 9]], "e");
+const E_HURT = pxDots([[3, 8], [4, 8], [5, 8]], "o") + pxDots([[4, 9], [11, 8], [10, 9], [11, 10]], "e");
+const HELMET = ["......oooooo......", "....ooyyAAyyoo....", "...oywyyAAyyyAo...", "..oywyyyAAyyyyAo..", "..owyyyyAAyyyyAo..", ".oywyyyyAAyyyyyAo.",
+  ".oyyyyyyAAyyyyyAo.", "oooooooooooooooooo", "oyyyyyyyyyyyyyyAAo", ".oooooooooooooooo."];
+const BANDAGE = pxRows(["..oooo..", ".ohrrro.", "ohrwrwro", "orrrwrro", "orrwrwro"], 5, -1)      // a bump with a plaster, and a bandage
+  + pxRows(["owwwwwwwwwwwwwo.", "owwvwwwwwwvwwwwo", "ovvvvvvvvvvvvvvo"], 0, 5);
 const PARTS = {
   // eyes (only one set shows at a time)
   eOpen: pxDots([[4, 9], [10, 9]], "e"),
@@ -21157,6 +21199,8 @@ const PARTS = {
   laptop: fr(360,
     pxDots([[4, 9], [10, 9]], "e") + LAPTOP + nub(0, 12) + nub(10, 13),
     pxDots([[4, 9], [10, 9]], "e") + LAPTOP + nub(0, 13) + nub(10, 12)),
+  // past 100 clicks: fed up, then a hard hat (later cracked), then a bandage
+  eFed: E_FED, eHurt: E_HURT, helmet: pxRows(HELMET, -1, -3), crack: pxDots([[11, -1], [10, 0], [11, 1], [10, 2], [9, 3], [12, 2], [12, 3]], "o"), plaster: BANDAGE,
   // dizzy stars, white flag, tears, tidy sparkle
   stars: pxDots([[2, -1], [8, -3], [14, -1]], "y") + pxDots([[1, -1], [3, -1], [2, -2], [2, 0], [7, -3], [9, -3], [8, -4], [8, -2], [13, -1], [15, -1], [14, -2], [14, 0]], "#fff3c0"),
   drip: pxRows([".t", "tt", "tt"], 14, 3),
@@ -21176,8 +21220,10 @@ function petSvg(size) {
 }
 // what each idle action shows (CSS turns these parts on per data-act)
 const EXTRA_ACTS = {dribble:4500, salon:6000, sneak:4500, juggle:4900, sprout:4200,
-  photo:3900, noodles:4500, butterfly:4400, magic:4400, parcel:4000};
-const RARE_ACTS = {popstar:3600, airmail:4100, skywrite:4200};
+  photo:3900, noodles:4500, butterfly:4400, magic:4400, parcel:4000,
+  idea:4800, cube:5000, balloon:5400, rain:5800, rope:4600, hula:4600, fishing:6200, pancake:5200, bath:5800, guitar:4800,
+  kitten:7000, sneeze:3900, snow:5800, easel:6200, yoyo:4800, ghost:5000};
+const RARE_ACTS = {popstar:3600, airmail:4100, skywrite:4200, ufo:6400, rocket:6600};
 const ACTS = [...Object.keys(EXTRA_ACTS), "lift", "phone", "coffee", "sleep", "wave", "jump", "book", "shades", "music", "gum", "look", "laptop"];
 const ACT_MS = { ...EXTRA_ACTS, ...RARE_ACTS, lift: 3900, phone: 5200, coffee: 5600, sleep: 5400, wave: 2700, jump: 2400, book: 6400,
   shades: 4200, music: 4500, gum: 3600, look: 4800, laptop: 4300 };      // whole loops of each scene's frames
@@ -21200,10 +21246,10 @@ function petInit() {
 }
 function petLabel() { const el = $("pet"); if (el) { el.removeAttribute("title"); el.setAttribute("aria-label", t("petLabel")); } }
 function petSet(m) { petMode = m; $("pet").dataset.mode = m; }
-const paintIdleAct = (() => {
-  // Decode each shared SVG sprite once. Its center anchors the prop as it appears and disappears.
+// Decode each shared SVG sprite once. Its center anchors the prop as it appears and disappears.
+const sprite = (() => {
   const cache = new Map();
-  function sprite(art) {
+  return art => {
     if (!cache.has(art)) {
       const points = Array.from(art.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="1" height="1" fill="([^"]+)"\/>/g), m => [+m[1], +m[2], m[3]]);
       const center = axis => points.reduce((sum, point) => sum + point[axis] + .5, 0) / points.length;
@@ -21214,7 +21260,9 @@ const paintIdleAct = (() => {
       });
     }
     return cache.get(art);
-  }
+  };
+})();
+const paintIdleAct = (() => {
   const bodyArt = pxRows(BRAIN),
     tau = 2 * Math.PI;
   return function paint(canvas, a, time) {
@@ -21238,12 +21286,15 @@ const paintIdleAct = (() => {
       cos = x => Math.cos(tau * x);
     let x = 0,
       y = 0,
+      sx = 1, sy = 1,         // the body squashed or stretched, standing on its feet
       eyes = E_OPEN,
+      pop = true,             // props grow out of nothing at the start and shrink again at the end
+      under = [],             // props behind the body
       layers = [];
-    function draw(art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9) {
-      if (!art || k <= 0) return;
+    function draw(art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9, ky = k) {
+      if (!art || k <= 0 || ky <= 0) return;
       const X = i => Math.round((12 + x + dx + cx + (i - cx) * k) * s),
-        Y = j => Math.round((11 + y + dy + cy + (j - cy) * k) * s);
+        Y = j => Math.round((11 + y + dy + cy + (j - cy) * ky) * s);
       for (let [i, j, c] of sprite(art).points) {
         ctx.fillStyle = c;
         ctx.fillRect(X(i), Y(j), X(i + 1) - X(i), Y(j + 1) - Y(j));
@@ -21251,6 +21302,18 @@ const paintIdleAct = (() => {
     }
     const add = (...args) => layers.push(args),
       hand = (i, j, k = 1) => add(nub(0, 0), i + 2 - 2 * k, j + 2 - 2 * k, k, 0, 0);
+    const seed = n => (Math.sin(n * 71.43 + 19) * 397 + 398) % 1;
+    // Rows of characters with their top left corner at (i, j) on the window: the body's own moves
+    // don't carry them along. They grow from their middle. behind = drawn before the body.
+    const put = (rows, i, j, k = 1, ky = k, behind = false) => {
+      const w = rows[0].length / 2, h = rows.length / 2;
+      (behind ? under : layers).push([pxRows(rows), i - x, j - y, k, w, h, ky]);
+    };
+    // a line of single squares: strings, rods, ropes
+    const string = (color, i, j, u, v, behind) => {
+      const n = Math.ceil(Math.max(Math.abs(u - i), Math.abs(v - j))) || 1;
+      for (let l = 0; l <= n; l++) put([color], Math.round(i + (u - i) * l / n), Math.round(j + (v - j) * l / n), 1, 1, behind);
+    };
     const star = (i, j, k) => add(pxRows(['.y.', 'ywy', '.y.'], -1, -1), i, j, k, 0, 0);
     const heart = pxRows(['.rr.rr.', 'rhrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'], -3, -3);
     let gaze = 0;
@@ -21549,6 +21612,373 @@ const paintIdleAct = (() => {
         star(i+bx,j+by,k*(1+.2*sin(n*.21+u*6)));
       }
       add(heart,i,j+5,1.4*pulse(.7,.78,.8,.95),0,0);
+    } else if (a === 'idea') {
+      // Thinking hard, dot by dot. Then the light goes on.
+      const think = 1 - ramp(.42,.47), lit = u > .5 && u < .9, dim = pulse(.45,.5,.9,.97);
+      y = .5 * sin(2*u) * think - 1.2 * pulse(.5,.54,.56,.66);
+      gaze = think * (.3 + .6 * sin(1.6*u));
+      eyes = lit ? u < .66 ? E_WIDE : E_HAPPY : E_OPEN;
+      for (let n = 0; n < 2; n++) put(['.oo.','owwo','owwo','.oo.'], 14 + n*2, 1 - n*3.4, think * (.5 + n*.25) * ramp(.03 + n*.05,.08 + n*.05));
+      const cloud = think * ramp(.13,.2);
+      put(['...oooooo...','.oowwwwwwoo.','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','.oowwwwwwoo.','...oooooo...'], 15, -13, cloud);
+      for (let n = 0; n < 3; n++) put(['oo','oo'], 17 + n*3, -10.5 - Math.max(0, sin(4*u - n*.16)), cloud * ramp(.2 + n*.05,.23 + n*.05));
+      hand(-3 - lit, 10 - 7 * dim); hand(9 + 7 * dim, 12 - 9 * dim + .6 * sin(4*u) * think);
+      put((lit ? ['..ooooo..','.oyyyyyo.','oywwyyyyo','oywyyyyyo','oyyyyyyyo','oyyOyOyyo','.oyOyOyo.','..oyOyo..','..oGGGo..','..ogggo..','...ooo...']
+        : ['..ooooo..','.ogggggo.','ogwwggggo','ogwgggggo','ogggggggo','oggGgGggo','.ogGgGgo.','..ogGgo..','..oGGGo..','..ogggo..','...ooo...']), 3.5, -10, dim);
+      for (let n = 0; n < 7; n++) {
+        const w = Math.PI * (1 + n / 6), d = 7.6 + Math.abs(sin(3*u));
+        for (let l = 0; l < 3; l++) if (lit) put(['y'], 7.5 + (d + l) * Math.cos(w), -5.5 + (d + l) * Math.sin(w), dim);
+      }
+    } else if (a === 'cube') {
+      // Six turns a second, then every colour is where it belongs.
+      const done = u > .7, up = pulse(.74,.82,.93,1), beat = u * D * 6, step = Math.floor(beat), part = beat - step;
+      pop = false;
+      y = done ? -.9 * pulse(.74,.8,.82,.88) : .35 * sin(beat / 2);
+      eyes = done ? E_HAPPY : E_DOWN;
+      const top = 8 - 17 * up + 11 * (1 - on);
+      for (let r = 0; r < 3; r++) {
+        const row = [0,1,2].map(n => done ? 'y' : 'ryBLOw'[Math.floor(seed(n + r*3 + 9 * Math.floor((step + 2 - r) / 3)) * 6)]);
+        const line = 'o' + row.map(c => c + c + c).join('o') + 'o', edge = 'o'.repeat(13);
+        put(r ? [line, line, edge] : [edge, line, line, edge], 1.5 + (!done && r === step % 3 ? (step % 2 ? 2 : -2) * (1 - part) : 0), top + (r ? r*3 + 1 : 0));
+      }
+      const push = done ? 0 : 1.3 * sin(beat / 2);
+      hand(-2.5, top + 3 + push - y); hand(14, top + 3 - push - y);
+      for (let n = 0; n < 4; n++) star([-5,20,-3,18][n], [-7,-6,2,4][n], pulse(.74 + n*.02,.8 + n*.02,.86,.95));
+    } else if (a === 'balloon') {
+      // It lifts off. Then the balloon pops.
+      const bang = .64, fall = clamp((u - bang) / .07), rise = ramp(.08,.34) * (1 - fall * fall);
+      const hit = pulse(.71,.725,.73,.82), flying = u < bang;
+      y = -6 * rise + .7 * rise * sin(4*u);
+      x = 1.4 * rise * sin(2.5*u);
+      sx = 1 + .22 * hit - .06 * pulse(.65,.68,.69,.71); sy = 1 - .3 * hit + .1 * pulse(.65,.68,.69,.71);
+      eyes = u < .3 ? E_OPEN : flying ? E_HAPPY : u < .71 ? E_WIDE : u < .92 ? PARTS.eDizzy : E_OPEN;
+      const i = 18.5 + 1.2 * sin(2.5*u - .1), j = -7 - .4 * sin(4*u);
+      if (flying) {
+        const grow = ramp(0,.08);
+        for (let l = 0; l < 10; l++) add(pxRows(['G']), 15.6 + (i - 15.6) * l/9 + .8 * sin(l/9 + 2*u), 6 + (j - 1) * l/9, grow, 0, 0);
+        add(pxRows(['..oooo..','.orrrro.','orhhrrro','orhrrrro','orrrrrro','orrrrrRo','.orrrRo.','..oRRo..','...oo...','..oRRo..']), i - 4, j - 5, grow, 4, 10);
+        hand(14, 5);
+        hand(-3, 9 - 3 * rise);
+      } else {
+        const p = clamp((u - bang) / .16);
+        for (let n = 0; n < 12; n++) {
+          const d = 3 + 9 * Math.sqrt(p), c = cos(n/12), v = sin(n/12);
+          put([n % 3 ? 'r' : 'y'], i + d*c + 1.4, j - 6 + d*v + 7*p*p, 1.6 * (1 - p));
+        }
+        if (p < .3) for (let n = 0; n < 8; n++) for (let l = 0; l < 3; l++) put(['o'], i + 1.4 + (3 + l) * cos(n/8), j - 6 + (3 + l) * sin(n/8));
+        const slack = ramp(.7,.76);
+        for (let l = 0; l < 8; l++) add(pxRows(['G']), 16 + l * .5, 6 - l * (1 - slack) + l * slack, 1 - ramp(.86,.94), 0, 0);
+        hand(14 - .5 * hit, 5 + 4 * slack); hand(-3, 6 + 4 * slack);
+        for (let n = 0; n < 3; n++) star(8 + 9 * cos(3.2*u + n/3), 2 * sin(3.2*u + n/3), pulse(.75,.78,.88,.93));
+      }
+    } else if (a === 'rain') {
+      // A cloud of its own, an umbrella just in time, and then the sun.
+      pop = false;
+      const come = ramp(0,.15), go = ramp(.74,.95), open = pulse(.29,.34,.86,.92), wet = u > .13 && u < .76;
+      const cx = -25 + 26 * come - 26 * go, sun = ramp(.8,.89) * on;
+      y = -.4 * open * Math.abs(sin(2*u)) + (wet && u < .3 ? .5 : 0);
+      gaze = u < .14 ? -1 : u > .9 ? .7 : 0;
+      eyes = wet && u < .31 ? E_STRAIN : u > .34 ? E_HAPPY : E_OPEN;
+      const roof = -5, W2 = 10.5;
+      for (let n = 0; n < 26; n++) {
+        const lane = cx + 1 + n * 7 % 13, p = (t * 1.5 + seed(n)) % 1, from = -11;
+        const covered = open > .5 && Math.abs(lane - 7.5) < W2, floor = covered ? roof + Math.abs(lane - 7.5) * .35 : u < .31 && lane > 0 && lane < 15 ? 2 : 17;
+        const j = from + 30 * p;
+        if (u < .13 + .07*seed(n+3) || u > .72 + .06*seed(n+5)) continue;
+        if (j < floor - 1) put(['t','t'], lane, j);
+        else if (j < floor + 4) for (const d of [-1,1]) put(['t'], lane + d * (1 + (j - floor) * .5), floor - 1.5, .8);
+      }
+      put(['.....oooo.......','...oovvvvoo.oo..','..ovwwwvvvvovvo.','.ovwwvvvvvvvvvvo','ovvvvvvvvvvvvggo','ovvvvvvvggggggo.','.oooooooooooooo.'], cx, -18 + .6 * sin(3*u));
+      if (open > .02) {
+        const w = Math.max(1, Math.round(10 * open));
+        string('c', 7, roof + 1, 7, 12);
+        put(['..........o..........','......ooooooooo......','....oorrwwwwwrroo....','..oorrrwwwwwwwrrroo..','.orrrrrwwwwwwwrrrrro.','orrrrrwwwwwwwwwrrrrro','orroorrwoowoowrroorro','.oo..oo..oo.oo..oo.oo'], -3, roof - 2, open, .3 + .7 * open);
+      }
+      hand(open > .02 ? 5.6 : -3, open > .02 ? 10 - y : 9);
+      if (open <= .02) hand(15, 9);
+      put(['..y.....y..','...ooooo...','..oyyyyyo..','.oywwyyyyo.','.oywyyyyyo.','yoyyyyyyyoy','.oyyyyyyAo.','.oyyyyyAAo.','..oyyAAAo..','...ooooo...','..y.....y..'], 16.5, -13 - 3 * (1 - sun), sun);
+    } else if (a === 'rope') {
+      // Five easy ones, then two turns in a single jump.
+      const beat = u < .74 ? u / .74 * 5 : 5 + (u - .74) / .22 * 2, turn = (beat + .5) % 1, big = u > .74;
+      const jump = u < .74 ? Math.max(0, cos(turn - .5)) ** 1.5 : Math.sin(Math.PI * clamp((u - .73) / .24));
+      const down = u < .74 ? Math.max(0, -cos(turn - .5)) : pulse(.96,.975,.98,1);
+      y = -(big ? 7 : 3.4) * jump;
+      sx = 1 + .1 * down; sy = 1 - .13 * down;
+      eyes = big ? E_HAPPY : E_OPEN;
+      const s2 = sin(turn - .25), front = cos(turn - .25) > 0;       // s2: 1 = under the feet, -1 = over the head
+      const hands = 9 + .8 * cos(turn);
+      const swing = v => (v > 0 ? 6.4 : 15) * v;
+      for (let n = 0; n <= 44; n++) {
+        const q = n / 44, i = -1.5 + 18.5 * q + (q - .5) * 3 * Math.sin(Math.PI * q), arc = Math.sin(Math.PI * q) ** .62;
+        put([n % 6 < 3 ? 'B' : 'b'], i - .5, hands + 1.5 + y + swing(s2) * arc - (s2 > 0 ? y * arc : 0), 1, 1, !front);
+      }
+      hand(-4, hands); hand(16, hands);
+      for (const d of [-1,1]) star(7.5 + d*13, -4, pulse(.8,.85,.88,.95));
+    } else if (a === 'hula') {
+      // It nearly drops the hoop.
+      const spin = t * 1.9, low = pulse(.4,.52,.56,.68), happy = u > .66;
+      pop = false;
+      x = 1.5 * cos(spin) * (1 + .5 * low); y = .5 * sin(2*spin) + .8 * low;
+      eyes = low > .5 ? E_STRAIN : happy ? E_HAPPY : E_OPEN;
+      const cx2 = 7.5 - 2.6 * cos(spin), cy2 = 10 + 4 * low + (t < 1 ? -30 : 14) * (1 - on), tilt = 1.3 * sin(spin);
+      for (let n = 0; n < 96; n++) {
+        const c = cos(n/96), v = sin(n/96), i = cx2 + 13 * c, j = cy2 + 3.4 * v + tilt * c;
+        const color = Math.floor(n / 6 + spin * 16) % 2 ? 'y' : 'B';
+        put(['o',color,'o'], Math.round(i), Math.round(j) - 1, 1, 1, v < 0);
+      }
+      hand(-4, 3 - 1.2 * sin(2*spin) + 3 * low); hand(16, 3 + 1.2 * sin(2*spin) + 3 * low);
+      for (const d of [-1,1]) add(note(0,0, d < 0 ? 'B' : 'r'), 7 + d * 13, -3 - 5 * ((u * 3 + d * .25 + 1) % 1), happy ? Math.sin(Math.PI * ((u * 3 + d * .25 + 1) % 1)) : 0, 0, 0);
+    } else if (a === 'fishing') {
+      // A boot first. Then a real one, straight over its head into its arms.
+      const boot = clamp((u - .26) / .1), fish = clamp((u - .62) / .13), bite = pulse(.2,.215,.25,.27) + pulse(.52,.54,.6,.63);
+      const pull = pulse(.24,.28,.33,.4) + pulse(.58,.63,.68,.76), won = u > .75;
+      pop = false;
+      const away = 1 - on;
+      y = .35 * sin(2*u) - 1.1 * pull; x = -1.2 * pull;
+      gaze = won ? 0 : 1;
+      eyes = won ? E_HAPPY : pull > .4 ? E_STRAIN : bite > .5 ? E_WIDE : E_OPEN;
+      const hx = 14 - 1.5 * pull, hy = 8 - 3.5 * pull, tx = 23.5 - 5 * pull + 12 * away, ty = -4 - 4 * pull + 3 * bite * (1 - pull) + 14 * away;
+      const wx = 23.5, deep = 15.5 + 1.6 * bite + .4 * sin(5*u);
+      if (!won) {
+        string('c', hx + 1, hy + 1, tx, ty); string('C', hx + 2, hy, hx + 4, hy - 2.4);
+        const out = Math.max(boot > 0 && boot < 1 ? 1 : 0, fish > 0 ? 1 : 0);
+        if (!out) { string('G', tx, ty + 1, wx, deep - 2); put(['oo','rr','ww'], wx - .5, deep - 1.5); }
+      }
+      if (boot > 0 && boot < 1) put(['.oooo.....','.occo.....','.occo.....','.occCo....','.occccoo..','.occcccco.','.oooooooo.'], 18 - 8 * boot, 12 - 58 * boot * (1 - boot) + 10 * boot * boot);
+      if (boot > 0) star(20, 13, pulse(0,.1,.2,.5,boot));
+      if (fish > 0) {
+        const p = fish, i = 17 - 15.5 * p, j = 13 - 74 * p * (1 - p) - 2.5 * p, flap = Math.floor(t * 10) % 2;
+        put(['....oooo.....', flap ? '..ooBBBBoo.oo' : '..ooBBBBoo...', flap ? '.oBBBBBBBBoBo' : '.oBBBBBBBBooo', 'oweBBbBBBBBBo', flap ? '.obbbbbbbbooo' : '.obbbbbbbboBo', flap ? '..oobbbboo...' : '..oobbbboo.oo', '....oooo.....'], won ? 1.5 : i, won ? 10 + .5 * sin(6*u) : j);
+        for (let n = 0; n < 7; n++) { const q = clamp((u - .62 - .012*n) / .16); if (q > 0 && q < 1) put(['t'], 22 - n + 5 * (seed(n) - .5) * 2 * q, 14 - 14 * q * (1 - q) * (1 + seed(n+4)) + 3 * q, 1.2 * (1 - q * .5)); }
+      }
+      for (let n = 0; n < 11; n++) put([Math.floor(n + t * 3) % 3 ? 'b' : 'B'], 18.5 + n, 16 + (Math.floor(n + t * 3) % 4 < 2 ? 0 : .8) + 5 * away);
+      put(['oooo','oyyo','oyyo','oyyo','oooo','oyyo','oooo'], 17.5, -12, bite * (1 - pull));
+      if (won) { hand(-1.5, 11 - y); hand(12.5, 11 - y); star(-4, 2, pulse(.78,.83,.86,.93)); star(18, 1, pulse(.8,.85,.88,.95)); add(BLUSH); }
+      else { hand(hx, hy - y); hand(hx - 3, hy + 2.5 - y); }
+    } else if (a === 'pancake') {
+      // Two neat flips. The third one is a hat.
+      const f = Math.min(2.999, u / .66 * 3), n = Math.floor(f), p = clamp((f - n - .22) / .78), air = f - n > .22, hat = u > .66;
+      const swing2 = hat ? 0 : pulse(0,.16,.22,.42,f - n), plop = pulse(.66,.68,.69,.77);
+      pop = false;
+      const pan = 14 * (1 - on), px = 13, py = 11 + 1.6 * swing2 - 3 * pulse(.2,.26,.3,.5,f - n) * (hat ? 0 : 1);
+      y = hat ? 1.2 * plop : .5 * swing2; sy = 1 - .14 * plop; sx = 1 + .1 * plop;
+      gaze = hat ? 0 : .8;
+      eyes = hat ? u < .78 ? E_WIDE : E_HAPPY : E_OPEN;
+      put(['....ooooooooooo','ooooGGGGGGGGGGo','occcoGgggggggGo','ooooookkkkkkko.','......ooooooo..'], px, py + pan);
+      const cake = ['.ooooooooo.','oAAAAAAAAAo','oACCCCCCCAo','oCcccccccCo','.ooooooooo.'];
+      if (hat) {
+        put(['...oooooooo...','..oAAAAAAAAo..','.oAACCCCCCAAo.','oAACCCCCCCCAAo','oCAAAAAAAAAACo','oCooooooooooCo','.oo........oo.'], .7, -2.6 + y + .8 * plop);
+        put(['.ooo.','oyyyo','oywyo','ooooo'], 5, -5.4 + y - 10 * (1 - ramp(.8,.86)), ramp(.79,.83));
+      } else {
+        const flip = air ? Math.cos(Math.PI * 2 * p) : 1, h = air ? (n === 2 ? 74 : 52 + n * 8) * p * (1 - p) : 0;
+        const i = px + 4 - (n === 2 ? 15 * p * p : 0), j = py - 3.5 - h - (n === 2 ? 8 * p * p : 0);
+        put(flip < 0 ? [...cake].reverse() : cake, i, j + pan, 1, Math.max(.35, Math.abs(flip)));
+      }
+      hand(px - 2, py - y + pan * .8); hand(-3, hat ? 4 - 1.5 * pulse(.7,.76,.8,.9) : 9 - 2 * swing2);
+      for (const d of [-1,1]) star(7.5 + 12*d, -4, pulse(.83,.87,.9,.96));
+    } else if (a === 'bath') {
+      // Bubbles, a duck, nowhere to be.
+      pop = false;
+      const drop = 15 * (1 - on), bob = sin(2.5*u), squeak = pulse(.52,.55,.57,.62) + pulse(.65,.68,.7,.75);
+      y = .4 * bob;
+      eyes = squeak > .4 ? E_OPEN : u > .1 && u < .92 ? E_HAPPY : E_OPEN; gaze = squeak > .4 ? 1 : 0;
+      const T = 11 + drop;
+      put(['....bbb.bbb....','..bbwwwbwwwbb..','.bwwwwwwwwwwwb.','bwwvwwwwwwvwwwb','.bbwwwbbwwwwbb.','...bbb..bbbb...'], .3, -2.2 + y, ramp(.08,.16) * on);
+      put(['.oooo....','oyyyyo...','oyeyyo...','AAyyyo.o.','.oyyyyoyo','.oyyAAyyo','..oyyyyo.','...oooo..'], 13.5 + .8*squeak, T - 6.5 + .5 * sin(3*u + .2) - 1.4 * squeak);
+      put(['oooooooooooooooooooooooo','owwwwwwwwwwwwwwwwwwwwwwo','oooooooooooooooooooooooo','.owwwwwwwwwwwwwwwwwwvvo.','.owwwwwwwwwwwwwwwwwwvvo.','.ovwwwwwwwwwwwwwwwwvvvo.','..ovvvvvvvvvvvvvvvvvvo..','...oooooooooooooooooo...'], -4.3, T);
+      for (const [i, j, k] of [[-3.5,-1.6,1],[-.6,-2.2,.8],[6.6,-1.4,.75],[10.8,-1.7,.8]]) put(['.bbb.','bwwwb','bwwwb','.bbb.'], i, T + j + .3 * sin(2*u + i), k);
+      for (let n = 0; n < 6; n++) {
+        const p = (u * 2.2 + n / 6) % 1, k = [1,.7,.85][n % 3];
+        put(['.bb.','bw.b','b..b','.bb.'], -7 + (n * 9 % 29) + 1.5 * sin(p * 1.5 + n), 9 - 22 * p + drop, k * Math.sin(Math.PI * Math.min(1, p * 1.06)) * on);
+      }
+      hand(-4, 9 + drop - y);
+      add(note(0,0,'r'), 21, 1 - 5 * pulse(.52,.62,.62,.7), pulse(.53,.56,.6,.66), 0, 0); add(note(0,0,'B'), 23, -1 - 5 * pulse(.65,.75,.75,.83), pulse(.66,.69,.73,.79), 0, 0);
+    } else if (a === 'guitar') {
+      const beat = u * D * 1.9, strum = cos(beat), last = pulse(.8,.84,.87,.93), slide = [0,2,1,3][Math.floor(beat / 2) % 4];
+      x = .9 * sin(beat / 2); y = .4 * Math.abs(cos(beat / 2)) - 1.4 * last;
+      eyes = last > .4 ? E_WIDE : E_HAPPY;
+      pop = false;
+      const J = 5.4 + 13 * (1 - on) + y;
+      put(['..................ooo.','................oocco.','..............ooccoo..','............ooCCoo....','..........ooCCoo......','..ooooo.ooCCoo........','.oOOOOOoCCoo..........','oOAOOOOOOo............','oOOOkkOOOOo...........','oOOkkkkOOOo...........','oOOOkkOOOOo...........','oOOOOOOOOCo...........','.oOOOOOCCo............','..ooooooo.............'], 1 + x, J);
+      hand(14 - slide, J - y + 1.5 + slide * .9);
+      hand(3.4 + 1.2 * last, J - y + 8 + 1.8 * strum - 11 * last);
+      for (let n = 0; n < 4; n++) {
+        const p = (u * 3 + n / 4) % 1;
+        add(note(0, 0, ['r','B','y','l'][n]), [18,-5,14,-8][n] + 1.4 * sin(p + n/4), 2 - 13 * p, Math.sin(Math.PI * p) * on, 0, 0);
+      }
+      for (let n = 0; n < 5; n++) star(8 + 14 * cos(n/5 + .05), 10 * sin(n/5 + .05), last);
+    } else if (a === 'kitten') {
+      // A kitten climbs up from below, naps on its head and leaves again. It doesn't dare to move.
+      const peek = ramp(.01,.05), up = clamp((u - .15) / .07), down = clamp((u - .82) / .08), nap = up === 1 && !down;
+      const asleep = u > .33 && u < .76, land = pulse(.215,.23,.235,.28), purr = (1 - cos(3.2*u)) / 2;
+      pop = false;
+      y = .9 * land + (asleep ? .3 * purr : 0); sy = 1 - .08 * land; sx = 1 + .05 * land;
+      gaze = u < .15 || u > .84 ? 1 : 0;
+      eyes = asleep ? E_HAPPY : u > .15 && u < .33 ? E_WIDE : E_OPEN;
+      hand(-3, 9); hand(14, 9);
+      if (nap) {
+        const wag = sin(3*u) > 0, eye = asleep ? 'oo' : 'eA', row = (l, r) => (wag ? l : r);
+        put([row('...........oo..','............oo.'), row('..........oOAo.','...........oAOo'), '.o...o.....oAo.', 'oAo.oAo....oAo.', 'oAAAAAooooooAo.',
+          'o' + eye + (asleep ? 'Aoo' : 'AeA') + 'AOAAOAAo.', 'oAwrwAAAAAOAAAo', '.oAAAAAAAAAAAo.', '..ooooooooooo..'], .4, -6.4 + y - (asleep ? .3 * purr : 0));
+        for (let n = 0; n < 3; n++) { const p = (u * 3.4 + n/3) % 1; if (asleep) put(['ooo','..o','.o.','o..','ooo'], -3 - 5*p + sin(p + n/3), -5 - 9*p, .8 * Math.sin(Math.PI * p)); }
+      } else {
+        const rows = ['.o...o.......','oAo.oAo.....o','oAAAAAo....oA','oeAAeAoooooAo','oAwrwAAAOAAAo','.oAAAAOAAAAo.', ...(up || down ? ['..oAoooooAo..','...o.....o...'] : ['.oAo.oooo.oAo','..o........o.'])];
+        const h = 1 - up + down, i = 15 - 14.4 * (down ? 1 - down : up);
+        const j = 21 - 7.5 * peek * (1 - down) - (down ? 25.5 * (1 - down) + 30 * down * (1 - down) : up ? 18.4 * up + 34 * up * (1 - up) : .5 * Math.max(0, sin(16*u)));
+        put(down ? rows.map(r => [...r].reverse().join('')) : rows, i, j);
+      }
+      add(heart, 19, -4 * ramp(.36,.5), .8 * pulse(.36,.42,.48,.54), 0, 0);
+    } else if (a === 'sneeze') {
+      // Ah... ah... tchoo!
+      const ah = ramp(.06,.2) * .45 + ramp(.26,.44) * .75, choo = u > .5, q = clamp((u - .5) / .3), kick = pulse(.495,.51,.53,.62);
+      const breath = choo ? 0 : ah;
+      sx = 1 - .1 * breath + .24 * kick; sy = 1 + .17 * breath - .26 * kick;
+      x = -1.2 * breath + 2.4 * kick + (breath > .8 ? .35 * (Math.floor(t * 14) % 2) : 0);
+      eyes = kick > .2 ? E_STRAIN : choo ? u < .72 ? E_WIDE : E_OPEN : breath > .35 ? E_CLOSED : E_OPEN;
+      if (u > .7) gaze = -.6;
+      hand(-3 - 2 * kick, 9 - 3 * breath + 2 * kick);
+      const wipe = pulse(.68,.74,.9,.97);
+      if (wipe > .1) { put(['.ooooo.','owwwwwo','owvwwvo','owwvwwo','.owwwo.','..ooo..'], 5 + .9 * sin(5*u), 9.6 + 7 * (1 - wipe)); hand(9 + .9 * sin(5*u), 11 + 6 * (1 - wipe)); }
+      else hand(14 + 2 * kick - 2 * breath, 9 - 4 * breath + 2 * kick);
+      if (choo) {
+        for (let n = 0; n < 22; n++) {
+          const w = (seed(n) - .5) * 1.1, d = (6 + 15 * seed(n + 3)) * Math.sqrt(q);
+          put([n % 4 ? 't' : 'b'], 14 + d * Math.cos(w), 10 + d * Math.sin(w) + 9 * q * q, (1.7 - seed(n) * .6) * (1 - q));
+        }
+        for (let n = 0; n < 5; n++) for (let l = 0; l < 4; l++) if (q < .22) { const w = (n - 2) * .32; put(['o'], 17 + (l + q * 18) * Math.cos(w), 9.5 + (l + q * 18) * Math.sin(w)); }
+      } else for (let n = 0; n < 3; n++) put(['oo','oo'], 17 + n * 2.6, 1 - n, .7 * ramp(.1 + n*.03,.13 + n*.03) * (1 - ramp(.44,.48)));
+    } else if (a === 'snow') {
+      // It snows on nobody else.
+      const deep = ramp(.14,.6), shake = u > .7 && u < .84, off = clamp((u - .71) / .2), cold = pulse(.42,.5,.66,.7);
+      pop = false;
+      x = shake ? 1.6 * sin(t * 4.2) : cold > .5 ? Math.floor(t * 12) % 2 ? .35 : -.35 : 0;
+      sx = shake ? 1 + .05 * cos(t * 8.4) : 1;
+      eyes = shake ? E_STRAIN : cold > .5 ? E_CLOSED : u > .86 ? E_HAPPY : E_OPEN;
+      for (let n = 0; n < 16; n++) {
+        const p = (t * (.26 + .1 * seed(n)) + seed(n + 7)) % 1, i = -9 + 36 * seed(n + 2) + 1.6 * sin(p * 2 + n), j = -18 + 36 * p;
+        if (i < -1 || i > 15 || j < -4) put(n % 3 ? ['bw','wb'] : ['.b.','bwb','.b.'], i, j, on * Math.sqrt(Math.sin(Math.PI * clamp(p))) * pulse(0,.08,.8,.95));
+      }
+      const wrap = 8 * (1 - on), swing = shake ? Math.round(sin(t * 4.2 - .15)) : 0;
+      put(['orrRo','owwvo','orrRo','owwvo','orrRo','o.o.o'], 10.6 + x + swing, 12.4 + y + wrap);
+      put(['.ooooooooooooo.','orrrwwrrrwwrrRo','orrrwwrrrwwrrRo','.ooooooooooooo.'], .2 + x, 10.8 + y + wrap);
+      if (deep && !off) {
+        const h = Math.round(3 * deep);
+        put(['....bbb.bbb....','..bbwwwbwwwbb..',...['.bwwwwwwwwwwwb.','bwwwwwwwwwwwwwb','bwwvwwwwwvwwwwb'].slice(0, h),'.bbwwbbwwbbwbb.','...bb..bb..b...'], .5 + x, 1 - h + y);
+      }
+      if (off && off < 1) for (let n = 0; n < 20; n++) {
+        const w = Math.PI * (1 + n / 19), d = (5 + 11 * seed(n)) * Math.sqrt(off);
+        put([n % 3 ? 'bw' : 'wb', n % 3 ? 'wb' : 'bw'], 7 + d * 1.2 * Math.cos(w), 1 + d * Math.sin(w) + 18 * off * off, 1.1 * (1 - off * .8));
+      }
+      hand(-3.4, 9 + (shake ? sin(t * 4.2) : -cold)); hand(14.6, 9 - (shake ? sin(t * 4.2) : cold));
+      if (u > .86) add(BLUSH);
+    } else if (a === 'easel') {
+      // A self-portrait, square by square.
+      const p = ramp(.12,.74), shown = Math.floor(44 * clamp((u - .12) / .6)), proud = u > .76;
+      pop = false;
+      const off = 26 * (1 - on), art = ['.pp.pp.','phppppp','ppppppp','pepppep','.ppppp.','..sps..','...s...'];
+      y = proud ? -.8 * Math.abs(sin(4 * (u - .76) / .24)) * pulse(.76,.78,.9,.96) : .25 * sin(4*u);
+      gaze = proud ? 0 : .8; eyes = proud ? E_HAPPY : Math.floor(t * 1.2) % 3 ? E_OPEN : E_DOWN;
+      string('c', 19, 9 + off, 16.5, 17 + off, true); string('c', 24, 9 + off, 26.5, 17 + off, true);
+      put(['.....oo.....','oooooccooooo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwvo','ovvvvvvvvvvo','oooooooooooo','.occccccccc.'], 16, -3 + off);
+      let n = 0, at = [19, 2];
+      art.forEach((row, r) => { const cells = [...row].map((c, l) => [c, l]); if (r % 2) cells.reverse(); for (const [c, l] of cells) if (c !== '.' && n++ < shown) { put([c], 18.5 + l, r + off); at = [18.5 + l, r]; } });
+      put(['....oo.....','..ooBBooo..','.oBbBBBBBo.','oBbBBBBBBBo','oooooooooo.'], -.6, -1.6 + y - 9 * (1 - on));
+      if (proud) { hand(-4, 5 - 2 * sin(3*u)); hand(14.4, 6 - y); star(15, -6, pulse(.79,.84,.88,.95)); star(28, -5, pulse(.82,.87,.9,.96)); add(heart, 21.5, -8 - 3 * ramp(.8,.92), .8 * pulse(.78,.84,.9,.97), 0, 0); }
+      else {
+        const wob = shown ? .5 * sin(t * 3) : 0, i = Math.min(at[0], 24), j = at[1] + off;
+        for (let l = 0; l < 6; l++) put([l < 1 ? 'r' : l < 2 ? 'g' : 'C'], i - l * .8 - .6 + wob, j + l * .9 + 1);
+        hand(i - 7, j + 5.6 - y);
+        put(['.ooooo..','oCCyCCo.','oCrCCBCo','.oCCLCCo','..ooooo.'], -7, 9.5 + off); hand(-3, 10.5 + off - y);
+      }
+    } else if (a === 'yoyo') {
+      // Down, down, and once around the world.
+      const f = u / .56 * 3, n = Math.floor(f), round = clamp((u - .6) / .3), p = u < .56 ? f - n : 0, d = Math.sin(Math.PI * p) ** .8;
+      const hx = 15 + (round && round < 1 ? .6 * sin(round) : 0), hy = 3 + 2.4 * d, w = round * 2;
+      y = .5 * d - (round && round < 1 ? .5 : 0); gaze = 1; eyes = u > .92 || (round > .1 && round < 1) ? E_HAPPY : d > .6 ? E_DOWN : E_OPEN;
+      if (round && round < 1) gaze = -sin(w + .5);
+      let i = hx + 2, j = hy + 3.6 + 9.6 * d;
+      if (round && round < 1) { const reach = 11 * Math.min(1, 6 * round, 6 * (1 - round)); i = hx + 2 - reach * sin(w); j = hy + 2 + (reach + 2) * cos(w) * .95; }
+      string('G', hx + 2, hy + 3, i, j);
+      if (round && round < 1) for (let l = 1; l < 7; l++) { const v = w - l * .022, reach = 11 * Math.min(1, 6 * round, 6 * (1 - round)); put(['y'], hx + 2 - reach * sin(v) - .5, hy + 2 + (reach + 2) * cos(v) * .95 - .5, 1 - l * .13); }
+      const flat = Math.floor(t * 12) % 2;
+      put([".oooo.", "orrrro", flat ? "orywro" : "orwyro", flat ? "orwyro" : "orywro", "orrRRo", ".oooo."], i - 3, j - 3);
+      hand(hx, hy - y); hand(-3, round && round < 1 ? 7 : 9);
+      for (const e of [-1,1]) star(7.5 + 13*e, -5, pulse(.9,.93,.95,1));
+    } else if (a === 'ghost') {
+      // Boo! ... it's only me.
+      pop = false;
+      const fall = ramp(.02,.12), lift = ramp(.8,.92), boo = pulse(.4,.45,.56,.64), float = fall * (1 - lift);
+      y = -2.4 * float * (.6 + .4 * sin(2.2*u)) - 2.2 * boo; x = 1.8 * sin(1.5*u) * float * (1 - boo);
+      sx = 1 + .1 * boo; sy = 1 + .1 * boo;
+      eyes = u > .86 ? E_HAPPY : E_OPEN;
+      const hem = Math.floor(t * 5) % 2, high = -15 * (1 - fall) - 17 * lift, mouth = boo > .4, size = ramp(0,.05) * (1 - ramp(.87,.93));
+      const top = ['......ooooooo......','....oowwwwwwwoo....','...owwwwwwwwwwwo...','..owwwwwwwwwwwwwo..','..owwwwwwwwwwwwwo..','.owwwwwwwwwwwwwwwo.','.owwwwwwwwwwwwwwwo.','.owwwkkwwwwkkwwwwo.','.owwwkkwwwwkkwwwwo.'];
+      const mid = mouth ? ['.owwwwwkkkkwwwwwwo.','.owwwwkkkkkkwwwwwo.','.owwwwwkkkkwwwwwwo.'] : ['.owwwwwwwwwwwwwwwo.','.owwwwwwkkwwwwwwwo.','.owwwwwwwwwwwwwwwo.'];
+      const low = ['.owwwwwwwwwwwwwwvo.','owwwwwwwwwwwwwwwvvo','owwvwwwwwwwwwvwwvvo', hem ? 'owwvowwwvoowwwvowvo' : 'ovwoowwvowwwvoowwvo', hem ? '.ooo.ooo..oooo.ooo.' : '.oo..ooo.ooooo..oo.'];
+      put([...top, ...mid, ...low], -1.8 + x, .4 + y + high - 1.4 * boo, size * (1 + .12 * boo));
+      if (float > .5) for (const e of [-1,1]) put(['.ooo.','owwwo','owwwo','.ooo.'], 5.4 + x + e * (9.4 + 1.5 * boo), 7 + y - 6 * boo + .8 * sin(3*u + e * .2));
+      else { hand(-3, 9 - 5 * pulse(.8,.86,.9,.96)); hand(14, 9 - 5 * pulse(.8,.86,.9,.96)); }
+      if (u > .9) add(BLUSH);
+    } else if (a === 'ufo') {
+      // Borrowed for a moment, and given back.
+      pop = false;
+      const come = ramp(.02,.2), beam = pulse(.25,.28,.44,.47) + pulse(.62,.64,.7,.73), lift = ramp(.29,.45), drop = clamp((u - .65) / .055), gone = ramp(.76,.93);
+      const hit = pulse(.7,.712,.72,.78), tour = clamp((u - .47) / .15), away = u >= .45 && drop === 0;
+      const loop = Math.sin(Math.PI * tour), high = Math.min(rise * .5, 30);
+      const cx = 7.5 + (1 - come) * reach * .8 + loop * loop * Math.min(46, reach * .5) + gone * gone * reach * .86;
+      const cy = -20 - (1 - come) * rise * .72 - (loop + .5 * sin(tour)) * high * .5 - gone * gone * rise * .8 + .9 * sin(3.5*u);
+      const far = gone === 1 ? 0 : Math.min(.15 + .85 * come, 1 - .85 * gone);
+      const h = away ? 1 : drop ? 1 - drop * drop : lift;
+      x = away ? 0 : lift > 0 && lift < 1 ? 1.4 * sin(5*u) * lift : 0; y = -24 * h;
+      const small = away ? 0 : drop ? Math.min(1, .3 + drop) : 1 - .75 * ramp(.7,1,lift);
+      sx = small * (1 + .25 * hit); sy = small * (1 - .34 * hit);
+      gaze = u < .29 ? .8 * (1 - come) : u > .78 ? .9 * gone : 0;
+      eyes = u < .1 ? E_OPEN : u < .7 ? E_WIDE : u < .84 ? PARTS.eDizzy : E_HAPPY;
+      if (beam > .3) for (let l = 0; l < 17; l++) {
+        const j = cy + 4 + l * 2 + (t * 14 % 2), half = 3.5 + (j - cy) * .32;
+        if (j < 16.5) put(['y'.repeat(Math.max(1, Math.round(half * 2 * beam)))], cx - Math.round(half * beam), j, 1, .45, true);
+      }
+      const lamp = Math.floor(t * 7) % 3, face = away && tour > .04 && tour < .96;
+      put(['.......ooooooo.......','.....oobbbbbbboo.....','....obwwbbbbbbbbo....',face ? '....obwpppppppbbo....' : '....obwbbbbbbbbbo....',face ? '....obpepppeppbbo....' : '....obbbbbbbbbbbo....','..oooooooooooooooooo.','.oggggggggggggggggggo','oGGG' + [0,1,2,3,4].map(n => ['yy','rr','LL'][(n + lamp) % 3]).join('G') + 'GGo','.oGGGGGGGGGGGGGGGGGo.','..ooooooooooooooooo..'], cx - 10.5, cy - 6, far);
+      if (gone > .1 && gone < 1) for (let l = 1; l < 9; l++) { const v = Math.max(0, gone - l * .025); put(['b'], 7.5 + v * v * reach * .86, -20 - v * v * rise * .8, 1.5 * (1 - l / 9)); }
+      star(7.5 + reach * .86, -20 - rise * .8, 3.4 * pulse(.915,.935,.94,.975));
+      star(7.5 + reach * .8, -20 - rise * .72, 2.4 * pulse(0,.015,.02,.06));
+      if (small > .9) { const air = h > .1; hand(-3 - air, (air ? 5 : 9) - 6 * pulse(.8,.84,.92,.97)); hand(14 + air, (air ? 5 : 9) - 6 * pulse(.8,.84,.92,.97) + 1.4 * sin(8*u) * pulse(.8,.84,.92,.97)); }
+      for (let n = 0; n < 3; n++) star(8 + 9 * cos(3*u + n/3), 2 * sin(3*u + n/3), pulse(.72,.74,.8,.84));
+    } else if (a === 'rocket') {
+      // Up by rocket, down by parachute.
+      pop = false;
+      const bring = ramp(0,.08), hop = clamp((u - .1) / .08), fly = clamp((u - .24) / .3), rumble = pulse(.18,.22,.24,.26), burst = .54, down = clamp((u - .56) / .37);
+      const path = v => [21 + reach * .5 * v * v, 16 - (rise + 6) * (1.35 * v - .37 * v * v)];
+      const [tx, ty] = path(1), inside = hop === 1 && u < burst, floating = u >= burst && down < 1;
+      const open = pulse(.55,.6,.92,.95), land = pulse(.925,.935,.94,.97);
+      if (hop < 1) { x = 13.5 * hop; y = -58 * hop * (1 - hop) - 3 * hop; }
+      else if (floating || down === 1) { const q = down; x = (tx - 8) * (1 - q) ** 1.4 + 3.4 * sin(2.6*q) * (1 - q); y = (ty - 9) * (1 - q); }
+      sx = inside ? 0 : (hop < 1 && hop > 0 ? 1 - .62 * hop : 1) * (1 + .1 * land); sy = inside ? 0 : (hop < 1 && hop > 0 ? 1 - .62 * hop : 1) * (1 - .14 * land);
+      gaze = u < .1 ? 1 : 0; eyes = floating ? u < .6 ? E_WIDE : E_HAPPY : u > .93 ? E_HAPPY : E_OPEN;
+      if (u < burst) {
+        const [i, j] = path(fly), shiver = rumble > .3 || (fly > 0 && fly < .2) ? (Math.floor(t * 14) % 2 ? .4 : -.4) : 0, low = 26 * (1 - bring);
+        for (let n = 0; n < 26; n++) {                                   // smoke: puffs left behind on the way up
+          const v = fly - n * .022; if (v <= 0 && !(rumble > .2 && n < 8)) continue;
+          const [a1, b1] = path(Math.max(0, v)), old = n / 26, r = seed(n + 5) - .5;
+          put(['.vv.','vwwv','vwwv','.vv.'], a1 - 2 + r * (4 + 9 * old), b1 - 2 + 3 * seed(n), (.5 + 1.1 * old) * (1 - old) * (v <= 0 ? rumble : 1) * 1.5);
+        }
+        const flame = fly > 0 || rumble > .4;
+        if (flame) put(Math.floor(t * 12) % 2 ? ['.yyyy.','.yAAy.','..AO..','..O...'] : ['.yyyy.','.AAAA.','.AOOA.','..OO..','..O...'], i - 3 + shiver, j, 1.1);
+        put(['.....oo.....','....orro....','...orrrRo...','..orrrrrRo..','..owwwwwvo..','.owwoooowvo.','.owobbbbovo.','.owob' + (inside ? 'pp' : 'bb') + 'bovo.','.owo' + (inside ? 'pepe' : 'bbbb') + 'ovo.','.owwoooowvo.','.owwwwwwwvo.','oowwwwwwwvoo','orowwwwwvoro','orrowwwvorRo','orrroooorrRo','oro.oGGo.oRo','oo...oo...oo'], i - 6 + shiver, j - 16 + low);
+      } else {
+        const p = clamp((u - burst) / .16);
+        for (let n = 0; n < 26; n++) { const d = (5 + n % 5 * 3.4) * Math.sqrt(p); if (p < 1) put([['rh','rh'],['yA','yA'],['bB','Bb'],['Ll','lL']][n % 4], tx + d * cos(n/26), ty - 8 + d * sin(n/26) + 15 * p * p, 1.2 * (1 - p * p)); }
+        for (let n = 0; n < 8; n++) if (p < .3) star(tx + 26 * p * cos(n/8), ty - 8 + 26 * p * sin(n/8), 1.6 * (1 - p * 3));
+        const ci = 7.5 + x + 1.2 * sin(2.6*down + .1), top = y - 15.5;
+        if (open > .05) {
+          for (const [e, v] of [[-9,.2],[-3.4,4.6],[3.4,9.4],[9,14.6]]) string('G', ci + e * open - .5, top + 7.4, v + x, y + 5.4, true);
+          put(['.......ooooooo.......','....oorrwwwwwrroo....','..oorrrwwwwwwwrrroo..','.orrrrwwwwwwwwwrrrro.','orrrrrwwwwwwwwwrrrrro','orrrrrwwwwwwwwwrrrrro','orroorrwoowoowrroorro','.oo..oo..oo.oo..oo.oo'], ci - 10.5, top, open, .4 + .6 * open);
+        }
+      }
+      if (u < .1) { hand(-3, 9); hand(14, 9 - 5 * Math.abs(sin(8*u))); }
+      else if (hop === 1 && !inside) { hand(-3, down < 1 ? 4 : 9); hand(14, down < 1 ? 4 : 9); }
+      for (const e of [-1,1]) star(7.5 + 13*e, -3, pulse(.935,.95,.96,.99));
     } else if (a === 'laptop') {
       let j = 4 * (1 - on),
         busy = 1 - pulse(.4, .45, .57, .62);
@@ -21562,13 +21992,18 @@ const paintIdleAct = (() => {
     }
     x *= on;
     y *= on;
-    draw(bodyArt);
-    draw(on < .46 ? E_OPEN : eyes, gaze * on);
-    if (!on) return;
-    for (const [art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9] of layers) {
-      const prop = sprite(art);
-      draw(art, dx + (prop.x - cx) * k * (1 - on), dy + (prop.y - cy) * k * (1 - on), k * on, cx, cy);
-    }
+    sx = 1 + (sx - 1) * on;
+    sy = 1 + (sy - 1) * on;
+    const props = list => {
+      if (on) for (const [art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9, ky = k] of list) {
+        const prop = sprite(art), size = pop ? on : 1;
+        draw(art, dx + (prop.x - cx) * k * (1 - size), dy + (prop.y - cy) * ky * (1 - size), k * size, cx, cy, ky * size);
+      }
+    };
+    props(under);
+    draw(bodyArt, 0, 0, sx, 8, 16, sy);
+    draw(on < .46 ? E_OPEN : eyes, gaze * on, 0, sx, 8, 16, sy);
+    props(layers);
   };
 })();
 
@@ -21582,7 +22017,7 @@ function playIdleAct(el, action) {
   stopIdleAct(el);
   const canvas = document.createElement("canvas");
   canvas.width = 320;
-  canvas.height = 256;
+  canvas.height = 320;
   const wide = action in RARE_ACTS;
   if (wide) {
     const r=el.getBoundingClientRect(), unit=r.width/28;
@@ -21670,7 +22105,10 @@ const tapSprites = {
   flame: ["....o....","...oro...","..ohro.o.",".oorrroro","orrryrrro","orrywyoro","orywwwyro",".oyyyyyo.","..ooooo.."],
   gem: ["..ooooo..",".obwwbbo.","obwbbbbBo","ooooooooo",".oBbtbBo.","..oBtBo..","...oBo...","....o...."],
   crown: ["....o....","o..oyo..o","oyoywyoyo","oyyyyyyyo","oyyyryyyo","oyyyyyyyo",".ooooooo.",".oyyyyyo.",".ooooooo."],
-  drop: ["..o..",".obo.","owbbo","obbBo",".oBo.","..o.."]
+  drop: ["..o..",".obo.","owbbo","obbBo",".oBo.","..o.."],
+  sweat: ["...o...","..obo..",".obbbo.","obwbbBo","obwbbBo","obbbBBo",".oBBBo.","..ooo.."],
+  hat: ["...ooooo...","..oywAyyo..",".oywyAyyyo.",".oyyyAyyAo.","ooooooooooo","oyyyyyyyyAo",".ooooooooo."],
+  plaster: ["..ooooooooo..",".offfwwwfffo.","offCfwwwfCffo","offCfwwwfCffo",".offfwwwfffo.","..ooooooooo.."]
 };
 function tapIcon(name, size = 2) {
   const rows = tapSprites[name], w = rows[0].length, h = rows.length;
@@ -21678,12 +22116,16 @@ function tapIcon(name, size = 2) {
 }
 const tapStages = [
   [5, "heart", "#ffabc7"], [10, "bolt", "#ffe374"], [20, "star", "#ffb974"],
-  [25, "flame", "#ff9179"], [50, "gem", "#79ebed"], [75, "crown", "#e1a9ff"], [100, "crown", "#ffdf65"]
+  [25, "flame", "#ff9179"], [50, "gem", "#79ebed"], [75, "crown", "#e1a9ff"], [100, "crown", "#ffdf65"],
+  [101, "sweat", "#9bdcff"], [250, "hat", "#ffd75e"], [500, "plaster", "#ffbd98"], [1000, "crown", "#c9bcff"]
 ];
 const tapCheers = {
-  en: {10:"NICE!",25:"GREAT!",50:"AMAZING!",75:"UNSTOPPABLE!"},
-  "zh-Hans": {10:"不错！",25:"太棒了！",50:"停不下来！",75:"无人能挡！"},
-  "zh-Hant": {10:"不錯！",25:"太棒了！",50:"停不下來！",75:"無人能擋！"}
+  en: {10:"NICE!",25:"GREAT!",50:"AMAZING!",75:"UNSTOPPABLE!",
+    150:"AGAIN?",200:"SORE YET?",300:"CLANG!",400:"IT'S CRACKING!",600:"STILL GOING…",750:"SERIOUSLY?",900:"ALMOST THERE!"},
+  "zh-Hans": {10:"不错！",25:"太棒了！",50:"停不下来！",75:"无人能挡！",
+    150:"还来？",200:"手不酸吗？",300:"叮叮当当！",400:"安全帽快裂了！",600:"还点啊…",750:"认真的？",900:"快到头了！"},
+  "zh-Hant": {10:"不錯！",25:"太棒了！",50:"停不下來！",75:"無人能擋！",
+    150:"還來？",200:"手不痠嗎？",300:"叮叮噹噹！",400:"安全帽快裂了！",600:"還點啊…",750:"認真的？",900:"快到頭了！"}
 };
 function tapFloat(el, icon, dx, dy, duration, delay = 0) {
   const f = document.createElement("span");
@@ -21705,7 +22147,7 @@ function tapFloat(el, icon, dx, dy, duration, delay = 0) {
 }
 function tapBurst(el, n, icon, major) {
   if (still()) return;
-  const count = major ? (n===100 ? 20 : 9) : n<5 || n>=20 ? 1 : 2;
+  const count = major ? (n in tapEggs ? 20 : 9) : n<5 || n>=20 ? 1 : 2;
   // Keep bursts from piling up when a key is held down.
   const old = el.querySelectorAll(".fx");
   for (let i=0; i<old.length + count - 32; i++) old[i].remove();
@@ -21713,7 +22155,7 @@ function tapBurst(el, n, icon, major) {
     const side = (i+n)%2 ? 1 : -1;
     const dx = side * (major ? 52+Math.random()*26 : 54+Math.random()*22);
     const dy = -(major ? 32+Math.random()*113 : 18+Math.random()*53);
-    const kind = n===0 ? "spark" : n<3 ? "heart" : rnd([icon,"star","spark",n<20?"note":"heart"]);
+    const kind = n===0 ? "spark" : n<3 ? "heart" : rnd(n>100 ? [icon,"spark",n>250?"star":"drop"] : [icon,"star","spark",n<20?"note":"heart"]);
     tapFloat(el,kind,dx,dy,major?800:520,i*13);
   }
   if (!major && n>2 && n<20 && Math.random()<.12 && !el.querySelector(".quip"))
@@ -21730,27 +22172,33 @@ function shout(el, n, color) {
     {transform:"none",offset:.3},{transform:"none",opacity:1,offset:.8},{transform:"translateY(-10px)",opacity:0}],
     {duration:1100,easing:"steps(16,end)"}).onfinish=()=>s.remove();
 }
-function clearCombo(el) {
+function clearCombo(el, gear = true) {
   const c = el.querySelector(".combo");
   c.getAnimations().forEach(a=>a.cancel());
   c.replaceChildren();
   el.querySelectorAll(".shout,.orbit,.fx").forEach(f=>f.remove());
+  if (gear) delete el.dataset.gear;             // the hard hat or the bandage
 }
-function showCombo(el, n) {
-  const c = el.querySelector(".combo");
-  if (n===1) clearCombo(el);
-  const [, icon, color] = tapStages.reduce((tier,next)=>n>=next[0]?next:tier, tapStages[0]);
-  const milestone = [10,25,50,75].includes(n);
-  if (milestone) shout(el,n,color);
-  tapBurst(el,n,icon,milestone || n===100);
-  if (n<5) return;
-  const full = n===100;
+const tapTier = n => tapStages.reduce((tier,next)=>n>=next[0]?next:tier, tapStages[0]);
+// The counter. Past 100 the bar at its bottom shows how long the count still waits for a click.
+function showCount(el, n, full) {
+  const c = el.querySelector(".combo"), [, icon, color] = tapTier(n), waits = n>=100 && !full && !still();
   c.getAnimations().forEach(a=>a.cancel());
   c.classList.toggle("full",full);
   c.style.setProperty("--hot",color);
   const label = LANG==="en" ? "COMBO" : LANG==="zh-Hant" ? "連擊" : "连击";
   c.innerHTML = tapIcon(icon) + `<span class="digits">${arcadeText(n,full?4:3)}</span>` +
-    (LANG==="en" ? arcadeText(label,1) : label);
+    (LANG==="en" ? arcadeText(label,1) : label) + (waits ? `<i class="rest"></i>` : "");
+  if (waits) c.querySelector(".rest").animate([{scale:"1 1"},{scale:"0 1"}],{duration:LONG_REST,easing:"steps(48,end)",fill:"forwards"});
+}
+function showCombo(el, n) {
+  const c = el.querySelector(".combo");
+  if (n===1) clearCombo(el);
+  const [, icon, color] = tapTier(n), milestone = n in tapCheers.en, full = n in tapEggs;
+  if (milestone) shout(el,n,color);
+  tapBurst(el,n,icon,milestone || full);
+  if (n<5) return;
+  showCount(el,n,full);
   if (still()) return;
   if (full || milestone) {
     c.animate([{scale:full?"1.1":"1.14"},{scale:".94 1.04"},{scale:"1"}],{duration:290,easing:"steps(7,end)"});
@@ -21758,19 +22206,23 @@ function showCombo(el, n) {
   } else c.querySelector(".digits").animate([{translate:"0 -3px"},{translate:"0 1px"},{translate:"0 0"}],
     {duration:175,easing:"steps(4,end)"});
 }
-function petIt() {
+// What happens at a round number of clicks. Each one ends with petRest: the count goes on from there.
+const tapEggs = {100: petGiveUp, 250: petGrab, 500: petCrash, 1000: petBored};
+function petIt(e) {
   const el = $("pet");
-  if (!el || hoop || ["flag","drop","tidy","safe"].includes(petMode)) return;
+  if (!el || hoop || petBusy()) return;
   const now = Date.now();
-  combo = now - lastPet < 600 ? combo+1 : 1;
+  combo = now - lastPet < (combo<100 ? 600 : LONG_REST) ? combo+1 : 1;
   lastPet = now;
   clearTimeout(calmT);
   stopIdleAct(el);
   el.classList.remove("land");
   if (combo===1) petSet("idle");
-  if (!still() && combo<20) petReact(el);
+  if (combo===400) el.dataset.gear = "cracked";
+  if (combo>100) petFlinch(el);
+  else if (!still() && combo<20) petReact(el);
   showCombo(el,combo);
-  if (combo===100) { petGiveUp(el); return; }
+  if (tapEggs[combo]) { tapEggs[combo](el,e); return; }
   if (combo===20) {
     petSet("dizzy");
     if (!still()) {
@@ -21780,6 +22232,28 @@ function petIt() {
       el.appendChild(stars);
     }
   }
+  petRest(el);
+}
+// Past 100 it is fed up: every click makes it wince, no more.
+function petFlinch(el) {
+  petSet("fed");
+  el.classList.add("wince");
+  clearTimeout(petFlinch.t);
+  petFlinch.t = setTimeout(()=>el.classList.remove("wince"),140);
+  const pb = el.querySelector(".pb");
+  if (still() || !pb) return;
+  pb.getAnimations().forEach(a=>a.cancel());
+  pb.animate([{transform:"scale(1.05,.93)"},{transform:"scale(.99,1.02)"},{transform:"none"}],{duration:170,easing:"steps(4,end)"});
+}
+// Waiting for the next click. When none comes the count is over, and the brain recovers.
+function petRest(el) {
+  clearTimeout(calmT);
+  const long = combo>=100;
+  if (combo in tapEggs) {                 // its scene is over: the counter is back, and the wait starts now
+    lastPet = Date.now();
+    petSet(combo>100 ? "fed" : "idle");
+    showCount(el,combo,false);
+  }
   calmT = setTimeout(()=>{
     const c = el.querySelector(".combo");
     el.querySelector(".orbit")?.remove();
@@ -21788,16 +22262,20 @@ function petIt() {
         .onfinish=()=>c.replaceChildren();
     } else c.replaceChildren();
     combo=0;
-    if (petMode==="dizzy") {
+    if (long) {
+      if (el.dataset.gear) tapBurst(el,0,"spark",true);
+      delete el.dataset.gear;
+      petSet("idle"); scheduleAct();
+    } else if (petMode==="dizzy") {
       petSet("shake");
       calmT=setTimeout(()=>{petSet("idle"); scheduleAct();},900);
     } else scheduleAct();
-  },1200);
+  },long ? LONG_REST : 1200);
 }
-function bubble(el, text, ms) {
+function bubble(el, text, ms, loud) {
   el.querySelector(".bubble")?.remove();
   const b = document.createElement("span");
-  b.className = "bubble";
+  b.className = loud ? "bubble loud" : "bubble";
   const cursor = document.createElement("i");
   cursor.textContent="▾";
   const message = document.createTextNode("");
@@ -21805,10 +22283,10 @@ function bubble(el, text, ms) {
   el.appendChild(b);
   const reduced = still();
   let timer;
-  if (reduced) message.data=text;
-  else {
+  if (reduced || loud) message.data=text;          // shouted at once, not typed
+  if (!reduced) {
     let i=0;
-    timer=setInterval(()=>{
+    if (!loud) timer=setInterval(()=>{
       message.data=text.slice(0,++i);
       if (i>=text.length) clearInterval(timer);
     },55);
@@ -21819,6 +22297,7 @@ function bubble(el, text, ms) {
     if (reduced || !b.isConnected) { b.remove(); return; }
     b.animate([{opacity:1},{opacity:0,translate:"0 -6px"}],{duration:210,easing:"steps(4,end)"}).onfinish=()=>b.remove();
   },ms);
+  return b;
 }
 function tearSpray(el) {
   return setInterval(()=>{
@@ -21906,13 +22385,386 @@ function petGiveUp(el) {
     petSet("tidy"); bubble(el,lines[2],1500);
     tapBurst(el,0,"spark",true);
   },5100);
-  setTimeout(()=>{petSet("idle"); combo=0; scheduleAct();},6400);
+  setTimeout(()=>petRest(el),6850);
 }
 
+// ==== the surprises at 250, 500 and 1000 clicks =============================================
+//  250   the brain takes your mouse away (move it: a tug of war), gives it back, puts on a hard hat
+//  500   it jumps at the window, sticks to the glass, slides off, and an ambulance brings it home
+//  1000  King of Boredom: the same show as King of Luck, and its own stamp by the name until midnight
+//  Past 100 the count waits this long for the next click. The bar in the counter shows what is left.
+const LONG_REST = 10000;
+const tapLines = {
+  en: { grab: ["Still clicking me?", "I'll take that!", "Have it back…", "OK, you win.", "Hard hat on!"],
+    crash: ["Stop clicking!", "I'm really done for…", "Easy, please…"], bored: "You win, King of Boredom!" },
+  "zh-Hans": { grab: ["怎么还点我？", "鼠标没收！", "还给你…", "抢不过你…", "戴好安全帽！"],
+    crash: ["别点了！", "这下真不行了…", "轻一点…"], bored: "你赢了，无聊之王！" },
+  "zh-Hant": { grab: ["怎麼還點我？", "滑鼠沒收！", "還給你…", "搶不過你…", "戴好安全帽！"],
+    crash: ["別點了！", "這下真不行了…", "輕一點…"], bored: "你贏了，無聊之王！" }
+};
+const readFor = (text, ms) => Math.max(ms, text.length * 55 + 650);      // a line is typed letter by letter: leave time to read it
+const petBusy = () => ["flag", "drop", "tidy", "safe", "show"].includes(petMode);
+const BODY = pxRows(BRAIN), BODY_HOT = pxRows(BRAIN.map(row => row.replace(/[^.o]/g, "R"))), HAND = nub(-2, -2);
+const ARROW_ROWS = ["o..........", "oo.........", "owo........", "owwo.......", "owwwo......", "owwwwo.....", "owwwwwo....", "owwwwwwo...",
+  "owwwwwwwo..", "owwwwwwwwo.", "owwwwwooooo", "owwowwo....", "owo.owwo...", "oo..owwo...", ".....owwo..", ".....oooo.."], ARROW = pxRows(ARROW_ROWS);
+const E_MAD = pxDots([[2, 7], [3, 7], [4, 8], [5, 8], [12, 7], [11, 7], [10, 8], [9, 8]], "o") + pxDots([[4, 9], [10, 9]], "e");
+const E_SMUG = pxDots([[3, 8], [4, 8], [5, 8], [9, 8], [10, 8], [11, 8]], "o") + pxDots([[5, 9], [11, 9]], "e") + pxDots([[6, 11], [7, 12], [8, 12], [9, 11]], "o");
+const AMBULANCE = pxRows(["..ooooooooooooooooooo..........", ".owwwwwwwwwwwwwwwwwwwooooo.....", ".owwwwwwwwwwwwwwwwwwwobbbbo....",
+  ".owwwwrrwrrwwwwwwwwwwobwbbbo...", ".owwwwrrrrrwwwwwwwwwwobbwbbbo..", ".owwwwwrrrwwwwwwwwwwwobbbbbbbo.", ".owwwwwwrwwwwwwwwwwwwooooooooo.",
+  ".oRRRRRRRRRRRRRRRRRRRRRRRRRRRRo", ".orrrrrrrrrrrrrrrrrrrrrrrrrrrro", ".owwwwwwwwwwwwwwwwwwwwwwwwwwyyo", ".owwoooowwwwwwwwwwwwwwoooowwwwo",
+  ".ovoooooovvvvvvvvvvvvoooooovvvo", ".oooooooooooooooooooooooooooooo"]);
+const TEAR = pxRows([".t.", "tbt", "ttt", ".t."]);
+const WHEEL = turn => pxRows(turn ? [".kkk.", "kkgkk", "kGgGk", "kkgkk", ".kkk."] : [".kkk.", "kgkgk", "kkgkk", "kgkgk", ".kkk."]);
+
+// One see-through canvas over the window, on the little brain's own pixel grid, so it can leave its
+// corner and come back without a jump. paint(s) returns the scene: frame(ms), false when it is over.
+let tapShow = null;
+function tapStage(el, e, cls, paint, done) {
+  const { round, ceil, sin, cos, abs, max } = Math, root = document.documentElement;
+  const box = document.createElement("div"), cv = document.createElement("canvas"), g = cv.getContext("2d");
+  const zoom = parseFloat(getComputedStyle(root).zoom) || 1, r = el.getBoundingClientRect(), k = r.width / el.offsetWidth;
+  const unit = el.offsetWidth / 28, q = max(1, round(unit / 2.8)), px = unit / q;          // q stage pixels to one of its squares
+  const ax = ceil(r.left / k / px), ay = ceil(r.top / k / px), left = r.left / k - ax * px, top = r.top / k - ay * px;
+  cv.width = ceil((innerWidth / zoom - left) / px); cv.height = ceil((innerHeight / zoom - top) / px);
+  cv.style.cssText = `left:${left}px;top:${top}px;width:${cv.width * px}px;height:${cv.height * px}px`;
+  box.id = "tapStage"; box.className = cls;
+  box.setAttribute("aria-hidden", "true");
+  box.appendChild(cv);
+  document.body.appendChild(box);
+  el.classList.add("staged");
+  petSet("show");
+  const ears = new AbortController(), on = { signal: ears.signal, capture: true };
+  const at = e => ({ x: (e.clientX / zoom - left) / px, y: (e.clientY / zoom - top) / px });
+  // Both edges land on whole pixels: squares never blur and never leave a gap.
+  const rect = (x, y, w, h, c) => { const a = round(x), b = round(y); g.fillStyle = c; g.fillRect(a, b, round(x + w) - a, round(y + h) - b); };
+  // any of the little pictures with its (0,0) at (x, y); lean pushes the rows sideways, more towards the top
+  const art = (pic, x, y, kx = q, ky = kx, lean = 0) => {
+    for (const [i, j, c] of sprite(pic).points) rect(x + (i + lean * (16 - j)) * kx, y + j * ky, kx, ky, c);
+  };
+  const s = {
+    el, box, g, q, px, W: cv.width, H: cv.height, rect, art,
+    home: { x: ax + 14 * q, y: ay + 24 * q },              // the spot under its feet
+    // the brain standing at (x, y), k stage pixels to a square
+    brain(x, y, k, { sx = 1, sy = 1, lean = 0, eyes = E_OPEN, look = 0, nod = 0, heat = 0, wear = "", drop = 0 }) {
+      const put = (pic, i = 0, j = 0) => art(pic, x + (i - 8) * k * sx, y + (j - 16) * k * sy, k * sx, k * sy, lean);
+      put(BODY);
+      if (heat > 0) { g.globalAlpha = heat; put(BODY_HOT); g.globalAlpha = 1; }
+      if (eyes) put(eyes, look, nod);
+      if (wear) put(wear, 0, drop);
+    },
+    hand: (x, y, k = q) => art(HAND, x, y, k),
+    line(x, y, u, v, w, c) {
+      const n = ceil(max(abs(u - x), abs(v - y))) || 1;
+      for (let i = 0; i <= n; i++) rect(round(x + (u - x) * i / n), round(y + (v - y) * i / n), w, w, c);
+    },
+    star(x, y, n, c = PAL.y) {
+      if (n < 1) return;
+      n = round(n); rect(x - n, y, 2 * n + 1, 1, c); rect(x, y - n, 1, 2 * n + 1, c); rect(x, y, 1, 1, "#fff");
+    },
+    jolt(n, ms) { root.style.setProperty("--luck-jolt", `${round(n * sin(ms * .136))}px ${round(n * cos(ms * .103))}px`); },
+    end() {
+      if (tapShow !== s) return;
+      tapShow = null;
+      clearTimeout(fuse); clearTimeout(hush); ears.abort();
+      root.style.removeProperty("--luck-jolt");
+      box.remove(); el.classList.remove("staged");
+      done();
+    }
+  };
+  tapShow = s;
+  const hush = setTimeout(() => clearCombo(el, false), 1200);        // the number makes room for what it has to say
+  s.mouse = e ? at(e) : { x: s.home.x, y: s.home.y - 9 * q };
+  window.addEventListener("pointermove", e => { s.mouse = at(e); }, on);
+  box.addEventListener("pointerdown", e => { e.preventDefault(); s.mouse = at(e); s.poke?.(s.mouse); }, on);
+  // Whatever interrupts it, the mouse and the brain are back at once.
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    e.preventDefault(); e.stopImmediatePropagation(); s.end();
+  }, on);
+  for (const name of ["blur", "resize"]) window.addEventListener(name, e => { if (e.target === window) s.end(); }, on);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) s.end(); }, on);
+  const fuse = setTimeout(s.end, 15000), frame = paint(s), start = performance.now();
+  let last = -1;
+  const tick = now => {
+    if (tapShow !== s) return;
+    if (last < 0 || now - last >= 1000 / 60 - 1) {
+      last = now;
+      g.clearRect(0, 0, s.W, s.H);
+      if (!el.offsetWidth || frame(performance.now() - start) === false) return s.end();
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return s;
+}
+
+// 250: "Still clicking me?"
+function petGrab(el, e) {
+  const lines = (tapLines[LANG] || tapLines.en).grab;
+  const done = () => { el.dataset.gear = "helmet"; petRest(el); };
+  if (still()) {                                         // no theft and no motion: it says so, and the hat is on
+    petSet("show"); bubble(el, lines[0], 1700);
+    calmT = setTimeout(() => { el.dataset.gear = "helmet"; bubble(el, lines[4], 1500); calmT = setTimeout(done, 1700); }, 1950);
+    return;
+  }
+  const said = new Set(), say = (n, ms) => { if (!said.has(n)) { said.add(n); bubble(el, lines[n], readFor(lines[n], ms)); } };
+  tapStage(el, e, "grab", s => grabScene(s, say), done);
+}
+function grabScene(s, say) {
+  const { q, home, art, brain, hand, line, star } = s, { min, max, exp, hypot, sin, cos, abs, PI } = Math;
+  const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), ease = x => (1 - cos(PI * clamp(x))) / 2;
+  const LEN = { stare: 1650, reach: 240, pull: 420, hold: 2800, back: 320, hat: 2450 };
+  const keep = { x: home.x + 13 * q, y: home.y - 17 * q };                // the pointer's tip while the brain has it
+  let step = "stare", since = 0, tip = s.mouse, from = tip, ref = tip, hard = 0, freed = false, poked = -1e4, now = 0;
+  const next = name => { step = name; since = now; from = { ...tip }; };
+  const mix = (a, b, u) => ({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+  const tail = p => ({ x: p.x + 6, y: p.y + 14 });
+  s.poke = () => { poked = now; };
+  return ms => {
+    now = ms;
+    const t = (ms - since) / 1000, p = clamp((ms - since) / LEN[step]);
+    let x = 0, sx = 1, sy = 1, lean = 0, eyes = E_FED, look = 0, nod = 0, wear = "", drop = 0, sway = 0, grip = null;
+    const watch = a => { look = clamp((a.x - home.x + q) / (9 * q), -1, 1); nod = .6 * clamp((a.y - home.y + 7 * q) / (9 * q), -1, 1); };
+    const hits = [];
+    if (step === "stare") {
+      tip = s.mouse;
+      const bump = exp(-7 * t) * cos(22 * t);
+      sx = 1 + .12 * bump; sy = 1 - .15 * bump;
+      eyes = t < .5 ? E_WIDE : E_FED; watch(tip);
+      if (t > .3) say(0, 1150);
+      if (p === 1) next("reach");
+    } else if (step === "reach") {
+      tip = s.mouse; watch(tip); eyes = E_MAD;
+      grip = mix({ x: home.x + 7 * q, y: home.y - 6 * q }, tail(tip), ease(p));
+      sy = 1 + .06 * p; sx = 1 - .04 * p; lean = .05 * p * Math.sign(tip.x - home.x || 1);
+      if (p === 1) next("pull");
+    } else if (step === "pull") {
+      const u = 1 + 2.3 * (p - 1) ** 3 + 1.3 * (p - 1) ** 2;             // a little too far, then back
+      tip = mix(from, keep, u); grip = tail(tip);
+      eyes = E_MAD; look = 1; lean = .1 * sin(PI * p); sy = 1 - .05 * sin(PI * p);
+      if (p === 1) { ref = s.mouse; next("hold"); }
+    } else if (step === "hold") {
+      const dx = s.mouse.x - ref.x, dy = s.mouse.y - ref.y, d = hypot(dx, dy) || 1, pull = 1 - exp(-d / 24), strain = pull > .5;
+      const giggle = ms - poked < 420, shake = strain ? (Math.floor(t * 24) % 2 ? .6 : -.6) : 0;
+      say(1, 1700);
+      sway = (1 - pull) * .16 * sin(2 * PI * 1.15 * t);
+      tip = { x: keep.x + dx / d * pull * 6 * q + shake, y: keep.y + dy / d * pull * 5 * q - (1 - pull) * q * abs(sin(2 * PI * 1.15 * t)) + (giggle ? 2 : 0) };
+      grip = tail(tip);
+      x = dx / d * pull * 1.6 * q; lean = dx / d * pull * .1 - sway * .12;
+      sy = 1 + (giggle ? .05 * sin(t * 40) : .025 * sin(2 * PI * 2.3 * t));
+      eyes = strain ? E_STRAIN : giggle ? E_HAPPY : E_SMUG; look = strain ? 0 : .5;
+      if (giggle) for (const a of [-2.5, -1.7, -.9]) hits.push([tip.x + 5 * cos(a), tip.y + 5 * sin(a), tip.x + 9 * cos(a), tip.y + 9 * sin(a)]);
+      hard = d > 54 ? hard || ms : 0;                                    // pulled far enough for long enough: it slips out
+      freed = !!hard && ms - hard > 420;
+      if (freed || p === 1) next("back");
+    } else if (step === "back") {
+      const u = ease(p);
+      say(freed ? 3 : 2, 900);
+      tip = mix(from, s.mouse, u); tip.y -= 5 * q * sin(PI * u);
+      if (freed) { lean = -.16 * sin(PI * p); eyes = E_WIDE; hand(home.x + 10 * q, home.y - 9 * q); }
+      else { eyes = E_FED; hand(home.x + 11 * q, home.y - 9 * q - 2 * q * sin(PI * p)); }
+      watch(tip);
+      if (p === 1) { s.box.classList.add("off"); next("hat"); }
+    } else {
+      const land = .92, f = clamp((t - .5) / (land - .5)), after = t - land, bump = after > 0 ? exp(-8 * after) * cos(20 * after) : 0;
+      wear = t > .5 ? PARTS.helmet : ""; drop = -26 * (1 - f * f) - (after > 0 ? 2.4 * exp(-6 * after) * abs(sin(9 * after)) : 0);
+      sx = 1 + .12 * bump; sy = 1 - .16 * bump;
+      eyes = after < 0 ? E_WIDE : after < .75 ? E_HAPPY : E_FED; nod = after < 0 && t > .35 ? -1 : 0;
+      if (after > 0) say(4, 1300);
+      if (after > .1 && after < .85) {                                   // two pats: it sits
+        const pat = after > .28 && after < .4 || after > .52 && after < .64 ? 1 : 0;
+        for (const side of [-1, 1]) hand(home.x + side * 9.5 * q, home.y - (12.5 - pat) * q);
+        if (pat) drop += .35;
+      }
+      if (after > 0 && after < .3) for (const side of [-1, 1]) star(home.x + side * (11 + 14 * after) * q, home.y - (12 + 8 * after) * q, 4 * (1 - after / .3));
+      if (p === 1) return false;
+    }
+    brain(home.x + x, home.y, q, { sx, sy, lean, eyes, look, nod, wear, drop });
+    if (step === "hold") hand(home.x + x - 9.5 * q, home.y - 5 * q);
+    if (step === "hat") return;
+    art(ARROW, tip.x, tip.y, 1, 1, sway);
+    if (grip) hand(grip.x, grip.y);
+    for (const [a, b, c, d] of hits) line(a, b, c, d, 1, PAL.o);
+  };
+}
+
+// 500: "Stop clicking!"
+function petCrash(el, e) {
+  const lines = (tapLines[LANG] || tapLines.en).crash;
+  const done = () => { el.dataset.gear = "plaster"; petRest(el); };
+  if (still()) {
+    petSet("show"); bubble(el, lines[0], 1300);
+    calmT = setTimeout(() => {
+      bubble(el, lines[1], 1700);
+      calmT = setTimeout(() => { el.dataset.gear = "plaster"; bubble(el, lines[2], 1500); calmT = setTimeout(done, 1700); }, 1950);
+    }, 1550);
+    return;
+  }
+  const said = new Set();
+  tapStage(el, e, "crash", s => {
+    const talk = document.createElement("div");
+    talk.className = "talk"; s.box.appendChild(talk);
+    const say = (n, ms) => { if (!said.has(n)) { said.add(n); bubble(n === 1 ? talk : el, lines[n], readFor(lines[n], ms), !n); } };
+    // Beside its head, but never past the window's right edge.
+    const wide = [...lines[1]].reduce((w, ch) => w + (ch > "\u2e80" ? 14 : 8.5), 46) * 1.9;
+    return crashScene(s, say, (x, y) => { talk.style.left = Math.max(8, Math.min(x * s.px, s.W * s.px - wide)) + "px"; talk.style.top = Math.max(70, y * s.px) + "px"; });
+  }, done);
+}
+function crashScene(s, say, talkAt) {
+  const { q, W, H, g, home, rect, art, brain, star, jolt } = s, { min, max, exp, sin, cos, abs, floor, round, PI } = Math;
+  const clamp = (x, a = 0, b = 1) => min(b, max(a, x)), ease = x => (1 - cos(PI * clamp(x))) / 2, tau = 2 * PI;
+  const seed = n => (sin(n * 71.43 + 19) * 397 + 398) % 1;
+  const K = max(q + 2, floor(min(H * .62, W * .5) / 16));                 // how big it is on the glass
+  const mid = { x: round(W / 2), y: round(H / 2 + 8 * K) };
+  const LEAP = 850, HIT = 1180, SLIP = 4100, GONE = 5250, RIDE = 5650, OUT = 9100;
+  talkAt(mid.x + 3 * K, mid.y - 15.4 * K);
+  // Cracks and pokes are drawn once, on their own pane.
+  const pane = document.createElement("canvas"), c = pane.getContext("2d");
+  pane.width = W; pane.height = H;
+  const cut = (x, y, u, v) => {
+    const n = Math.ceil(max(abs(u - x), abs(v - y))) || 1;
+    for (const [d, color] of [[1, "#1e153066"], [0, "#ffffffe6"]]) {
+      c.fillStyle = color;
+      for (let i = 0; i <= n; i++) c.fillRect(round(x + (u - x) * i / n) + d, round(y + (v - y) * i / n) + d, 1, 1);
+    }
+  };
+  const cracks = [];                                                     // [how far out, x, y, u, v]
+  for (let i = 0; i < 13; i++) {
+    let a = (i + .6 * seed(i)) * tau / 13, r = 5.5 * K, x = mid.x + r * cos(a), y = H / 2 + r * sin(a);
+    const reach = H * (.42 + .34 * seed(i + 30));
+    for (let j = 0; r < reach; j++) {
+      const n = 9 + 15 * seed(i * 7 + j), u = x + n * cos(a), v = y + n * sin(a);
+      cracks.push([r / reach, x, y, u, v]);
+      if (seed(i * 5 + j * 3) > .62) { const b = a + (seed(i + j) > .5 ? .8 : -.8), m = 6 + 14 * seed(j + 9 * i); cracks.push([r / reach + .1, u, v, u + m * cos(b), v + m * sin(b)]); }
+      x = u; y = v; r += n; a += (seed(i * 13 + j) - .5) * .75;
+    }
+  }
+  cracks.sort((a, b) => a[0] - b[0]);
+  let cutTo = 0, now = 0, poked = -1e4, joltAt = 0;
+  s.poke = p => {
+    if (now < HIT + 250 || now > GONE) return;
+    poked = now;
+    for (let i = 0; i < 6; i++) { const a = (i + seed(now + i)) * tau / 6, n = 5 + 9 * seed(now * 3 + i); cut(p.x + 2 * cos(a), p.y + 2 * sin(a), p.x + n * cos(a), p.y + n * sin(a)); }
+  };
+  const puff = (x, y, r, a) => { if (r < .6) return; g.globalAlpha = a; rect(x - r, y - r * .6, 2 * r, 1.2 * r, "#fff"); rect(x - r * .6, y - r, 1.2 * r, 2 * r, "#fff"); g.globalAlpha = 1; };
+  const eyesOnYou = (x, y, k, sx, sy, shut) => {                          // wide eyes that follow the pointer
+    if (shut) return art(E_STRAIN, x - 8 * k * sx, y - 16 * k * sy, k * sx, k * sy);
+    for (const i of [3, 9]) {
+      const X = x + (i - 8) * k * sx, Y = y - 9.2 * k * sy, dx = s.mouse.x - X - 1.5 * k, dy = s.mouse.y - Y - 1.5 * k, d = Math.hypot(dx, dy) || 1, r = .7 * k * min(1, d / (3 * k));
+      rect(X - .4 * k, Y - .4 * k, 3.8 * k * sx, 3.8 * k * sy, PAL.o); rect(X, Y, 3 * k * sx, 3 * k * sy, "#fff");
+      rect(X + .7 * k * sx + dx / d * r, Y + .7 * k * sy + dy / d * r, 1.6 * k, 1.6 * k, PAL.e);
+      rect(X + .8 * k * sx + dx / d * r, Y + .8 * k * sy + dy / d * r, .6 * k, .6 * k, "#fff");
+      for (const j of [0, 1, 2]) rect(X + (j * 1.2 - .3) * k * sx, Y - (1.5 + (i < 8 ? j : 2 - j) * .45) * k * sy, 1.2 * k * sx, .7 * k * sy, PAL.o);      // worried brows
+    }
+  };
+  return ms => {
+    now = ms;
+    const t = ms / 1000;
+    if (ms < LEAP) {                                                      // red in the face, steam, shaking
+      const p = ms / LEAP, quake = p > .25 ? (floor(ms / 42) % 2 ? 1 : -1) : 0;
+      if (ms > 60) say(0, 720);
+      brain(home.x + quake, home.y, q, { sx: 1 + .14 * p, sy: 1 + .1 * p - .06 * abs(sin(t * 18)), eyes: E_MAD, heat: .75 * clamp(p * 1.3), wear: PARTS.helmet + PARTS.crack, drop: -.5 * abs(sin(t * 30)) });
+      for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
+        const u = (t * 2.4 + i / 4) % 1;
+        if (p > .3) puff(home.x + side * (9 + 9 * u) * q, home.y - (12 + 4 * u) * q, q * (.7 + 1.4 * u), .85 * (1 - u));
+      }
+      return;
+    }
+    if (ms < HIT) {                                                       // out of its corner, straight at you
+      const p = (ms - LEAP) / (HIT - LEAP), u = p * p, k = q + (K * 1.1 - q) * p ** 2.6;
+      brain(home.x + (mid.x - home.x) * u, home.y + (mid.y - home.y) * u - H * .16 * sin(PI * p), k, { sx: 1 - .1 * sin(PI * p), sy: 1 + .12 * sin(PI * p), lean: .12 * sin(PI * p), eyes: E_MAD, heat: .7, wear: PARTS.helmet + PARTS.crack });
+      return;
+    }
+    const since = (ms - HIT) / 1000;
+    if (ms < RIDE) {
+      const grow = clamp((ms - HIT) / 170), fade = 1 - clamp((ms - GONE) / 380);
+      while (cutTo < cracks.length && cracks[cutTo][0] <= grow) cut(...cracks[cutTo++].slice(1));
+      g.globalAlpha = .16 * min(1, since * 8) * fade; rect(0, 0, W, H, "#1a1030"); g.globalAlpha = 1;
+      const fall = 2 * ease((ms - 3150) / 150) + 3 * ease((ms - 3650) / 150), slide = clamp((ms - SLIP) / (GONE - SLIP));
+      const y = mid.y + fall + (H - mid.y + 17 * K) * slide ** 2.3, moved = y - mid.y;
+      if (moved > 6) for (const [i, w, a] of [[-10.5, 3, .16], [7.5, 3, .16], [-5, 10, .08]]) {            // what it leaves on the glass
+        g.globalAlpha = a * fade; rect(mid.x + i * K, mid.y - 9 * K, w * K, min(moved, H), PAL.p); g.globalAlpha = 1;
+      }
+      g.globalAlpha = fade; g.drawImage(pane, 0, 0); g.globalAlpha = 1;
+      if (ms < GONE) {
+        const wob = exp(-5.5 * since) * cos(15 * since), sting = ms - poked < 260 ? sin(PI * (ms - poked) / 260) : 0;
+        const sx = 1.06 + .3 * wob + .05 * sting - .08 * slide, sy = .95 - .27 * wob - .07 * sting + .1 * slide + .008 * sin(t * 7);
+        const limp = slide > .04, mouthY = y - 5 * K * sy;
+        brain(mid.x, y, K, { sx, sy, eyes: limp ? PARTS.eDizzy : "", heat: .3 * exp(-1.4 * since) });
+        if (!limp) eyesOnYou(mid.x, y, K, sx, sy, sting > 0 || since < .22);
+        const wave = limp ? 0 : K * .35;
+        for (let i = 0; i < 5; i++) rect(mid.x + (i * .8 - 2.5) * K, mouthY + (i % 2 ? wave : 0), .85 * K, .6 * K, PAL.o);
+        for (const side of [-1, 1]) {                                     // both hands flat on the glass
+          const hx = mid.x + side * 9.6 * K * (1 + .1 * wob), hy = y - 8 * K - min(3.4 * K, moved * .35);
+          for (const [dx, dy, w, h, color] of [[-1.7, -1.3, 3.4, 2.6, "o"], [-1.3, -1.7, 2.6, 3.4, "o"], [-1.3, -1.2, 2.6, 2.4, "p"], [-1, -1.3, 2, 2.6, "p"], [-.9, -.9, .9, .9, "h"]]) rect(hx + dx * K, hy + dy * K, w * K, h * K, PAL[color]);
+        }
+        for (const [i, w] of [[-2.2, 1.6], [1.1, .7]]) {                  // light on the pane in front of it
+          g.globalAlpha = .2;
+          for (let j = 0; j < 13 * K; j += 1) rect(mid.x + i * K + (6.5 * K - j) * .5, mid.y - 14 * K + j, w * K, 1, "#fff");
+          g.globalAlpha = 1;
+        }
+        const tear = (t * .9) % 1;
+        if (since > .6 && !limp) for (const i of [-6, 3.6]) art(TEAR, mid.x + i * K, y - (5.9 - 2.6 * tear * tear) * K, K * .5 * min(1, tear * 4));
+        const off = clamp(since / .75);
+        if (off < 1) for (const side of [-1, 1]) {                        // the hard hat did not make it
+          const half = HELMET.map(row => side < 0 ? row.slice(0, 9) : row.slice(9));
+          art(pxRows(half), mid.x + (side < 0 ? -9 : 0) * K + side * W * .42 * off, mid.y - 19 * K - H * .5 * off + H * 1.35 * off * off, K, K, side * .3 * off);
+        }
+        if (since < .4) for (let i = 0; i < 12; i++) { const a = i * tau / 12, r = K * (9 + 16 * since / .4); star(mid.x + r * 1.2 * cos(a), H / 2 + r * sin(a), 5 * (1 - since / .4)); }
+        if (since > .35) say(1, 2250);
+      } else for (let i = 0; i < 9; i++) {                                // gone below the edge: dust
+        const u = clamp((ms - GONE) / 400);
+        puff(mid.x + (i - 4) * K * (1.6 + u), H - K * 2.4 * u * (1 + seed(i)), K * (1 - u) * (.7 + .6 * seed(i + 4)), .7 * (1 - u));
+      }
+      if (ms >= GONE && !joltAt) joltAt = ms;
+      const press = joltAt ? ms - joltAt : ms - HIT, size = joltAt ? 6 : 15;
+      jolt(press < 420 ? size * (1 - press / 420) ** 2 : 0, press);
+      return;
+    }
+    // The ambulance: in from the left, brakes just past its corner, the doors open, off to the right.
+    s.box.classList.add("off");
+    const u = (ms - RIDE) / 1000, stop = home.x + 10 * q, start = -34 * q;
+    const x = u < 1 ? start + (stop - start) * (1 - (1 - u) ** 2.4) : u < 1.85 ? stop : stop + (W + 12 * q - stop) * clamp((u - 1.85) / 1.15) ** 2.1;
+    const moving = u < .9 || u > 1.85, y = home.y - 13 * q + (moving && floor(ms / 80) % 2 ? 1 : 0), lamp = floor(ms / 330) % 2;
+    const doors = clamp((u - 1) / .12) - clamp((u - 1.62) / .12), hop = clamp((u - 1.12) / .42), rest = u - 1.54;
+    for (const [i, color] of [[9, PAL.r], [12, PAL.B]]) if ((i === 9) === !lamp) for (const [r, a] of [[26, .05], [17, .07], [9, .12]]) {
+      g.globalAlpha = a; for (let j = -r; j <= r; j++) { const w = Math.sqrt(r * r - j * j); rect(x + i * q - w * q * .5, y - q + j * q * .5, w * q, q * .5, color); } g.globalAlpha = 1;
+    }
+    if (u > 1.85) for (let i = 0; i < 6; i++) { const v = clamp((u - 1.85 - i * .09) / .5); if (v > 0 && v < 1) puff(stop + (i * 5 - 2 - 5 * v) * q, home.y - (1 + 3 * v) * q, q * (1 + 1.6 * v), .7 * (1 - v)); }
+    art(AMBULANCE, x, y); rect(x + 8 * q, y - q, 2 * q, q, lamp ? "#8d3346" : PAL.r); rect(x + 11 * q, y - q, 2 * q, q, lamp ? PAL.b : "#28527c");
+    for (const i of [3, 21]) art(WHEEL(moving && floor(ms / 70) % 2), x + i * q, home.y - 3 * q);
+    if (doors > 0) { rect(x + q, y + 2 * q, 3 * q, 7 * q, PAL.k); for (const j of [1, 6]) { rect(x - 3 * q * doors, y + j * q, 3 * q * doors + q, 5 * q, PAL.o); rect(x - 3 * q * doors + 1, y + j * q + 1, 3 * q * doors + q - 2, 5 * q - 2, PAL.w); } }
+    if (hop > 0) {
+      const bump = rest > 0 ? exp(-8 * rest) * cos(20 * rest) : 0;
+      brain(home.x + 9 * q * (1 - hop), home.y - 26 * q * hop * (1 - hop) - 2 * q * (1 - hop), q, { sx: (hop < 1 ? .55 + .45 * hop : 1) + .14 * bump, sy: (hop < 1 ? .55 + .45 * hop : 1) - .18 * bump,
+        lean: rest > 0 && rest < 1 ? .06 * sin(rest * 9) * (1 - rest) : 0, eyes: rest < 1 ? PARTS.eDizzy : E_HURT, wear: PARTS.plaster });
+      if (rest > 0 && rest < .3) for (const side of [-1, 1]) puff(home.x + side * (7 + 14 * rest) * q, home.y - q, q * 1.4 * (1 - rest / .3), .7);
+    }
+    if (rest > .3) say(2, 1250);
+    if (ms > OUT) return false;
+  };
+}
+
+// 1000: a king, the same way the daily game makes one
+function petBored(el) {
+  petSet("show");
+  api("/api/flag", { name: "bored", value: todayStr() }).catch(() => {});
+  setTimeout(() => clearCombo(el), 1200);
+  let on = true;
+  const ears = new AbortController(), stop = () => { on = false; };
+  window.addEventListener("blur", stop, { signal: ears.signal });
+  window.addEventListener("keydown", e => { if (e.key === "Escape") stop(); }, { signal: ears.signal });
+  awardShow("bored", stampLuck("bored"), () => on, () => {}, () => {
+    ears.abort();
+    combo = 0; clearCombo(el); petSet("tidy");
+    bubble(el, (tapLines[LANG] || tapLines.en).bored, 2600);
+    calmT = setTimeout(() => { petSet("idle"); scheduleAct(); }, 2900);
+  });
+}
 // safe mode switched on in Settings: it puts its shades on and slams a shield up (12-08)
 function petSafe() {
   const el = $("pet");
-  if (!el || ["flag", "drop", "tidy"].includes(petMode)) return;
+  if (!el || petBusy() && petMode !== "safe") return;
   stopIdleAct(el); clearTimeout(calmT); combo = 0; clearCombo(el);
   petSet("idle"); void el.offsetWidth;
   petSet("safe");
@@ -22004,7 +22856,7 @@ function hoopInit(pet) {
   // Capture on press, before even a short drag can leave the sprite.
   pet.addEventListener("pointerdown", e => {
     if (!e.isTrusted || e.pointerType !== "mouse" || e.button !== 0 || welcoming || hoop ||
-        ["flag", "drop", "tidy", "safe"].includes(petMode)) return;
+        petBusy()) return;
     pet.setPointerCapture(e.pointerId);
     down = { x: e.clientX, y: e.clientY, id: e.pointerId };
     samples = [];
@@ -22025,7 +22877,7 @@ function hoopInit(pet) {
     if (e.button !== 0) return cancel();
     release();
     if (!hoop) {
-      if (pet.contains(document.elementFromPoint(e.clientX, e.clientY))) petIt();
+      if (pet.contains(document.elementFromPoint(e.clientX, e.clientY))) petIt(e);
       return;
     }
     const now = performance.now(), recent = samples.filter(s => now - s.t < 90);
@@ -23104,19 +23956,21 @@ const luckThemes = {
   soccer:  ["GOAL!",        "#36eabd", "#b8ff88", "#0e4854"],
   darts:   ["BULLSEYE!",    "#fd56bb", "#56f6ff", "#431d79"],
   paper:   ["PERFECT TOSS", "#53dacf", "#ffdf96", "#23517c"],
-  bowl:    ["STRIKE!",      "#ad8bff", "#ff8fd5", "#382277"]
+  bowl:    ["STRIKE!",      "#ad8bff", "#ff8fd5", "#382277"],
+  bored:   ["1000 CLICKS",  "#7f8cff", "#ffe9a8", "#2b2f63", "KING OF BOREDOM"]      // not a game: a thousand clicks
 };
 const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-function stampLuck() {
-  let st = $("luckStamp");
+// The stamps under the name, until midnight: "luck" for the daily game, "bored" for a thousand clicks.
+function stampLuck(kind = "luck") {
+  let st = $(kind + "Stamp");
   if (!st) {
     st = document.createElement("span");
-    st.id = "luckStamp";
+    st.id = kind + "Stamp";
     st.innerHTML = `<svg width="13" height="11" viewBox="0 0 13 11" fill="currentColor" aria-hidden="true">
-      <path d="M0 2h2v2h2V2h1V0h3v2h1v2h2V2h2v6H0ZM1 9h11v2H1Z"/></svg>KING OF LUCK`;
+      <path d="M0 2h2v2h2V2h1V0h3v2h1v2h2V2h2v6H0ZM1 9h11v2H1Z"/></svg>${kind === "bored" ? "KING OF BOREDOM" : "KING OF LUCK"}`;
     document.querySelector("header .brand").appendChild(st);
   }
-  st.title = t("luckBig");
+  st.title = t(kind + "Big");
   return st;
 }
 function win() {
@@ -23127,34 +23981,40 @@ function win() {
   api("/api/flag", { name: "luck", value: todayStr() }).then(r=>{
     if(r?.pending && guideState){guideState.luckPending=true;claimAfter=0;return saveGuides()}
   }).catch(()=>{});
-  const badge = stampLuck();
+  awardShow(h.game, stampLuck(), () => hoop === h, () => {
+    h.court.classList.remove("on");
+    h.court.style.transition = "none";
+    h.pet.style.opacity = "";
+  }, () => { if (hoop === h) hoopEnd(true); });
+}
+// The award over the whole window, then the stamp comes down by the name. live() stops it early,
+// bare() runs when the page shows again behind it, done() at the end.
+function awardShow(theme, badge, live, bare, done) {
   const cv = document.createElement("canvas");
   const ctx = cv.getContext("2d");
   if (still() || !ctx) {
-    setTimeout(() => { if (hoop === h) hoopEnd(true); }, 620);
+    setTimeout(done, 620);
     return;
   }
   cv.id = "luckScene";
   cv.setAttribute("aria-hidden", "true");
   document.body.appendChild(cv);
   badge.style.visibility = "hidden";
-  const draw = luckPainter(cv, ctx, h.game);
+  const draw = luckPainter(cv, ctx, theme);
   const start = performance.now(), root = document.documentElement;
   const finish = () => {
     cv.remove();
     root.style.removeProperty("--luck-jolt");
     badge.style.visibility = "";
-    if (hoop === h) hoopEnd(true);
+    done();
   };
   let last = -1, revealed = false;
   const frame = now => {
     const ms = Math.max(0, now - start);
-    if (ms >= 4490 || hoop !== h) return finish();
+    if (ms >= 4490 || !live()) return finish();
     if (ms >= 2410 && !revealed) {
       revealed = true;
-      h.court.classList.remove("on");
-      h.court.style.transition = "none";
-      h.pet.style.opacity = "";
+      bare();
     }
     if (ms >= 3510 && badge.style.visibility) {
       badge.style.visibility = "";
@@ -23176,9 +24036,9 @@ function win() {
   requestAnimationFrame(frame);
 }
 function luckPainter(cv, g, game) {
-  const [subtitle, accent, light, shade] = luckThemes[game];
+  const [subtitle, accent, light, shade, name = "KING OF LUCK"] = luckThemes[game];
   const ink = "#21152f", pale = "#fffbdc", gold = "#ffcf47", tau = 2 * Math.PI;
-  const { round, sin, cos, abs } = Math;
+  const { round, sin, cos, abs, min, max } = Math;
   const clamp = x => Math.max(0, Math.min(1, x));
   const ease = x => 1 - (1 - clamp(x)) ** 3;
   const seed = i => (Math.sin(i * 71.43 + 19) * 397 + 398) % 1;
@@ -23235,7 +24095,7 @@ function luckPainter(cv, g, game) {
     } else paint(0,0,ink);
     return layer;
   }
-  const title = type("KING OF LUCK",5,true), ribbon = type(subtitle,2,false);
+  const title = type(name,5,true), ribbon = type(subtitle,2,false);
   function hero(t) {
     const y = -71 + round(3*sin(t*5));
     g.save(); g.translate(0,y);
@@ -23254,6 +24114,10 @@ function luckPainter(cv, g, game) {
         for(let i=0;i<3;i++)star(45+i*10,12-i*7,6-i+2*sin(t*6+i),gold);
       } else if(game==="bowl") {
         pin(52,7,.56+.15*sin(t*6));
+      } else if(game==="bored") {
+        // its hands, clapping very slowly
+        const x=46+5*max(0,sin(t*2.6)), y=12+2*cos(t*2.6);
+        rect(x-8,y-11,16,22,ink);rect(x-11,y-8,22,16,ink);rect(x-7,y-8,14,16,PAL.p);rect(x-6,y-7,5,5,PAL.h);
       } else for (let i=0; i<3; i++) {
         const w=31-i*7, v=8+i*8+round(3*sin(t*7));
         line(31,v,31+w,v-12,7,ink); line(32,v+1,32+w,v-11,4,gold);
@@ -23262,10 +24126,30 @@ function luckPainter(cv, g, game) {
       g.restore();
     }
     BRAIN.forEach((row,j)=>[...row].forEach((c,i)=>{ if(PAL[c]) rect((i-8)*5,(j-8)*5,5,5,PAL[c]); }));
+    if(game==="bored") {                   // heavy eyelids, a long yawn, and Zzz
+      const yawn=max(0,sin(t*2.6-1.2));
+      for (const x of [-24,9]) {
+        rect(x,3-round(2*yawn),15,3,ink);rect(x+(yawn>.4?0:5),6-round(2*yawn),yawn>.4?15:6,yawn>.4?0:5,ink);
+      }
+      rect(-7,12-round(3*yawn),10,3+round(10*yawn),ink);
+      if(yawn>.25)rect(-5,12+round(4*yawn),6,round(4*yawn),PAL.r);
+      if(yawn>.4)rect(12,9,3,5,PAL.t);
+      for(let i=0;i<3;i++) {
+        const u=(t*.42+i/3)%1, k=1+round(2*u), a=44+34*u+round(4*sin(t*3+i)), b=-22-52*u;
+        g.save();g.globalAlpha*=min(1,5*u)*(1-u*u);
+        for(const [d,c] of [[1,ink],[0,pale]]) {
+          rect(a-d,b-d,5*k+2*d,k+2*d,c);rect(a-d,b+4*k-d,5*k+2*d,k+2*d,c);
+          for(let j=1;j<4;j++)rect(a+(4-j)*k-d,b+j*k-d,k+2*d,k+2*d,c);
+        }
+        rect(a,b,5*k,k,pale);rect(a,b+4*k,5*k,k,pale);
+        g.restore();
+      }
+    } else {
     for (const x of [-20,13]) {
       rect(x,4,8,5,ink); rect(x+2,1,4,4,ink); rect(x-1,7,10,3,PAL.p);
     }
     rect(-6,8,10,4,ink); rect(-4,12,6,2,ink);
+    }
     if(game==="darts") {
       rect(-27,0,53,4,ink);
       for(const x of [-24,4]){
@@ -23326,6 +24210,7 @@ function luckPainter(cv, g, game) {
   // Distinct silhouettes and motion paths, even with the colors removed.
   function signature(t, span) {
     const fly = ease((t-.08)/.58);
+    if (game==="bored") return clicks(t, span, fly);
     for (const dir of [-1,1]) {
       g.save();g.scale(dir,1);
       if (game==="basket") {
@@ -23389,6 +24274,30 @@ function luckPainter(cv, g, game) {
       }
       g.restore();
     }
+  }
+  // Two big pointers that click and click, +1 +1 +1, and a tumbleweed rolling by.
+  function clicks(t, span, fly) {
+    for (const side of [-1,1]) {
+      const x=side*(300-138*fly)-(side>0?0:26), y=-76+6*sin(t*2+side), beat=(t*2.2+(side>0?.5:0))%1, down=beat<.22?1:0;
+      if(beat<.6)ring(x+4,y+4,6+34*ease(beat/.6),3*(1-beat/.6)+1,light);
+      ARROW_ROWS.forEach((row,j)=>[...row].forEach((c,i)=>{ if(PAL[c]) rect(x+i*4+down*3,y+j*4+down*3,4,4,c==="o"?ink:down?light:pale); }));
+      for(let i=0;i<4;i++) {
+        const u=(t*.75+i/4+(side>0?.12:0))%1, a=x+12+26*sin(i*2.4+side), b=y-8-52*u;
+        g.save();g.globalAlpha*=min(1,6*u)*(1-u*u);
+        for(const [d,c] of [[2,ink],[0,i%2?accent:gold]]) {
+          rect(a-d,b+4-d,10+2*d,2+2*d,c);rect(a+4-d,b-d,2+2*d,10+2*d,c);
+          rect(a+16-d,b-2-d,3+2*d,14+2*d,c);rect(a+13-d,b-d,4+2*d,3+2*d,c);rect(a+13-d,b+10-d,9+2*d,3+2*d,c);
+        }
+        g.restore();
+      }
+    }
+    const u=(t*.42+.05)%1, x=-270+540*u, y=span-24-abs(sin(t*5))*20;
+    dot(x,y+2,17,"#1d2044");
+    for(let i=0;i<9;i++) {
+      const a=t*6+i*tau/9;
+      ring(x+6*cos(a),y+6*sin(a),10,2,i%2?"#c58b4a":"#8b5a2b");
+    }
+    for(let i=0;i<7;i++)rect(x-26-i*11-6*sin(i+t*3),y+12+(i%3)*3,6,1,light);
   }
   function award(t,span) {
     const show=ease(t/.28);
@@ -23505,12 +24414,14 @@ function luckPainter(cv, g, game) {
 }
 async function checkLuck() {
   api("/api/flag?name=game").then(f => { gameOverride = (f && f.value) || ""; }).catch(() => {});
-  const f = await api("/api/flag?name=luck").catch(() => null);
-  const today = f && f.value === todayStr();
-  if (hoop?.celebrating) return;
-  if (today) stampLuck(); else { const st = $("luckStamp"); if (st) st.remove(); }
+  for (const kind of ["luck", "bored"]) {
+    const f = await api("/api/flag?name=" + kind).catch(() => null);
+    const today = f && f.value === todayStr();
+    if (hoop?.celebrating || $("luckScene")) return;
+    if (today) stampLuck(kind); else $(kind + "Stamp")?.remove();
+  }
 }
-setInterval(() => { const st = $("luckStamp"); if (st) checkLuck(); }, 60000);   // gone after midnight
+setInterval(() => { if ($("luckStamp") || $("boredStamp")) checkLuck(); }, 60000);   // gone after midnight
 
 // ==== the welcome (12-08): plays once, the first time the app opens --------------------------
 //  1 the brain pops up in the middle and says hello · 2 it loops back into the screen and lands

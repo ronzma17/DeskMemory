@@ -22,7 +22,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   AI relay keeps usage and cost records but does not store questions or answers. Cost alerts use
   an account code. On desktop up to 1.0.6, sending with Online selected shares only the current
   question with Gemini for Google Search. On iPhone, attached photos can go to Gemini.
-- Sign-in keeps the email address, plan and usage counts. Google sign-in shares only the email.
+- Sign-in keeps the email address, plan, usage counts, the computer's name, and when the account was
+  online (the last 30 days, not what was done). Google sign-in shares only the email.
 - Cloud backup is optional. Encrypted backups go to the user's own Google Drive. The relay
   stores a recovery key protected by Google Cloud KMS so a signed-in user can restore.
 - Safe mode (off by default, tray icon or Settings) tries to skip private browser windows and

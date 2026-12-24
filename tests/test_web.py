@@ -132,6 +132,7 @@ def test_settings_me_and_post_ask(data, monkeypatch):
         assert ui.api.set_flag({"name": "welcomed"})["on"] is True and ui.api.flag("welcomed")["on"] is True
         assert "error" in ui.api.set_flag({"name": "anything"})        # only known names
         assert ui.api.set_flag({"name": "luck", "value": "2026-12-08"})["value"] == "2026-12-08"   # the stamp's day
+        assert ui.api.set_flag({"name": "bored", "value": "2026-12-24"})["value"] == "2026-12-24"  # a thousand clicks: the same
         with pytest.raises(urllib.error.HTTPError) as e:
             post(base + "/api/ask", {"q": "x" * 400_000}, tok)
         assert e.value.code == 413

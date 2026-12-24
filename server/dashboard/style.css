@@ -74,6 +74,26 @@ nav button[aria-current=page]{background:#e8dfff;border-color:var(--ink);box-sha
 .tag.max{background:var(--ink);color:var(--yellow)}
 .tag.free{background:#edf0f4;color:#564d62}
 #filter input{flex:1;max-width:440px}
+#scope{margin-left:auto}
+.presence{grid-template-columns:minmax(150px,1.5fr) 120px minmax(150px,2.2fr) 96px 16px}
+.presence.head{color:var(--quiet);font-size:12px;padding:16px 6px 4px;border:0}
+.scale{display:flex;justify-content:space-between}
+.scale i{font-style:normal;width:0;display:flex;justify-content:center;white-space:nowrap}
+.scale i:first-child{justify-content:start}
+.scale i:last-child{justify-content:end}
+.state b{display:flex;align-items:center;gap:7px;white-space:nowrap}
+.state i{width:10px;height:10px;border-radius:50%;border:1px solid var(--ink);background:#e3deea}
+.state.on i{background:#2ecc97}
+.hours{display:block;width:100%;height:18px;border:1.2px solid var(--ink);border-radius:5px;background:#f7f5fa}
+.hours rect{fill:var(--mint);stroke:var(--ink)}
+.hours .later{fill:#fff;stroke:none}
+.hours line{stroke:#ddd7e5}
+.when small{margin-top:3px;font-variant-numeric:tabular-nums}
+.when small span{white-space:nowrap}
+.dayRow{display:grid;grid-template-columns:44px minmax(0,1fr) 84px;gap:10px;align-items:start;font-size:13px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.dayRow .when small{display:block}
+.dayRow .end{text-align:right}
+summary{cursor:pointer;padding:11px 0;color:#6543aa;font-weight:650;font-size:14px}
 #paging{justify-content:center;margin:26px 0}
 .empty{text-align:center;padding:38px 0;color:var(--quiet)}
 footer{margin:32px 0 0;line-height:1.9}
@@ -111,7 +131,7 @@ dialog .muted{margin-top:6px}
 @media(max-width:960px){
 #diagFilter{grid-template-columns:repeat(3,minmax(0,1fr))}
 .layout{grid-template-columns:minmax(0,1fr);gap:22px;padding-top:16px}
-nav{position:static;display:grid;grid-template-columns:repeat(5,1fr)}
+nav{position:static;display:grid;grid-template-columns:repeat(6,1fr)}
 nav button{justify-content:center;padding:9px 0;gap:6px}
 }
 @media(max-width:720px){
@@ -135,6 +155,8 @@ h1{font-size:24px}h2{font-size:16px}
 .item .user{grid-row:1/3}.item .end{grid-column:2;grid-row:2}.item .chev{grid-column:3;grid-row:1/3}
 .item>span:nth-child(2){text-align:right}.user i{display:none}
 .item small{font-size:12px}.item{font-size:13px}
+.presence.head{display:none}.presence .user{grid-row:auto}.presence .chev{grid-row:1/4}.state b{justify-content:end}
+.presence .when{display:contents}.presence .hours{grid-column:1/3;margin-top:7px}.presence .end{grid-row:3}
 #filter{gap:8px;flex-wrap:wrap}#filter input,#filter select{padding:9px 8px;font-size:16px}
 #filter input{flex:1 1 220px;max-width:none}#filter select{flex:1 0 auto}
 dialog{padding:19px}.emailActions button{min-height:44px}
