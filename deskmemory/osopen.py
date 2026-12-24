@@ -9,12 +9,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import busy
+
 
 def open_path(path) -> None:
     """Open it the way a double-click would (a folder in Explorer / Finder)."""
     path = str(path)
     if sys.platform == "win32":
-        os.startfile(path)                                    # noqa: the user clicked Open
+        with busy.quiet.lifted():
+            os.startfile(path)                                # noqa: the user clicked Open
     elif sys.platform == "darwin":
         subprocess.Popen(["open", path])
     else:
@@ -25,7 +28,8 @@ def reveal(path) -> None:
     """Show its folder with it selected (Explorer "/select", Finder "open -R")."""
     path = str(path)
     if sys.platform == "win32":
-        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        with busy.quiet.lifted():
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
     elif sys.platform == "darwin":
         subprocess.Popen(["open", "-R", path])
     else:

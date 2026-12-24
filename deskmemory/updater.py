@@ -15,7 +15,7 @@ import weakref
 import zipfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, busy
 
 CHUNK = 256 * 1024
 ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
@@ -410,9 +410,10 @@ class Updater:
                 script = self.data_dir / "update" / "apply.ps1"
                 script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text(APPLY_PS1, encoding="utf-8-sig")
-                subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                                  "-File", str(script), *args], creationflags=0x08000208, close_fds=True,
-                                 cwd=script.parent)
+                with busy.quiet.lifted():
+                    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                      "-File", str(script), *args], creationflags=0x08000208, close_fds=True,
+                                     cwd=script.parent)
             if self._cleanup:
                 self._cleanup.detach()  # the child now owns the stage, even when the tray exits
                 self._cleanup = None
