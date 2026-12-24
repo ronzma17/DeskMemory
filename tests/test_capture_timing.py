@@ -276,7 +276,8 @@ def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch)
     (15, False, True, True, False),             # a film
 ])
 def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys, choice, game, works, new_way, usual_way):
-    now, taken, closed = [0], [], []
+    from deskmemory import busy
+    now, quiet, taken, closed = [0], [], [], []
 
     class Screen:
         possible = True
@@ -290,12 +291,18 @@ def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys,
         def close(self):
             closed.append(round(now[0]))
 
+    class Quiet:
+        def set(self, on):
+            if quiet[-1:] != [on]:
+                quiet.append(on)
+
     def script(t):
         now[:] = [t]
         return ("tower.exe", "Tower", int(t)) if 30 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
     real = recorder.Pace
     monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors, game=lambda: game and 30 <= now[0] < 60))
     monkeypatch.setattr(recorder, "GameScreen", Screen)
+    monkeypatch.setattr(busy, "Quiet", Quiet)
     s = load_settings(tmp_path)
     s.pace_fullscreen = choice
     save_settings(tmp_path, s)
@@ -304,5 +311,6 @@ def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys,
     assert all(b - a >= choice for a, b in zip(taken, taken[1:]))
     assert any(30 <= t < 60 for t in times) == usual_way
     assert [t for t in times if t < 30] and [t for t in times if t >= 60]
+    assert quiet == ([False, True, False] if new_way else [False])
     assert not new_way or not [t for t in closed if 30 <= t < 60]         # stays open for the whole game
     assert capsys.readouterr().out.count("[game] screenshots through " + ("DXGI" if works else "GDI")) == new_way

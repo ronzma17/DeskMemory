@@ -387,8 +387,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     cpu_start = me.cpu_times()
     wall_start = time.monotonic()
     pacer = Pace(*system_sensors(me))    # 12-10: slower on battery, in games, when the PC is busy
-    # 12-23: recording a game, or anything full screen: it must not feel the screenshots
-    playing, game_screen, way = False, GameScreen(), ""
+    # 12-23: recording a game, or anything full screen: it must not feel the screenshots and what we do with them
+    playing, game_screen, quiet, way = False, GameScreen(), busy.Quiet(), ""
     slow_said = ""
     slow_since, slow_told = 0.0, ""      # told the user (the speaker) about this slow-down yet?
 
@@ -621,6 +621,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                 timing.reset()
                 last_surface = None
                 game_screen.close()
+                quiet.set(False)
                 control.status = "paused"
                 control.stop.wait(1.0)
                 continue
@@ -644,6 +645,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
             playing = pacer.playing and every != PAUSE
+            quiet.set(playing)
             if not playing:
                 game_screen.close()
                 way = ""
@@ -890,7 +892,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                     st["kept"] += 1
                                     print(f"#{cid} {datetime.fromtimestamp(ts):%H:%M:%S} | "
                                           f"{len(text)} chars, OCR {ocr_ms:.0f} ms")
-                                pacer.took(time.monotonic() - started)
+                                if not playing:          # it takes its time then, on purpose
+                                    pacer.took(time.monotonic() - started)
                             except _StillDeferred:
                                 retries.reset()
                                 st["skipped_same"] += 1
@@ -1015,6 +1018,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         pass
     finally:
         game_screen.close()
+        quiet.set(False)
         control.paused.persist(store)
         store.pause_end(time.time())  # quitting while paused ends the pause
         control.status = "stopped"
