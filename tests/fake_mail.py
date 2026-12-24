@@ -88,7 +88,10 @@ class Server:
 
     def close(self) -> None:
         if self.socket.fileno() >= 0:
-            self.socket.shutdown(socket.SHUT_RDWR)
+            try:
+                self.socket.shutdown(socket.SHUT_RDWR)          # on Linux, accept() doesn't notice that it was closed
+            except OSError:                                     # on Windows this only works with a visitor, and isn't needed
+                pass
             self.socket.close()
 
     def _serve(self) -> None:
