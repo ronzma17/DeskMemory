@@ -255,7 +255,7 @@ def test_questions_about_deskmemory_itself_use_fixed_facts_and_links():
     from deskmemory.ask import PRODUCT_FACTS, SITE, SYSTEM
     text = SYSTEM.format(today="2026-12-08 Tuesday")          # still formats (no stray braces)
     assert "Questions about DeskMemory itself" in text and PRODUCT_FACTS in text
-    for must in (f"{SITE}/privacy.html", f"{SITE}/terms.html", "encrypted", "US$16.99", "Manage subscription"):
+    for must in (f"{SITE}/privacy.html", f"{SITE}/terms.html", "encrypted", "US$20/month", "Manage subscription"):
         assert must in text
 
 

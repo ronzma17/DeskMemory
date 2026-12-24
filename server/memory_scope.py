@@ -43,8 +43,9 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Earlier gifts and uninterrupted renewals on the same plan and cycle keep their original limits.
   New limits apply upon resubscribing or switching plans or billing cycles. Extra Credits do not raise these limits.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month.
-  Annual prepayment: Pro US$179.88 ($14.99/month). Max has 5x the Credits of Pro for US$100/month or US$1,068/year.
+  Pro US$8.99 for an eligible first monthly payment, then US$20/month, or US$204/year ($17/month) prepaid.
+  Members from before keep US$16.99 or US$179.88 while they stay on Pro.
+  Max has 5x the Credits of Pro for US$100/month or US$1,068/year prepaid.
   Where Settings > Subscription offers them, bigger sizes of Max have 10x for US$200 or US$2,136 and 25x for US$500
   or US$5,340. Every size has the same features. The bigger ones only add Credits and AI updates.
   Plan Credits reset every week on Pro (2,500), every two weeks on Max 5x and 10x (25,000 and 50,000) and every

@@ -68,6 +68,14 @@ def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypat
     assert client.get(PROBE).json() == expected
     monkeypatch.setenv("RELAY_MAX500_PORTAL_CONFIG", "bpc_MAX500")
     assert client.get(PROBE).json() == dict(expected, full_checkout_ready=True)
+    # The same for the price Pro has now, with its own discount for the first month.
+    price = {"RELAY_PRO20_URL": "https://buy.stripe.com/test_pro20", "RELAY_PRO20_YEAR_URL": "https://buy.stripe.com/test_pro20y",
+             "RELAY_STRIPE_LINKS": json.dumps({f"plink_{i}": p for i, p in enumerate((*products, "pro20", "pro20_year"))}),
+             "RELAY_PRO20_PORTAL_CONFIG": "bpc_PRO20", "RELAY_PRO20_PRICE_ID": "price_pro20",
+             "RELAY_PRO20_INTRO_COUPON": "discount20"}
+    for name, value in price.items():
+        monkeypatch.setenv(name, value)
+        assert client.get(PROBE).json() == dict(expected, full_checkout_ready=name == list(price)[-1]), name
     monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/test_bigger0")      # the link of another size
     assert client.get(PROBE).json() == expected
     monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/live_link")

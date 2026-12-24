@@ -17,12 +17,12 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 ## 2. 创建隔离的 Stripe 沙盒
 
 1. 使用独立的 Stripe 沙盒、测试邮箱、临时 Firestore 项目、独立的 relay 和 Webhook secret。不要让正式站点指向测试数据库。测试客户端使用独立的 DESKMEMORY_HOME，核实 settings.json 的 ai_relay_url 和实际登录服务器。不要贴出任何密钥或完整付款链接。
-2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对四个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
-3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
-4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填正常月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后 16.99。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
+2. 创建美元月付订阅 Pro 20、Max 100，年付订阅 Pro 204、Max 1068。Pro 原来的 16.99 和 179.88 也要留着，老会员按它续费，1.0.7 和更早的 App 也只认识它。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对六个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
+3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。Pro 现在的价格填 RELAY_PRO20_URL 和 RELAY_PRO20_YEAR_URL，映射名为 pro20、pro20_year。月付和年付都配好后，新版 App 才按 20 和 204 显示和收款。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
+4. 另建两个仅首笔减价的固定金额 Coupon，限定 Pro 月付。减 11.01 美元的填 RELAY_PRO20_INTRO_COUPON，月付 20 的 price ID 填 RELAY_PRO20_PRICE_ID。减 8 美元的填 RELAY_INTRO_COUPON，原价月付 16.99 的 price ID 填 RELAY_PRO_PRICE_ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后是当时选的月付价。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
 5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
-6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。Max 每一档分开配置，更大的两档用 RELAY_MAX200_PORTAL_CONFIG 和 RELAY_MAX500_PORTAL_CONFIG。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
+6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。Pro 现在的价格用 RELAY_PRO20_PORTAL_CONFIG，原价仍用 RELAY_PRO_PORTAL_CONFIG，两套价格不要放进同一个配置。Max 每一档分开配置，更大的两档用 RELAY_MAX200_PORTAL_CONFIG 和 RELAY_MAX500_PORTAL_CONFIG。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
 7. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
 
 ### 新人礼包（购买订阅前）
@@ -55,8 +55,8 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 
 | 场景 | 从 App 开始操作 | 必须核对 |
 |---|---|---|
-| 首月 | 真实测试号 A 不填优惠码，选 Pro 月付 | 首期税前 8.99，次期恢复 16.99。取消后再购不可再次领取 |
-| 八折 | 新账号 B 在订阅页输入 BETA20，点使用，打开 Pro 月付 | 原价 16.99，税前 13.59，不与首月优惠叠加。沙盒用 4242 4242 4242 4242、未来日期和测试 CVC。发票、套餐和到期日一致 |
+| 首月 | 真实测试号 A 不填优惠码，选 Pro 月付 | 首期税前 8.99，次期恢复 20。取消后再购不可再次领取 |
+| 八折 | 新账号 B 在订阅页输入 BETA20，点使用，打开 Pro 月付 | 原价 20，税前 16.00，不与首月优惠叠加。沙盒用 4242 4242 4242 4242、未来日期和测试 CVC。发票、套餐和到期日一致 |
 | 全免 | 新账号 C 使用 BETA100，走原始链接 | 应付 0，检查是否需要银行卡。完成后收到 no_payment_required 且金额为 0，只开通一次。另一个用户再次兑换失败 |
 | 失效 | 停用或耗尽优惠，尝试过期码，下单前撤销 | 最终金额重新确认，取消后无新增权益 |
 | 年付 | 两个新测试号分别点 Pro 和 Max 年付 | 确认页与结账页同价，年付到期日正确，点数按月刷新。取消不抹掉当期余额 |
@@ -64,6 +64,7 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 | 验证与拒付 | 触发额外验证，测试付款失败、验证过期、网络超时和重复点击 | 未付保留原 Pro 到期日和权益，继续付款使用同一账单。验证过期可重试。付款成功后重放旧发票不得回退套餐 |
 | Max 降 Pro | 同样覆盖四种周期，预约后再撤销一次，并模拟撤销失败 | 当下保留 Max 且无新扣款。撤销成功才清除预约。到原 Max 实际期末，首张 Pro 发票付清才开通 Pro。不能把续费宽限期加到切换日 |
 | Max 换档 | 分别从 Pro、Max 100 升到 200 和 500，再从 500 预约降到 200、100 和 Pro。降到 200 生效后，再预约降到 Pro。200 或 500 月付改年付 | 升档立即生效，本月已用点数带过去。降档到期才换，新的一期点数从零开始。月付改年付也沿用本月已用点数。发票金额、`max_size` 和点数上限一致 |
+| 老价格的 Pro | 用映射为 pro 和 pro_year 的原价链接各订一个，再从 App 里月付改年付、升 Max、从 Max 降回 Pro | 会员页和收据显示 16.99 或 179.88，改年付仍是 179.88。升到 Max 后再降回 Pro，按 20 或 204 |
 | 停止续费 | 确认后立即刷新，再从门户恢复 | 状态与 Stripe 一致，已付费时长不变 |
 | 余额与退款 | 订阅到期后用加购余额提问。模拟重复下单并让退款第一次失败 | 余额仍可用于基础模型，不解锁订阅权益。退款未确认时显示处理中。核对 Stripe 重试、告警和账单，确认只退一次 |
 | 重投 | 购买一笔 5 美元点数包，重发同一测试通知，重启服务再重发 | 总共只增加 3000，核对会话、发票、事件与余额。另购第二笔应再加 3000 |
@@ -76,13 +77,14 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 
 | 原年费和升级时间 | 剩余完整月数 | 抵扣额 | Max 月付应付 | Max 年付应付 |
 |---|---:|---:|---:|---:|
-| 179.88，购买后一天 | 11 | 164.89 | 0.00，余 64.89 | 903.11 |
-| 179.88，第二个订阅月刚开始 | 10 | 149.90 | 0.00，余 49.90 | 918.10 |
-| 179.88，第九个订阅月 | 3 | 44.97 | 55.03 | 1,023.03 |
-| 179.88，最后一个订阅月 | 0 | 0.00 | 100.00 | 1,068.00 |
-| 折后 143.90，购买后一天 | 11 | 131.90 | 0.00，余 31.90 | 936.10 |
+| 204，购买后一天 | 11 | 187.00 | 0.00，余 87.00 | 881.00 |
+| 204，第二个订阅月刚开始 | 10 | 170.00 | 0.00，余 70.00 | 898.00 |
+| 204，第九个订阅月 | 3 | 51.00 | 49.00 | 1,017.00 |
+| 204，最后一个订阅月 | 0 | 0.00 | 100.00 | 1,068.00 |
+| 折后 163.20，购买后一天 | 11 | 149.60 | 0.00，余 49.60 | 918.40 |
+| 原价 179.88，购买后一天 | 11 | 164.89 | 0.00，余 64.89 | 903.11 |
 
-在 Windows 和 macOS 上都核对升级前的报价、成功弹窗和「设置 → 订阅 → 账单余额与抵扣明细」。用首行月付示例验证，重启后应能看到升级时剩余 64.89 美元。若无其他交易，下一张 100 美元账单抵扣后应付 35.11 美元。点「刷新」，当前可用余额应为零，最近一次升级记录仍显示当时的 64.89 美元。AI 点数单独显示。查询失败应提示重试，不能显示为零。只有新版确认的年付升级才生成这条历史记录，旧发票可从「管理订阅」查看。
+在 Windows 和 macOS 上都核对升级前的报价、成功弹窗和「设置 → 订阅 → 账单余额与抵扣明细」。用首行月付示例验证，重启后应能看到升级时剩余 87.00 美元。若无其他交易，下一张 100 美元账单抵扣后应付 13.00 美元。点「刷新」，当前可用余额应为零，最近一次升级记录仍显示当时的 87.00 美元。AI 点数单独显示。查询失败应提示重试，不能显示为零。只有新版确认的年付升级才生成这条历史记录，旧发票可从「管理订阅」查看。
 
 在本地固定服务端时钟验证跨月确认。假设年付从 2027-01-31 12:00:00 UTC 开始，2 月 28 日 11:59:59 预览升 Max 月付，12:00:00 再确认。两次应付都为零，但抵扣额已变，旧报价应失效，要求重新确认且不生成账单。下一个订阅月从 3 月 31 日 12:00:00 开始。短月只影响当月，闰年二月使用 29 日。仅推进 Stripe 测试时钟不会改变服务端时间。
 

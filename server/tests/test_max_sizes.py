@@ -458,13 +458,23 @@ def test_the_cards_the_allowance_and_the_mail_say_the_same(billing, monkeypatch)
     # The website and the app's preview each have their own copy
     plans = (Path(__file__).parents[2] / "site" / "plans.js").read_text(encoding="utf-8")
     site = [json.loads(re.sub(r"(\w+):", r'"\1":', row)) for row in re.findall(r"\{id: \d+, times.*?\}", plans)]
-    preview = web.Api.billing(SimpleNamespace(_preview=lambda: "max"))["max_sizes"]
+    site_pro = json.loads(re.sub(r"(\w+):", r'"\1":', re.search(r"const pro = (\{.*?\});", plans)[1]))
+    offers = web.Api.billing(SimpleNamespace(_preview=lambda: "max"))
+    preview = offers["max_sizes"]
 
     def shown(rows):
         return [{key: value for key, value in row.items() if not key.startswith("checkout")} for row in rows]
 
     assert shown(site) == shown(preview) == shown(cards)
+    for name in ("pro20", "pro20_year"):
+        monkeypatch.setenv(f"RELAY_{name.upper()}_URL", "https://buy.stripe.com/" + name)
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", "")
+    now, before = b.r._pro_card(), b.r._card("pro")
+    assert site_pro == {key: offers["pro"][key] for key in site_pro} == {key: now[key] for key in site_pro}
     facts = " ".join(memory_scope.PRODUCT_FACTS.split())      # what the AI answers when asked about the plans
+    assert f"US{now['month']}/month, or US{now['year']}/year ({now['each']}/month)" in facts
+    assert f"US{before['month']} or US{before['year']} while" in facts
+    assert mail.PLANS["pro20"][2:] == (now["month"], now["year"]) and mail.PLANS["pro"][2:] == (before["month"], before["year"])
     for card in cards:
         assert re.search(rf"\b{card['times']}x [^.]*?for US\{card['month']}(/month)? or US\{card['year']}\b", facts), card
         name = b.r._product("max", card["id"])

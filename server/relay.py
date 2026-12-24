@@ -2138,17 +2138,19 @@ if _beta_service():
         b = billing()
         urls = [b[k] for k in ("checkout", "max_checkout", "pro_year", "max_year")]
         urls.extend(p["url"] for p in b["credits"])
-        # The bigger sizes of Max can come later. One that is only half set up isn't ready.
-        rows = [row for row in b.get("max_sizes", []) if row["id"] > 100]
-        urls.extend(url for row in rows for url in (row["checkout"], row["checkout_year"]))
-        sold = {_product("max", row["id"], cycle) for row in rows for cycle in ("month", "year")}
-        begun = {name for name, (_, size, *_) in SOLD.items() if (size or 0) > 100
-                 and (name in products or env(f"RELAY_{name.upper()}_URL"))}
-        full = (ready and b["intro"] and all(urls) and begun == sold and len(urls) == len(set(urls)) == 6 + len(sold)
+        # Pro at its price now and the bigger sizes of Max can come later. One that is only half set up isn't ready.
+        more = {_product("max", row["id"]): row for row in b.get("max_sizes", []) if row["id"] > 100}
+        if b.get("pro"):
+            more["pro20"] = b["pro"]
+        urls.extend(url for row in more.values() for url in (row["checkout"], row["checkout_year"]))
+        sold = {name + cycle for name in more for cycle in ("", "_year")}
+        begun = {name for name in SOLD if name not in tiers and (name in products or env(f"RELAY_{name.upper()}_URL"))}
+        full = (ready and b["intro"] and all(row.get("intro", True) for row in more.values()) and all(urls)
+                and begun == sold and len(urls) == len(set(urls)) == 6 + len(sold)
                 and {str(p.get("points")) for p in b["credits"]} == {"3000", "13000"}
                 and products >= (tiers | {"credits:3000", "credits:13000"})
                 and all(env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
-                        for kind in ("MANAGE", "PRO", "MAX", *(_product("max", row["id"]).upper() for row in rows))))
+                        for kind in ("MANAGE", "PRO", "MAX", *map(str.upper, more))))
         return {"beta": True, "stripe_test": _test_key(), "billing_ready": ready, "full_checkout_ready": full}
 
 
