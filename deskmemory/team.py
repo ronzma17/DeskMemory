@@ -157,13 +157,13 @@ class Orders:
             return {"error": "the message is empty" if chat else f"there is no such chat. {scope.READ_TOOL} without an id lists them"}
         if new := next((x for x in self.new if x["id"] == chat), None):
             new.update(task=f"{new['task']}\n\n{text}", pages=new["pages"] + addresses.free(text))
-            return {"added_to": new["title"]}
+            return {"added": True, "chat": new["title"]}
         if any(j["chat"] == chat and j["state"] == "points" for j in projects.items(self.store, self.project["id"], "job")):
             return {"error": "this chat has stopped because the Credits ran out. It goes on when there are some again"}
         if len(self.told) == scope.MOST_CHATS:
             return {"error": f"no more than {scope.MOST_CHATS} messages in one answer"}
         self.told.append({"id": chat, "text": text, "pages": addresses.free(text)})
-        return {"sent": True, "note": "it gets this when your answer is done, and reports back here by itself"}
+        return {"sent": True, "chat": next((x["title"] for x in self.others() if x["id"] == chat), ""), "note": "it gets this when your answer is done, and reports back here by itself"}
 
     def _find(self, id) -> str:
         """The id of one of the other chats. The AI may write it as "#k3x9", or take the title for it."""

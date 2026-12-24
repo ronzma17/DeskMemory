@@ -1,5 +1,6 @@
 """Exercise desktop Chats across fresh browser, server and SQLCipher sessions."""
 from contextlib import contextmanager
+from datetime import datetime
 from http.server import ThreadingHTTPServer
 import json
 from threading import Event, Thread
@@ -56,29 +57,76 @@ def _send(page, model, question):
     page.click("#cSend")
 
 
-def test_chat_wait_only_displays_the_live_stage(browser, tmp_path, monkeypatch):
+YEAR = datetime.now().year
+STEPS = [{"tool": "search_screen", "round": 1, "query": "hotpot", "found": 12},
+         {"tool": "search_screen", "round": 1, "query": "<b>Maya", "found": 0},
+         {"tool": "read_screen", "round": 2, "program": "Chat.exe", "time": f"{YEAR}-01-05 20:14"},
+         {"tool": "read_screen", "round": 2, "failed": "error"},
+         {"tool": "search_notes", "round": 2, "since": f"{YEAR}-01-05", "until": f"{YEAR}-01-05", "found": 0},
+         {"tool": "search_files", "round": 2, "since": f"{YEAR}-01-05", "found": 3},
+         {"tool": "search_web", "round": 2, "since": f"{YEAR}-01-05", "until": f"{YEAR}-01-07", "found": 2},
+         {"tool": "search_public_web", "round": 3, "query": "hotpot tables", "failed": "error"},
+         {"tool": "open_web_page", "round": 3, "query": "one.example", "failed": "unread"}]
+NOW = {"tool": "open_web_page", "round": 4, "query": "two.example", "on": True}
+
+
+def test_every_step_stays_on_the_page_while_the_ai_works(browser, tmp_path, monkeypatch):
     with _desktop(browser, tmp_path) as (page, api):
-        progress = {"stage": "review", "last": "search_files", "tools": 2}
+        progress = {"stage": "open_web_page", "did": [*STEPS, NOW]}
         monkeypatch.setattr(api, "chat_progress", lambda chat: progress)
         wait = page.locator("#chatScroll .chatWait")
-        for lang, label in [("en", "Reviewing results"), ("zh-Hans", "正在整理查找结果"),
-                            ("zh-Hant", "正在整理搜尋結果")]:
+        for lang, lines, now, label in [
+                ("en", ["Searched screen history “hotpot” 12 found, “<b>Maya” nothing found", "Read a screen record Chat · Jan 5 20:14",
+                        "Searched notes Jan 5 nothing found", "Looked for files since Jan 5 3 found",
+                        "Checked browsing history Jan 5 – Jan 7 2 found", "Searched the web “hotpot tables” didn’t work",
+                        "Tried a web page one.example couldn’t be read"], "Reading a web page two.example", "Thinking"),
+                ("zh-Hans", ["查了屏幕记录「hotpot」12 条，「<b>Maya」没找到", "读了屏幕内容 Chat · 1 月 5 日 20:14", "查了笔记 1 月 5 日 没找到",
+                             "查了文件 1 月 5 日起 3 个", "查了浏览记录 1 月 5 日 – 1 月 7 日 2 条", "联网搜了「hotpot tables」没查成", "想看网页 one.example 没读到内容"], "正在看网页 two.example", "正在思考"),
+                ("zh-Hant", ["查了螢幕記錄「hotpot」12 筆，「<b>Maya」沒找到", "讀了螢幕內容 Chat · 1 月 5 日 20:14", "查了筆記 1 月 5 日 沒找到",
+                             "查了檔案 1 月 5 日起 3 個", "查了瀏覽記錄 1 月 5 日 – 1 月 7 日 2 筆", "聯網搜了「hotpot tables」沒查成", "想看網頁 one.example 沒讀到內容"], "正在看網頁 two.example", "正在思考")]:
+            progress["stage"], progress["did"] = "open_web_page", [*STEPS, NOW]
             page.evaluate("""lang => {
                 LANG = lang;
-                thread = [{q:"invoice", pending:true, ts:Date.now()/1000 - 25}];
+                thread = [{q:"hotpot", pending:true, ts:Date.now()/1000 - 25}];
                 renderChat();
             }""", lang)
-            playwright.expect(wait).to_have_text(label)
+            playwright.expect(wait.locator("li")).to_have_text(lines)
+            playwright.expect(wait.locator("li.none")).to_have_count(3)
+            playwright.expect(wait.locator(".now")).to_have_text(now)                         # and no seconds
             playwright.expect(wait.locator(".dots")).to_be_visible()
-            assert not wait.locator("time").count()
-        progress["stage"] = "search_screen"
-        playwright.expect(wait).to_have_text("正在搜尋螢幕記錄")
-        page.evaluate("""() => {
-            thread = [{q:"invoice", answer:"Found", model:"demo", s:25, points:1}];
-            renderChat();
-        }""")
-        assert not wait.count()
-        playwright.expect(page.locator("#chatScroll .tools2 .meta")).to_contain_text("demo · 25")
+            progress["stage"], progress["did"] = "request", [*STEPS, dict(NOW, found=1)]
+            progress["did"][-1].pop("on")
+            playwright.expect(wait.locator("li")).to_have_count(8)
+            playwright.expect(wait.locator(".now")).to_have_text(label)
+        progress.clear()                                    # drawn anew, it is there at once
+        assert page.evaluate("""() => { chatDrawn = {}; renderChat();
+            return [...document.querySelectorAll(".chatWait li")].length + document.querySelector(".chatWait .now").innerText; }""") == "8正在思考"
+
+
+def test_the_steps_fold_into_a_button_under_the_answer(browser, tmp_path):
+    with _desktop(browser, tmp_path) as (page, _):
+        def answered(did):
+            page.evaluate("""did => {
+                thread = [{q:"hotpot", answer:"Found", model:"demo", s:25, points:1, did}];
+                renderChat();
+            }""", did)
+        chat = page.locator("#chatScroll")
+        page.evaluate("() => { LANG = 'zh-Hans'; }")
+        answered(STEPS)
+        assert not chat.locator(".chatWait").count()
+        playwright.expect(chat.locator(".steps")).to_be_hidden()
+        chat.get_by_role("button", name="用了 7 步").click()
+        playwright.expect(chat.locator(".steps")).to_be_visible()
+        assert chat.locator(".steps li").count() == 7
+        playwright.expect(chat.locator(".tools2 .meta")).to_contain_text("demo · 25")
+        page.evaluate("() => { LANG = 'en'; }")
+        answered(STEPS[:1])
+        playwright.expect(chat.get_by_role("button", name="Took 1 step", exact=True)).to_be_visible()
+        # the web and memories have a button that says more
+        answered([STEPS[-2], NOW, {"tool": "recall_memories", "round": 1, "query": "food", "found": 2}])
+        assert not chat.locator("[data-drew]").count()
+        answered(None)
+        assert not chat.locator("[data-drew]").count()
 
 
 def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, monkeypatch):

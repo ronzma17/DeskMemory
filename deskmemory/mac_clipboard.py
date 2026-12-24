@@ -276,16 +276,15 @@ def run(panel):
                     active = valid and prefs.get("enabled") == "1"
                     want = shortcut_request(panel, valid)
                     if want != requested or (retry_at and time.monotonic() >= retry_at):
-                        first = want != requested
                         requested, retry_at = want, None
                         mapping = want.bindings(mac=True) if want else {}
 
-                        def report(ok, value=want, retry=first, count=len(mapping)):
+                        def report(ok, value=want, count=len(mapping)):
                             nonlocal installed, retry_at
                             if value != requested:
                                 return
                             installed = value
-                            if retry and len(ok) < count:
+                            if len(ok) < count:  # the tray may still hold a key that moved here
                                 retry_at = time.monotonic() + 1.2
                             panel._report_shortcuts(value, ok)
 

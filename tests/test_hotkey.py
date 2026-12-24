@@ -64,3 +64,36 @@ def test_upgrade_resets_global_overrides_and_conflicts_only_once(tmp_path):
     s.shortcuts = json.dumps({"pause": "", "snip": "Alt+Shift+S", "paste2": "Alt+0"})
     privacy.save_settings(tmp_path, s)
     assert privacy.load_settings(tmp_path).shortcuts == s.shortcuts
+
+
+def test_a_key_another_program_lets_go_works_by_itself(monkeypatch, capsys):
+    """12-24: it stayed "taken" until DeskMemory was restarted, whatever the other program did."""
+    theirs, mine, asked = {hotkey.parse("Alt+P")}, {}, []
+
+    class Windows:
+        def RegisterHotKey(self, hwnd, i, *pair):
+            asked.append(i)
+            if pair in theirs or pair in mine.values():
+                return False
+            mine[i] = pair
+            return True
+
+        def UnregisterHotKey(self, hwnd, i):
+            raise AssertionError("nothing changed: every key that works stays where it is")
+
+    pause, quick, snip = {}, {}, {}
+    monkeypatch.setattr(hotkey, "BINDINGS", {1: ("pause", pause), 2: ("quick", quick), 3: ("snip", snip)})
+    settings, held = json.dumps({"snip": "Alt+1"}), {}       # Alt+1 is the clipboard's: DeskMemory's own clash
+
+    def look():
+        asked.clear()
+        hotkey.register(Windows(), settings, held)
+        return list(asked), pause["ok"], quick["ok"], snip["ok"]
+
+    assert look() == ([1, 2], False, True, False)
+    assert look() == look() == ([1], False, True, False)     # only what another program has, at every look
+    theirs.clear()                                           # its owner gave it another shortcut
+    assert look() == ([1], True, True, False)
+    assert mine == {1: hotkey.parse("Alt+P"), 2: hotkey.parse("Alt+M")}
+    assert look() == ([], True, True, False)
+    assert capsys.readouterr().out.count("Alt+P couldn't be registered") == 1

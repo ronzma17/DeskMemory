@@ -425,6 +425,7 @@ class Answer:
     widget: str = ""
     web: list[dict] = field(default_factory=list)          # looked up online: {"query", "sites"}, with "page" for one it read
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
+    did: list[dict] = field(default_factory=list)          # every lookup in its order, for the user (Asker._began)
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
     window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
     stopped: bool = False                                  # by the user, so the text may end in the middle or be empty
@@ -649,6 +650,9 @@ def _activity(tool, args, result):
     return entry
 
 
+DID = 40                 # lookups of one question that the user can see
+
+
 def _model_reply(reply: dict) -> dict:
     """Mask chat content without touching opaque signatures or tool call IDs."""
     parts = []
@@ -702,6 +706,7 @@ class Asker:
             for k in ("since", "until"):
                 del self.tools[0]["parameters"]["properties"][k]
         self.on_stage = lambda stage: None  # fixed stage codes only, no question or tool arguments
+        self.on_did = lambda did: None      # what it has looked up so far (Answer.did), for the user who is waiting
         self.say = on_progress or (lambda text: None)
         if hasattr(provider, "on_switch"):
             provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
@@ -888,6 +893,8 @@ class Asker:
                 jobs = [job for job in jobs if not job[2]]
         if jobs:
             self.on_stage(scope.PAGE_TOOL if all("page" in row for _, row, _ in jobs) else scope.WEB_TOOL)
+            steps = [self._began(ans, scope.PAGE_TOOL, {"query": urlsplit(row["page"]).hostname}) if "page" in row else
+                     self._began(ans, scope.WEB_TOOL, row) for _, row, _ in jobs]
 
             def look(job):
                 row = job[1]
@@ -897,8 +904,9 @@ class Asker:
                 except (ProviderError, Cut) as e:
                     return e
             with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
-                for (i, row, _), found in zip(jobs, pool.map(look, jobs)):
+                for (i, row, _), step, found in zip(jobs, steps, pool.map(look, jobs)):
                     told[i] = self._found_online(row, found, ans)
+                    self._ended(ans, step, told[i] if "error" in told[i] else {"results": row["sites"]}, row.get("failed"))
         return {i: _tool_json(result, ONLINE_CHARS) for i, result in told.items()}
 
     def _wanted(self, tool, args, ans) -> dict:
@@ -959,14 +967,37 @@ class Asker:
         loose = {} if found.get("cited", True) else {"note": "it doesn't say which of these pages a fact is from"}
         return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown, **loose}]}
 
+    def _began(self, ans, tool, args) -> dict:
+        """The user sees every lookup while they wait: what the AI is looking for, then what came of it (_ended)."""
+        step = {"tool": tool, "round": ans.steps, "on": True, **{
+            k: self.addresses.real(" ".join(str(args[k]).split()))[:80] for k in ("query", "since", "until") if args.get(k)}}
+        if len(ans.did) < DID:
+            ans.did.append(step)
+        self.on_did(ans.did)
+        return step
+
+    def _ended(self, ans, step, result, failed=None) -> None:
+        del step["on"]
+        if "error" in result:
+            step["failed"] = failed or "error"
+        elif "results" in result:
+            step["found"] = result.get("total") or len(result["results"])
+        step.update((k, str(result[k])[:80]) for k in ("program", "time", "chat") if result.get(k))
+        self.on_did(ans.did)
+
     def _tool_output(self, tool, args, ans, alternatives):
         if tool in scope.MEMORY_NAMES:
             self.on_stage(tool)
             args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
-            return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
+            step = self._began(ans, tool, args)
+            result = self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"}
+            self._ended(ans, step, result)
+            return _tool_json(result)
         if tool in scope.TEAM_NAMES:
             self.on_stage(tool)
+            step = self._began(ans, tool, args)
             result = self.orders.run(tool, args, self.addresses) if self.orders else {"error": "this chat is in no project"}
+            self._ended(ans, step, {**result, "results": result["started"]} if "started" in result else result)
             if tool == scope.READ_TOOL and "text" in result:
                 self._log(ans, _activity(tool, args, result))
             return _tool_json(result)
@@ -979,8 +1010,10 @@ class Asker:
         def run(params):
             if searches_here:
                 self.on_stage(tool)
+                step = self._began(ans, tool, params)
             result = self._run_tool(tool, params)
             if searches_here:
+                self._ended(ans, step, result)
                 self._log(ans, _activity(tool, params, result))
             return result
 
@@ -1207,6 +1240,8 @@ class Asker:
         live.added[:0] = state.pop("added", [])          # it came when the question was about to be paused
         ans = Answer(**state["answer"])
         state["answer"], self.window = vars(ans), ans.window
+        if ans.did:
+            self.on_did(ans.did)               # from before it was paused
         for site in (s for row in ans.web for s in row["sites"]):
             self.addresses.note(site["url"])
         if auto := state.get("classifier"):

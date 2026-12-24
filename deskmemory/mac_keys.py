@@ -181,30 +181,29 @@ def run(read, pause, stop, quick, snip):
 
     actions = {1: pause, 2: quick, 3: snip}
     bindings = Bindings("DsMk", lambda n: actions[n]())
-    last = None
+    last, missing = None, False
     while not stop.is_set():
         try:
             text = read()
-            if last != text:
-                reserved = {combo(k) for k in hotkey.clip_keys(text).values()}
+            if last != text or missing:
+                reserved = {None, *(combo(k) for k in hotkey.clip_keys(text).values())}
                 mapping = {
                     n: hotkey.combo_of(text, name)
                     for n, (name, _) in hotkey.BINDINGS.items()
                     if actions[n]
                 }
 
-                def report(ok, requested=mapping):
+                wanted = {n: k for n, k in mapping.items() if combo(k) not in reserved}
+
+                def report(ok, requested=mapping, wanted=wanted):
+                    nonlocal missing
+                    # macOS lets several programs have the same key, but not the tray and the
+                    # clipboard of this one. A key that moved here may take another look.
+                    missing = not ok.issuperset(wanted)
                     for n, k in requested.items():
                         hotkey.BINDINGS[n][1].update(key=k, ok=n in ok if k else None)
 
-                bindings.update(
-                    {
-                        n: k
-                        for n, k in mapping.items()
-                        if k and combo(k) not in reserved
-                    },
-                    report,
-                )
+                bindings.update(wanted, report)
                 last = text
         except Exception as exc:
             print("[hotkey]", type(exc).__name__)

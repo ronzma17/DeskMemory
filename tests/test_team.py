@@ -82,6 +82,7 @@ def test_the_whole_way(app):
     assert out["answer"] == "分给了三个对话去做。" and len(out["team"]) == 3 and states(app) == dict.fromkeys([x["title"] for x in PLAN], "line")
     started = json.loads(app.ai.seen[1]["got"][0]["result"])
     assert [x["id"] for x in started["started"]] == out["team"] and "when your answer is done" in started["note"]
+    assert out["did"] == [{"tool": scope.START_TOOL, "round": 1, "found": 3}]                                # the step that the user sees
     waiting, = turns(app, out["team"][0])
     assert waiting["waits"] and waiting["by"] == "main" and waiting["q"] == PLAN[0]["task"] and len(app.ai.seen) == 2
 
@@ -170,6 +171,7 @@ def test_the_reply_can_come_through_the_main_chat(app):
     says(app, "36 平方米", (scope.TELL_TOOL, {"id": first, "text": "面积是 36 平方米。"}), "转告它了。")
     out = say(app, "36 平方米", app.main)
     assert "waits for the user's answer" in app.ai.seen[-2]["sent"] and out["team"] == [first] and states(app)["搭建商比价"] == "line"
+    assert out["did"] == [{"tool": scope.TELL_TOOL, "round": 1, "chat": "搭建商比价"}]
     says(app, "面积是 36 平方米。", "36 平方米：选木石展示，58,000 元。")
     settle(app)
     question, reply = turns(app, first)

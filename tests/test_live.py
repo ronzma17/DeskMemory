@@ -559,6 +559,24 @@ def test_adding_to_a_question_that_is_going_on_again(desk):
     assert first["paused"] and first["q"] == "When was lunch?" and second["answer"] == "At seven."
 
 
+def test_the_page_gets_every_lookup_while_the_ai_works(desk):
+    did = [{"tool": "search_screen", "round": 1, "query": "lunch", "found": 1}]
+    desk.relay.replies = [looks(query="lunch"), desk.relay.held(says("At noon."))]
+    asking = desk.begin("When was lunch?")
+    assert desk.api.chat_progress("one")["did"] == did and desk.api.chat_progress("one")["stage"] == "review"
+    desk.relay.go()
+    assert asking.result(10)["did"] == desk.turns()[0]["did"] == did
+
+    desk.relay.replies = [looks(query="dinner"), out_of_points()]
+    pause = desk.api.ask("And dinner?", "one", "", interactive=True, web="auto")
+    desk.relay.replies = [desk.relay.held(says("At seven."))]
+    asking = desk.begin("", resume_id=pause["resume_id"])
+    did = [{"tool": "search_screen", "round": 1, "query": "dinner", "found": 1}]
+    assert desk.api.chat_progress("one")["did"] == did                      # from before the Credits ran out
+    desk.relay.go()
+    assert asking.result(10)["did"] == desk.turns()[1]["did"] == did
+
+
 def test_instead_of_a_yes_or_no(desk, monkeypatch):
     """The card that asks about a page goes away when the user writes something, or stops the answer."""
     url = "https://www.example.org/private"

@@ -4093,7 +4093,11 @@ class Api:
                         progress["last"] = code
                         progress["tools"] += 1
 
-            asker.on_stage = stage
+            def did(steps):
+                with self._progress_lock:      # copies: the next step changes them
+                    progress["did"] = [dict(step) for step in steps]
+
+            asker.on_stage, asker.on_did = stage, did
             asker.approve_web = lambda wanted: self._approve_web(progress, wanted, watched=not by)
         try:
             if online:
@@ -4178,6 +4182,8 @@ class Api:
             out.update(online=True, widget=a.widget)
         if a.web:
             out["web"] = a.web
+        if a.did:
+            out["did"] = a.did
         if orders and orders.chats and not a.stopped:
             out["team"] = orders.chats         # the chats it gives work to
         mem = {}
@@ -4197,6 +4203,8 @@ class Api:
                 turn["stopped"] = True
             if a.web:
                 turn["web"] = a.web
+            if a.did:
+                turn["did"] = a.did
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
