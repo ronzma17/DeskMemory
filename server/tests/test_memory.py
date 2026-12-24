@@ -44,7 +44,7 @@ def test_each_plan_gets_its_own_tools(paid):  # noqa: F811
     assert scope.MEMORY_NAMES < names and scope.CHATS_TOOL not in names       # not in Pro: left out, not an error
     assert scope._ASSISTANT_CHATS not in str(r.test.calls[-1][1]["systemInstruction"]["parts"][0]["text"])
     r.usage.set_account(USER, {"plan": "max", "why": "paid", "until": r.time.time() + 9e6})
-    assert c.get("/v1/me").json()["features"][-3:] == ["memory", "auto_memory", "past_chats"]
+    assert c.get("/v1/me").json()["features"][-4:] == ["memory", "projects", "auto_memory", "past_chats"]
     assert step(c, "晚上吃什么").status_code == 200
     sent = r.test.calls[-1][1]
     assert scope.CHATS_TOOL in str(sent["tools"]) and scope._ASSISTANT_CHATS in sent["systemInstruction"]["parts"][0]["text"]

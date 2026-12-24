@@ -5184,10 +5184,12 @@ def _features(plan):
     """What this server offers the app for this plan. Older servers send nothing.
     stop: /v1/stop ends an answer, and the user may add something to a question that is being answered.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
-    past_chats: it may search the earlier chats."""
+    past_chats: it may search the earlier chats. projects: a chat may bring the instructions of its project and
+    say how long the AI thinks. RELAY_PROJECTS=0 turns that off."""
     if not plan["models"] or not _assistant_on():
         return []
     return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory"]
+            + (["projects"] if env("RELAY_PROJECTS", "1") != "0" else [])
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
 
@@ -5195,7 +5197,8 @@ def _assistant_tools(features):
     """What the assistant may ask the app to run, besides the searches of this computer."""
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
-            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS)
+            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS
+            + (scope.PROJECT_TOOLS if "projects" in features else []))
 
 
 def _web_lookups(plan):
@@ -5279,8 +5282,9 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz, features=(), lookups=0):
-    """Build Ask/Chat instructions and function definitions here, including for old clients."""
+def _memory_request(upstream, tz, features=(), lookups=0, project=None):
+    """Build Ask/Chat instructions and function definitions here, including for old clients.
+    project: what the user wrote for the project this chat is in."""
     assistant = "assistant" in features
     contents = upstream.get("contents", [])
     if not isinstance(contents, list) or any(
@@ -5316,7 +5320,7 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.PROJECT_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5326,11 +5330,15 @@ def _memory_request(upstream, tz, features=(), lookups=0):
                 if not isinstance(declaration, dict) or str(declaration.get("name")) not in known_names:
                     raise HTTPException(400, "Unknown memory tool")
                 names.add(declaration["name"])
-        # What the plan no longer includes is left out: a subscription can end between two questions.
-        names &= {t["name"] for t in scope.TOOLS + _assistant_tools(features)}
         if not names:
             raise HTTPException(400, "Missing memory tools")
-        upstream["tools"] = [{"functionDeclarations": [t for t in known if t["name"] in names]}]
+        # What the plan no longer includes is left out: a subscription can end between two questions.
+        names &= {t["name"] for t in scope.TOOLS + _assistant_tools(features)}
+        tools = [{"functionDeclarations": [t for t in known if t["name"] in names]}] if names else []
+        if tools:
+            upstream["tools"] = tools
+        else:                                  # the AI service refuses an empty list
+            del upstream["tools"]
     today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
     system = (scope.SYSTEM.format(today=today) if tools or turn.searched
               else scope.NO_TOOLS + f"\nToday is {today}.")
@@ -5338,17 +5346,27 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         # The last round has no tools, but may have to answer from web results or memories.
         web = (lookups if scope.WEB_TOOL in names else 0) if tools else None
         memory = turn.remembers or (bool(names & scope.MEMORY_NAMES) if tools else None)
-        system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web, memory=memory,
+        records = bool(names & scope.TOOL_NAMES) if tools else turn.searched
+        if isinstance(project, dict) and project.get("records") is False:
+            records = False                    # turned off for this chat. It may have searched the web
+        system = scope.assistant_system(today, records=records, web=web, memory=memory,
                                         pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
                                         long=bool(tools) and scope.THIS_CHAT_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
+    if project is not None:
+        if "projects" not in features:
+            raise HTTPException(400, "Projects are turned off")       # never an answer that ignores the instructions
+        try:
+            upstream["systemInstruction"]["parts"] += [{"text": text} for text in scope.project_parts(project)]
+        except ValueError:
+            raise HTTPException(400, "Invalid project") from None
     return turn
 
 
-def _fit_chat(model, upstream, lengths):
+def _fit_chat(model, upstream, lengths, effort=None):
     """Take the length of the chat that suits this model. Returns what the app needs to know about it, and
-    the chat as it came for a stand-in."""
+    the chat as it came for a stand-in. effort: how long the AI is to think, if the user has set that."""
     contents = upstream["contents"]
     try:
         lengths = scope.chat_lengths(contents, [{}] if lengths is None else lengths)
@@ -5364,7 +5382,7 @@ def _fit_chat(model, upstream, lengths):
                                     "cacheHourTokenCount": tokens if keep > 300 else 0})[1]
     i = scope.which_length(model, contents, lengths, named, extra)
     upstream["contents"] = scope.shortened(contents, lengths[i])
-    upstream["options"] = {"effort": thinking(model), "keep": keep, "wait": ANSWER_WAIT}
+    upstream["options"] = {"effort": effort if effort in scope.EFFORTS else thinking(model), "keep": keep, "wait": ANSWER_WAIT}
     read = (lengths[i].get("warm") or {}).get(model)
     return {"contents": contents, "lengths": lengths, "sent": {"length": i, "keep": keep, "as": named},
             "cached": claude and read is not None and read.get("as") == named and scope.still_there(read)}
@@ -5624,7 +5642,8 @@ async def step(request: Request, authorization: str | None = Header(None),
             "Include the full ID#tag if supplied. Never substitute a peak or current rank for rank at match time. "
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
-        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan))
+        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan),
+                               body.get("project") if assistant else None)
     if turn:
         notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
                                  assistant=turn.assistant)
@@ -5655,7 +5674,7 @@ async def step(request: Request, authorization: str | None = Header(None),
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
         get_usage().charge(user, 1, "seen-" + day)
     output = _output_limit(upstream, ASSISTANT_OUTPUT if assistant else 8192)
-    chat = _fit_chat(model, upstream, body.get("lengths")) if assistant else None
+    chat = _fit_chat(model, upstream, body.get("lengths"), body.get("effort")) if assistant else None
     text = json.dumps(upstream, ensure_ascii=False)
     prompt = len(text.encode("utf-8", "replace")) + 256
     if assistant:
