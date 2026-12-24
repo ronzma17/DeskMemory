@@ -5,7 +5,7 @@ const money = v => "$" + Number(v).toFixed(2);
 const cost = v => v > 0 && v < .01 ? "<$0.01" : money(v);
 const utc = ts => ts ? new Date(ts*1000).toISOString().slice(0,16).replace("T"," ") : "—";
 const titles = {home:"运营概览",users:"用户列表",events:"近期动态",billing:"付款与退款",diagnostics:"诊断中心"};
-const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付 Pro 升级",refund:"订阅全额退款",feedback:"提交反馈",crash:"提交错误报告"};
+const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付升级",refund:"订阅全额退款",feedback:"提交反馈",crash:"提交错误报告"};
 const states = {free:"免费",paid:"订阅中",admin:"管理员",comped:"赠送权益",failed:"付款异常",pending:"等待付款",ending:"订阅已结束",refunded:"订阅已全额退款",stopping:"已关续费",dispute:"争议冻结"};
 const icons = [
   "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
@@ -24,7 +24,7 @@ const size=15;
 const empty = text=>'<div class="empty">'+text+'</div>';
 const pair = (label,value)=>'<div class="pair"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>';
 const card = (tone,label,value,note)=>'<div class="stat '+tone+'">'+label+'<strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>';
-const plan = u=>u.plan==="max"?"Max":u.plan==="pro"?"Pro":"Free";
+const plan = u=>u.plan==="max"?"Max"+(u.size>100?" $"+u.size:""):u.plan==="pro"?"Pro":"Free";
 function identity(u) {
   if(!u) return '<span class="user">匿名或已注销</span>';
   return '<span class="user"><i class="'+["a","b","c","d"][u.id.charCodeAt(0)%4]+'">'+esc(u.email[0].toUpperCase())+
