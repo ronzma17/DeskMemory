@@ -5558,7 +5558,7 @@ const PROJECT_TEXT = {
     pjNoteText: "What the chats should know",
     pjNoFiles: "Nothing here yet.<br>Add a quote, a plan or a note, so you don’t have to explain it again in every chat.",
     pjNote: "Note",
-    pjTasksNote: "DeskMemory has to be running, in the tray is enough. If it isn’t, the task runs once the next time you open it.",
+    pjTasksNote: "DeskMemory has to be running, in the tray is enough. If it isn’t, the task runs once the next time you open it. Each run uses Credits like a question.",
     pjAddTask: "New scheduled task",
     pjEditTask: "Scheduled task",
     pjTaskWhat: "What should it do?",
@@ -5692,7 +5692,7 @@ const PROJECT_TEXT = {
     pjNoteText: "对话要知道的内容",
     pjNoFiles: "还没有资料。<br>把报价单、方案或者一条笔记放进来，就不用在每个对话里重讲一遍。",
     pjNote: "笔记",
-    pjTasksNote: "到点时 DeskMemory 要开着，在托盘里也行。没开的话，下次打开会补做一次。",
+    pjTasksNote: "到点时 DeskMemory 要开着，在托盘里也行。没开的话，下次打开会补做一次。每次像提问一样扣点。",
     pjAddTask: "新建定时任务",
     pjEditTask: "定时任务",
     pjTaskWhat: "要做什么",
@@ -5826,7 +5826,7 @@ const PROJECT_TEXT = {
     pjNoteText: "對話要知道的內容",
     pjNoFiles: "還沒有資料。<br>把報價單、方案或者一則筆記放進來，就不用在每個對話裡重講一遍。",
     pjNote: "筆記",
-    pjTasksNote: "到點時 DeskMemory 要開著，在系統匣裡也行。沒開的話，下次開啟會補做一次。",
+    pjTasksNote: "到點時 DeskMemory 要開著，在系統匣裡也行。沒開的話，下次開啟會補做一次。每次像提問一樣扣點。",
     pjAddTask: "新增排程",
     pjEditTask: "排程",
     pjTaskWhat: "要做什麼",
@@ -8479,7 +8479,7 @@ function projHead() {
   const p = pj.project, tab = (k, label, n) => `<button type="button" role="tab" aria-selected="${projTab === k}" data-v="${k}" class="${projTab === k ? "on" : ""}">${label}${n ? `<i>${n}</i>` : ""}</button>`;
   return `<button type="button" class="backbtn" id="pjBack" aria-label="${t("pjNav")}">←<span>${t("pjNav")}</span></button>${projIcon(p, " s")}
     <div class="pjname"><b class="ellip">${esc(p.name)}</b><small class="ellip" title="${esc(p.goal)}">${esc(p.goal)}</small></div>
-    <div class="seg rankseg" role="tablist" id="pjTabs">${tab("chats", t("chats"))}${tab("files", t("pjFiles"), pj.files.length)}${tab("tasks", t("pjTasks"), pj.tasks.filter(x => x.on).length)}</div>
+    <div class="seg rankseg" role="tablist" id="pjTabs">${tab("chats", t("chats"))}${tab("files", t("pjFiles"), pj.files.length)}${tab("tasks", t("pjTasks"), pj.tasks.length)}</div>
     <button type="button" class="btn sm" id="pjRules" title="${t("pjRules")}">${PJ_RULES}<span>${t("pjRules")}</span></button>
     <button type="button" class="btn sm" id="pjSet" title="${t("pjSettings")}">${PJ_TUNE}<span>${t("pjSettings")}</span></button>`;
 }
