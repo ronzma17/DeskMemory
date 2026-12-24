@@ -60,7 +60,7 @@ SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
 SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many characters
 ONLINE_CHARS = 8000      # what a web search or a page says. The server keeps it to half of that
 ONLINE_AT_ONCE = 3       # searches and pages of one round that run at the same time
-APP_CHARS = 6000         # what a search in the connected apps or a part of a mail says (connect.PAGE and what goes with it)
+APP_CHARS = 6000         # what a search in the connected apps or a part of a mail says
 # Why smaller (11-27): every step re-sends ALL earlier results, so each extra character
 # is paid for again at every later step. One question on 3.8 Flash took 140,568 input
 # tokens. Smaller results up front are cheaper AND keep the cache working (unlike

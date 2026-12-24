@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from deskmemory import accounts, connect, mailbox, notion
-from deskmemory.ask import Asker, _what_was_checked
+from deskmemory import accounts, connect, mailbox, notion, restore, web
+from deskmemory.ask import APP_CHARS, Asker, _tool_json, _what_was_checked
 from deskmemory.store import Store
 from server import memory_scope as scope
 
@@ -230,7 +230,7 @@ def test_reading_a_long_mail_in_parts_and_again_in_the_next_question(mails, tmp_
     fetched = len(server.said)
     rest = [look.read({"id": id, "part": n})["text"] for n in range(2, first["of_parts"] + 1)]
     assert first["text"] + "".join(rest) == long and len(server.said) == fetched                          # it was read once
-    assert look.read({"id": id, "part": 99})["part"] == first["of_parts"]
+    assert look.read({"id": id, "part": 99})["part"] == first["of_parts"] and all(len(_tool_json(look.read({"id": id, "part": n}), APP_CHARS)) > 3000 for n in (1, 2))
     row, = look.used
     assert row["read"] == [{"ref": "7.20.[Gmail]/All Mail", "from": "林清", "title": "合同全文", "day": "2026-12-22"}]
     look.close()
@@ -390,3 +390,62 @@ def test_the_answer_comes_even_when_looking_fails(tmp_path, ask_ai):
     assert "hasn't connected a mailbox" in seen[0].system and scope.APPS_TOOL not in seen[0].tools and "nothing to search there" in seen[1].last and not a.apps
     a, seen, _ = ask_ai(None, [{"text": "好"}])
     assert "Settings > Connections" not in seen[0].system
+
+
+# ---- the settings page -----------------------------------------------------------------------------------------------
+@pytest.fixture
+def api(tmp_path):
+    store = Store(tmp_path / "t.db", bytes(range(32)), threads=True)
+    yield web.Api(store, tmp_path)
+    store.close()
+
+
+def test_what_the_page_asks_for(api, mails, pages, monkeypatch):
+    mails(gmail=some_mails())
+    everything = ["gmail", "icloud", "qq", "163", "notion"]
+    assert api.connect({"action": "list"}) == {"offer": everything, "connected": [], "job": {}}
+    mine = {"action": "mailbox", "source": "gmail", "address": "mia@example.com"}
+    assert api.connect({**mine, "password": "wrong"})["error"] == "password"
+    out = api.connect({**mine, "password": "secret-key"})
+    assert "error" not in out and [(x["source"], x["name"], x["state"]) for x in out["connected"]] == [("gmail", "mia@example.com", "ok")]
+    assert api.connect({"action": "open", "id": out["connected"][0]["id"], "ref": "7.11.[Gmail]/All Mail"})["title"] == "一月的房租"
+    assert api.connect({"action": "open", "id": out["connected"][0]["id"], "ref": "nonsense"}) == {}
+    # Notion: the page asks again and again until the browser has come back.
+    monkeypatch.setattr(accounts.webbrowser, "open", None)
+    monkeypatch.setattr(connect.NOTION, "sign_in", lambda data_dir, id: notion.Notion.sign_in(connect.NOTION, data_dir, id, pages.browser()))
+    assert api.connect({"action": "connect", "source": "notion"})["job"]["source"] == "notion"
+    wait_for(lambda: not api.connect({"action": "list"})["job"]["running"])
+    out = api.connect({"action": "list"})
+    assert out["job"]["state"] == "ok" and [x["name"] for x in out["connected"]] == ["mia@example.com", "Mia’s Notion"]
+    monkeypatch.setattr(connect.NOTION, "sign_in", lambda data_dir, id: notion.Notion.sign_in(connect.NOTION, data_dir, id, pages.browser(code="", error="access_denied")))
+    api.connect({"action": "connect", "source": "notion"})
+    wait_for(lambda: not api.connect({"action": "list"})["job"]["running"])
+    out = api.connect({"action": "list"})
+    assert out["job"]["state"] == "error" and len(out["connected"]) == 2                 # the one from before stays
+    for x in out["connected"]:
+        out = api.connect({"action": "disconnect", "id": x["id"]})
+    assert out["connected"] == [] and not (api.data_dir / connect.FILE).exists()
+    with pytest.raises(ValueError):
+        api.connect({"action": "send"})
+
+
+def test_closing_the_window_ends_the_sign_in(api, pages, monkeypatch):
+    go_on = threading.Event()
+
+    def sign_in(data_dir, id):
+        go_on.wait(5)
+        notion.Notion.sign_in(connect.NOTION, data_dir, id, pages.browser())
+    monkeypatch.setattr(connect.NOTION, "sign_in", sign_in)
+    job = api.connect({"action": "connect", "source": "notion"})["job"]
+    assert api.connect({"action": "cancel"})["job"] == {}
+    go_on.set()
+    wait_for(lambda: not job["running"])
+    assert api.connect({"action": "list"})["connected"] == [] and not (api.data_dir / connect.FILE).exists()
+
+
+def test_erasing_everything_and_bringing_back_a_backup(api, mails):
+    mails(gmail=some_mails())
+    api.connect({"action": "mailbox", "source": "gmail", "address": "mia@example.com", "password": "secret-key"})
+    assert connect.FILE in restore.KEEP_HERE                                             # this computer's own, like the sign-in
+    api.forget({"all": True}, ticket_ok=True)
+    assert api.connect({"action": "list"})["connected"] == [] and not (api.data_dir / connect.FILE).exists()

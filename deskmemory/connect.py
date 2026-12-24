@@ -26,6 +26,7 @@ from server import memory_scope as scope
 
 from . import accounts, mailbox, notion
 from .crypto import _protect, _unprotect
+from .past_chats import _pages
 
 FILE = "connections.dpapi"
 MAIL = tuple(mailbox.HOSTS)
@@ -33,9 +34,8 @@ SOURCES = (*MAIL, "notion")
 MOST = 10                    # connections
 SEARCHES, READS = 6, 10      # for one question
 RESULTS = 10                 # of one search, from all connections together
-PAGE = 3500                  # characters of a mail that the AI gets at once
-SHOWN = 20_000               # ... and the person who opens one from an answer
-LONGEST = 60_000             # ... of which the AI can ask for more
+LONGEST = 60_000             # characters of a mail that the AI can read, in parts (past_chats.PAGE)
+SHOWN = 20_000               # ... and that the page shows
 _ONE = threading.RLock()     # one change of the file at a time
 
 
@@ -350,7 +350,7 @@ class Lookup:
                 with self.lock:
                     self._row(id).setdefault("failed", failed)
                 return {"error": f"{called} can't be read right now"}
-            self.texts[name] = {**found, "text": mask(found["text"][:LONGEST])}
+            self.texts[name] = {**found, "parts": _pages(mask(found["text"][:LONGEST]))}
         x = self.texts[name]
         with self.lock:
             row = self._row(id)
@@ -358,16 +358,15 @@ class Lookup:
             if not any(r["ref"] == item["ref"] for r in row["read"]):
                 row["read"].append({"ref": item["ref"], "from": _who(x["from"])[:80], "title": x["title"][:160], "day": _clock(x["ts"])[:10],
                                     **({"url": x["url"]} if row["source"] == "notion" else {})})
-        parts = max(1, -(-len(x["text"]) // PAGE))
+        parts = x["parts"]
         try:
-            part = min(parts, max(1, int(args.get("part") or 1)))
+            part = min(len(parts), max(1, int(args.get("part") or 1)))
         except (TypeError, ValueError):
             part = 1
         return {"id": name, "in": called, **{k: mask(x[k]) for k in ("from", "to") if x[k]}, "title": mask(x["title"]),
                 ("edited" if row["source"] == "notion" else "time"): _clock(x["ts"]),
                 **({"attachments": [mask(f) for f in x["files"]], "note": "attachments can't be read, only their names"} if x["files"] else {}),
-                **({"part": part, "of_parts": parts} if parts > 1 else {}),
-                "text": x["text"][(part - 1) * PAGE:part * PAGE] or "(no text)"}
+                **({"part": part, "of_parts": len(parts)} if len(parts) > 1 else {}), "text": parts[part - 1] or "(no text)"}
 
 
 def open_item(data_dir, id: str, ref: str) -> dict:

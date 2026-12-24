@@ -330,6 +330,16 @@ def test_a_message_that_is_being_answered_is_not_an_old_one(store, learner, ai, 
     assert [m["text"] for b in ai.asked for m in b["said"]] == ["我住在杭州，周末去哪玩"]
 
 
+def test_it_never_learns_from_the_users_mail(store, learner, ai):
+    say(store, learner, "房东说几号交房租？", "我住滨江", answer="陈先生写的是 1 月 5 号之前。")
+    with store.lock, store.conn:
+        turns = json.loads(store.conn.execute("SELECT turns FROM chats").fetchone()[0])
+        turns[0]["apps"] = [{"c": "ab", "source": "gmail", "name": "mia@example.com", "found": 1, "read": []}]
+        store.conn.execute("UPDATE chats SET turns = ?", (json.dumps(turns),))
+    learner.round()
+    assert ai.asked[0]["earlier"] == [{"q": "房东说几号交房租？", "a": ""}]
+
+
 def test_a_later_message_corrects_what_an_earlier_one_said(store, learner, ai, told, monkeypatch):
     monkeypatch.setattr(scope, "MAX_READ", 1)                             # a request for each message
     memories.add(store, "现在住在南京", "me", source_date=on(5))
