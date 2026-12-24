@@ -58,10 +58,11 @@ _FLAGS = ("web", "records", "memory", "own", "ask_first", "sum_up", "resume", "p
 PROJECT = {"name": "", "icon": "folder", "color": "#bb8aff", "goal": "", "rules": "", **ANSWERS, "main": "", "main_model": "",
            "own": False, "ask_first": False, "sum_up": True, "resume": True, "notify": "need", "paused": False,
            "pin": 0, "archived": 0}
-CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "asks": False, "part": False}     # part: the main chat began it
+CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "failed": 0, "asks": False,
+        "part": False}     # the main chat began it
 SET = ("rules", *ANSWERS)  # what the user sets for one chat. The rest is how far they are with it
 IDLE = 7 * 86400           # a chat nobody has touched for a week is with the finished ones
-STATES = {"ask": ("ask", "yes", "points"), "new": ("new",), "busy": ("busy", "line")}      # what counts as the same in a project's row
+STATES = {"ask": ("ask", "yes", "points", "failed"), "new": ("new",), "busy": ("busy", "line")}       # what the list of projects counts
 
 
 def _alone(f):
@@ -268,6 +269,8 @@ def state(chat: dict, updated: float, busy: bool, now: float | None = None, job:
         return "ask"
     if chat["done"] >= updated or max(updated, chat["seen"]) < (now or time.time()) - IDLE:
         return "done"
+    if chat["failed"] >= updated:              # and nothing has happened there since
+        return "failed"
     return "new" if updated > chat["seen"] else ""
 
 

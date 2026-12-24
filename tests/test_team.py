@@ -242,9 +242,12 @@ def test_what_cannot_be_finished_is_said_so(app, error, tries):
         app.team.round()
     report = turns(app, app.main)[-1]
     assert report["from"]["failed"] and report["error"] == error and app.team.jobs() == [] and len(sent(app, "比较三家")) == 0
-    assert turns(app, first)[0]["error"] == error
+    assert turns(app, first)[0]["error"] == error and states(app)["搭建商比价"] == "failed"
     say(app, "怎么样了？", app.main)
     assert "couldn't be finished" in app.ai.seen[-1]["sent"]
+    time.sleep(.02)
+    say(app, "再试一次", first)
+    assert states(app)["搭建商比价"] == "new"
 
 
 def test_no_connection_at_all(app, monkeypatch):
@@ -539,9 +542,10 @@ def test_notices(app, notify, seen):
     assert shown == [(text, "秋季展会") for text in seen]
     app._looked = time.monotonic()                                                                          # now they have the app open
     says(app, "再来一件", (scope.START_TOOL, {"chats": PLAN[2:]}), "好。")
-    say(app, "再来一件", app.main)
+    third, = say(app, "再来一件", app.main)["team"]
     settle(app)
-    assert len(shown) == len(seen)
+    assert len(shown) == len(seen) and [(x["text"], x["chat"]) for x in app.team.news()] == ([("「邀请名单」做完了", third)] if notify == "all" else [])
+    assert app.team.news() == []
 
 
 # ---- the beginning of a result

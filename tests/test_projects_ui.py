@@ -47,6 +47,7 @@ def _app(browser, tmp_path, monkeypatch, lang="en", features=FEATURES):
             yield page, api, ai
         finally:
             api.memory.close()
+            api.team.close()
 
 
 def _ask(page, text, before=0):

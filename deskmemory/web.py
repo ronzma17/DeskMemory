@@ -4517,14 +4517,15 @@ class Api:
                 x["error"] = "interrupted: DeskMemory was closed while answering"
         return turns
 
-    def chat_list(self) -> dict:
+    def chat_list(self, *, inside: bool = False) -> dict:
         """Every chat, by title. 12-23: there is no limit any more, so only the ones that can still be
-        answering are taken apart."""
+        answering are taken apart. inside: only those of projects, which the page looks at every few seconds."""
+        only = " AND id IN (SELECT id FROM project_items WHERE kind = 'chat' AND project <> '')" if inside else ""
         with self._progress_lock:
             busy = set(self._chat_progress)
         with self.store.lock:
-            rows = self.store.conn.execute("SELECT id, title, updated FROM chats ORDER BY updated DESC").fetchall()
-            recent = self.store.conn.execute("SELECT id, turns FROM chats WHERE updated > ?",
+            rows = self.store.conn.execute(f"SELECT id, title, updated FROM chats WHERE 1{only} ORDER BY updated DESC").fetchall()
+            recent = self.store.conn.execute(f"SELECT id, turns FROM chats WHERE updated > ?{only}",
                                              (time.time() - self.PENDING_MAX - 60,)).fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
             theirs = {x["id"]: x for x in projects.items(self.store, kind="chat")}
@@ -5799,8 +5800,10 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/rating":
                     return self._json(api.rating_status())
                 if url.path == "/api/chats":
-                    if qs.get("w"):                         # the page is in front of the user (team.py: no notices then)
-                        api._looked = time.monotonic()
+                    if "p" in qs:                           # what the projects are doing. w: the page is in front of the user
+                        if "w" in qs:
+                            api._looked = time.monotonic()
+                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else []})
                     return self._json({**api.chat_list(), "naming": api.memory.listed()})
                 if url.path == "/api/projects":
                     return self._json(api.projects_list())

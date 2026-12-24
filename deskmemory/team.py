@@ -218,6 +218,7 @@ class Team:
         self._thread, self._closed = None, False
         self._credits_at = 0.0             # when to look at the Credits again
         self._notices: list[tuple[str, str, str]] = []       # (project, words, more) that wait to be shown
+        self._news: list[dict] = []        # what the page says itself, because the user has it in front of them
 
     # ---- the thread. It begins with the first job
     def start(self) -> None:
@@ -507,8 +508,8 @@ class Team:
                     **self.api._new_turn("", None), "answer": said, **({"error": turn["error"]} if failed else {}),
                     "from": {**about, **({"asks": True} if asks_ else {}), **({"failed": True} if failed else {})}})
         if projects.item(self.store, chat):
-            projects.set_chat(self.store, chat, {"asks": asks_})
-        self._notify(project, "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done", self._name(job, project), said)
+            projects.set_chat(self.store, chat, {"asks": asks_, "failed": failed})
+        self._notify(project, "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done", self._name(job, project), said, chat)
         if asks_:
             self._set(job, state="ask", turn=turn["ts"], tries=0)
         else:
@@ -619,12 +620,21 @@ class Team:
         self.go(work)
 
     # ---- the corner of the screen
-    def _notify(self, project: dict, kind: str, name: str, said: str = "") -> None:
-        """Not while the app is in front of the user: there they see it anyway."""
-        if project["notify"] == "off" or project["notify"] == "need" and kind not in NEEDED or self.api.looking():
+    def _notify(self, project: dict, kind: str, name: str, said: str = "", chat: str = "") -> None:
+        """While the app is in front of the user it says so itself."""
+        if project["notify"] == "off" or project["notify"] == "need" and kind not in NEEDED:
             return
-        lang = ("en", "zh-Hans", "zh-Hant").index(self.api._settings().ui_lang) if self.api._settings().ui_lang in SUM else 0
-        self._notices.append((project["name"], NOTICES[kind][lang].format(name), " ".join(re.sub(r"[#*`|>]+", " ", said).split())[:90]))
+        lang = self.api._settings().ui_lang
+        text = NOTICES[kind][list(SUM).index(lang) if lang in SUM else 0].format(name)
+        if self.api.looking():
+            self._news.append({"at": time.time(), "text": text, "ask": kind == "ask", "project": project["id"], "chat": chat or project["main"]})
+        else:
+            self._notices.append((project["name"], text, " ".join(re.sub(r"[#*`|>]+", " ", said).split())[:90]))
+
+    def news(self) -> list[dict]:
+        """For the page, once. Not what it should have shown a while ago."""
+        news, self._news = self._news, []
+        return [x for x in news if time.time() - x["at"] < 60]
 
     def _ring(self) -> float | None:
         """All of them at once. Later, while the user is giving a talk or playing."""

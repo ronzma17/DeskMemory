@@ -527,7 +527,8 @@ class Store:
             })
 
     def close(self) -> None:
-        self.conn.close()
+        with self.lock:                        # not under the hands of a thread that is still reading
+            self.conn.close()
 
     # ---------------------------------------------------------------- writing
     def add(self, *, ts: float, image_path: str, dhash: str, app: str,

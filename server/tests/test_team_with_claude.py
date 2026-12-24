@@ -43,8 +43,7 @@ def team(world):  # noqa: F811
             world.team.round()
         return [x for x in world.claude.log if x["tools"]]
     world.settle = settle
-    yield world
-    world.team.close()
+    return world
 
 
 def turns(world, chat):  # noqa: F811
