@@ -183,17 +183,18 @@ def _who(people: str) -> str:
 
 class Lookup:
     """What one question may look at. Mailboxes stay open until close().
-    turns: the exchanges of the chat before it. The user may ask for more from a mail that was read there."""
+    turns: the exchanges of the chat before it. The user may ask for more from a mail that was read there.
+    offered: the apps the server still allows. None: all of them."""
 
-    def __init__(self, data_dir, turns: list[dict] = ()):
+    def __init__(self, data_dir, turns: list[dict] = (), offered: list[str] | None = None):
         self.data_dir, self.lock = data_dir, threading.Lock()
-        self.rows = {x["id"]: x for x in connected(data_dir)}
+        self.rows = {x["id"]: x for x in connected(data_dir) if offered is None or x["source"] in offered}
         self.items: dict[str, dict] = {}                   # by the name the AI has for it: {"c": connection, "ref", "from", "title", "ts"}
         self.used: list[dict] = []                         # for the page, and kept with the chat: see row()
         self.places: dict[str, object] = {}                # mailboxes and conversations that are open
         self.texts: dict[str, dict] = {}                   # mails that were read, for their next part
         self.left = {"search": SEARCHES, "read": READS}
-        self.failures: dict[str, list[str]] = {}           # what went wrong with a connection until now
+        self.failures: dict[str, list[str]] = {}           # what went wrong with a connection since it last worked
         for turn in turns:
             for used in turn.get("apps") or []:
                 for x in used["read"]:
@@ -215,7 +216,7 @@ class Lookup:
     # A question can stop halfway and go on later, also after a restart (ask.py).
     @property
     def state(self) -> dict:
-        return {"names": self.names, "items": self.items}
+        return {"items": self.items}
 
     def resume(self, state: dict, used: list[dict]) -> None:
         self.items = state["items"]                        # the same one, so that it can stop again
@@ -228,12 +229,12 @@ class Lookup:
             threading.Thread(target=place.close, name="connect-close", daemon=True).start()       # it may be busy
 
     def _place(self, id: str):
+        x = _load(self.data_dir).get(id)
+        if not x:                                          # disconnected while the question was being answered
+            raise accounts.SignIn
         with self.lock:
             if id not in self.places:
-                login = _load(self.data_dir).get(id)
-                if not login:
-                    raise accounts.SignIn
-                self.places[id] = (mailbox.Mailbox(login["source"], login["name"], login["login"].get("password", "")) if login["source"] in MAIL
+                self.places[id] = (mailbox.Mailbox(x["source"], x["name"], x["login"].get("password", "")) if x["source"] in MAIL
                                    else notion.Pages(lambda again: NOTION._access(self.data_dir, id, again)))
             return self.places[id]
 
@@ -258,10 +259,11 @@ class Lookup:
             before.append("signin")
             _change(self.data_dir, id, state="signin")
             return None, "signin"
-        except OSError as e:                               # also what a server answers instead (HTTPError)
+        except (OSError, ValueError) as e:                 # also what a server answers instead (HTTPError)
             print(f"[connect] {self.rows[id]['source']}: {type(e).__name__}")
             before.append("offline")
             return None, "offline"
+        before.clear()
         _change(self.data_dir, id, state="ok")
         return found, ""
 

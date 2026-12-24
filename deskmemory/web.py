@@ -424,6 +424,7 @@ class Api:
         self.memory = Learner(store, self._memory_ai, self._memory_told)   # 12-23: what the AI notes down by itself, and Undo
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
+        self._notion: dict = {}                         # 12-24: a sign-in to Notion that waits for the browser
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
@@ -708,6 +709,44 @@ class Api:
                 self._outside_tried[source] = now
                 changed |= outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en")["changed"]
         return changed
+
+    # ---- Settings > Connections (12-24): mailboxes and Notion, where the AI may look when you ask something (connect.py)
+    def connect(self, body: dict) -> dict:
+        from . import connect
+        action, id, error = body.get("action"), str(body.get("id") or ""), ""
+        if action == "open":
+            return connect.open_item(self.data_dir, id, str(body.get("ref") or ""))
+        if action == "mailbox":
+            error = connect.add_mailbox(self.data_dir, str(body.get("source")), str(body.get("address") or ""), str(body.get("password") or ""))
+        elif action == "connect":
+            self._connect_notion()
+        elif action == "cancel":
+            self._notion = {}
+        elif action == "disconnect":
+            connect.disconnect(self.data_dir, id)
+            with self.store.lock:
+                self._paused.forget_app(self.store.key, id)
+        elif action != "list":
+            raise ValueError("unknown action")
+        offered = self._me[2].get("apps") if self._me else None          # by the server
+        return {"offer": [x for x in connect.SOURCES if not isinstance(offered, list) or x in offered],
+                "connected": connect.connected(self.data_dir), "job": self._notion, **({"error": error} if error else {})}
+
+    def _connect_notion(self) -> None:
+        """In the background: the browser asks the person first. The page polls "list"."""
+        from . import connect
+        job = self._notion = {"source": "notion", "running": True, "state": ""}
+
+        def work() -> None:
+            try:
+                connect.add_notion(self.data_dir, lambda: self._notion is job)
+                job["state"] = "ok"
+            except Exception as e:                               # noqa: BLE001 (said on the page)
+                print(f"[connect] notion: {type(e).__name__}")
+                job["state"] = "error"
+            finally:
+                job["running"] = False
+        threading.Thread(target=work, name="connect-notion", daemon=True).start()
 
     def events(self, first: str, last: str, words: str = "") -> dict:
         from . import outside
@@ -1130,6 +1169,7 @@ class Api:
                 "chat": info.get("chat") if isinstance(info.get("chat"), dict) else None,     # conversation.py
                 # how much one question may look up online
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
+                "apps": info.get("apps") if isinstance(info.get("apps"), list) else None,       # where the AI may look (connect.py)
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
@@ -2979,9 +3019,10 @@ class Api:
                 paths = st.delete_everything()
                 self.memory.was.clear()
                 self.memory.leave_old()
-                from . import outside
+                from . import connect, outside
                 for source in outside.ACCOUNTS:
                     outside.account(source).forget(self.data_dir)
+                connect.forget_all(self.data_dir)
                 start = end = None
                 if body.get("cloud"):
                     st.set_meta("acct_synced", "")
@@ -3863,7 +3904,7 @@ class Api:
             progress["_live"].done.set()
 
     def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun):
-        from . import addresses, conversation
+        from . import addresses, connect, conversation
         from .__main__ import make_asker
         from .ask import Answer, ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
@@ -3974,6 +4015,8 @@ class Api:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
+        if asker.assistant and (cfg.ai_provider != "relay" or account.get("apps") is not None):
+            asker.apps = connect.Lookup(self.data_dir, turns, account.get("apps"))
         asker.chat = chat
         number = len(turns) + 1
         if saved and chat:
@@ -4061,6 +4104,9 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
+        finally:
+            if asker.apps:
+                asker.apps.close()
         # What the user added has reached the AI, or else it is the next question. When they stopped the answer
         # it stays where it is, except for what they wrote after that.
         rest = live.finish()
@@ -4093,6 +4139,8 @@ class Api:
             out["did"] = a.did
         if a.choices:
             out["choices"] = a.choices
+        if a.apps:
+            out["apps"] = a.apps
         mem = {}
         if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
             mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
@@ -4114,6 +4162,8 @@ class Api:
                 turn["did"] = a.did
             if a.choices:
                 turn["choices"] = a.choices
+            if a.apps:
+                turn["apps"] = a.apps
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
@@ -5386,6 +5436,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.memories_set(body))
                 if url.path == "/api/import":
                     return self._json(api.import_data(body))
+                if url.path == "/api/connect":
+                    return self._json(api.connect(body))
                 if url.path == "/api/history/import-past":
                     return self._json(api.import_past(body))
                 if url.path == "/api/error/preview":

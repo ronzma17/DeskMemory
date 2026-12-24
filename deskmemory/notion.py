@@ -103,13 +103,17 @@ class Pages:
 
     def _tool(self, name: str, args: dict) -> dict:
         with self.lock:
-            if not self.said_hello:
-                hello = self._ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                                 "clientInfo": {"name": "DeskMemory", "version": __version__}})
-                self.heads["MCP-Protocol-Version"] = str(hello.get("protocolVersion") or PROTOCOL)
-                self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, self.access(False))
-                self.said_hello = True
-            result = self._ask("tools/call", {"name": name, "arguments": args})
+            try:
+                if not self.said_hello:
+                    hello = self._ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
+                                                     "clientInfo": {"name": "DeskMemory", "version": __version__}})
+                    self.heads["MCP-Protocol-Version"] = str(hello.get("protocolVersion") or PROTOCOL)
+                    self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, self.access(False))
+                    self.said_hello = True
+                result = self._ask("tools/call", {"name": name, "arguments": args})
+            except OSError:                                # it may have forgotten us: say hello again the next time
+                self.said_hello, self.heads = False, {}
+                raise
         text = "\n".join(p.get("text") or "" for p in result.get("content") or [] if p.get("type") == "text")
         try:
             data = json.loads(text)
@@ -169,6 +173,7 @@ def _text(said: str) -> str:
     """What a page says. It comes with a sentence about itself in front, where the page is in the workspace, and the
     long address of everything it mentions."""
     said = re.sub(r"\A(?:(?!<).)*\n(?=<)", "", said, flags=re.S)
+    said = re.sub(r'<properties>\s*\{\s*"title"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}\s*</properties>', "", said)       # nothing but the title
     said = re.sub(r"<ancestor-path>.*?</ancestor-path>|<empty-block\s*/>|</?(?:content|page|properties)(?=[\s>])[^>]*>", "", said, flags=re.S)
     said = re.sub(r"""\s(?:url|icon|color|src|data-source-url)=(?:"[^"]*"|'[^']*'|\S+?)(?=[\s/>])""", "", said)
     said = re.sub(r"<br\s*/?>", "\n", said)
