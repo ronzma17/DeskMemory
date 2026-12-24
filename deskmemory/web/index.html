@@ -2414,9 +2414,9 @@
   .pet { position: fixed; left: 14px; bottom: 10px; width: 156px; z-index: 20; outline: none; user-select: none;
          transition: width .25s, left .25s; }
   .pet svg { display: block; width: 100%; height: auto; overflow: visible; }
-  /* The 40 x 32 idle canvas shares the SVG's 28 x 24 viewBox origin, with room for props. */
+  /* The 40 x 40 idle canvas shares the SVG's 28 x 24 viewBox origin, with room for props. */
   .pet > .idle-act { position: absolute; pointer-events: none; image-rendering: pixelated;
-                     width: calc(100% * 40 / 28); left: calc(-100% * 6 / 28); top: -12.5%; }
+                     width: calc(100% * 40 / 28); left: calc(-100% * 6 / 28); top: calc(-100% * 11 / 24); }
   .pet > .idle-act + svg { visibility: hidden; }
   .pet.hide { visibility: hidden; }
   .pet.lift { z-index: 86; }
@@ -20046,7 +20046,7 @@ setTimeout(() => revealShell("boot"), 2500);    // never stay hidden by mistake
 //  shakes it off; 100 = white flag and tears for 5 s (clicks don't count), then it tidies up.
 const PAL = { O: "#fc873c", A: "#ffbb63", l: "#22846b", L: "#7fe3b0", o: "#3a1e3c", p: "#f28aaa", h: "#ffc4d6", s: "#cd6088", e: "#281428", r: "#ff6e82",
   k: "#1e1530", w: "#ffffff", g: "#b9b6c2", G: "#6b6478", y: "#ffd75e", b: "#7ec8f2", B: "#378add",
-  c: "#8b5a2b", C: "#c58b4a", t: "#5ab8f0", m: "#f4efe4", f: "#ffd9b8", v: "#d9d4e0" };
+  c: "#8b5a2b", C: "#c58b4a", t: "#5ab8f0", m: "#f4efe4", f: "#ffd9b8", v: "#d9d4e0", R: "#c93d56", u: "#b69af9" };
 const BRAIN = ["................", "................", "....ooo.ooo.....", "..oohhoohppoo...",
   ".ohhpppsppspso..", "ohppsspppsspppo.", "ohpppppsppppspso", "oppsppppsspppppo", "oppspsppppspsppo",
   "opppppppppppppso", ".opprpppppprppo.", "..osspppppppsso.", "...oossssoossoo.", ".......oosso....",
@@ -20176,8 +20176,10 @@ function petSvg(size) {
 }
 // what each idle action shows (CSS turns these parts on per data-act)
 const EXTRA_ACTS = {dribble:4500, salon:6000, sneak:4500, juggle:4900, sprout:4200,
-  photo:3900, noodles:4500, butterfly:4400, magic:4400, parcel:4000};
-const RARE_ACTS = {popstar:3600, airmail:4100, skywrite:4200};
+  photo:3900, noodles:4500, butterfly:4400, magic:4400, parcel:4000,
+  idea:4800, cube:5000, balloon:5400, rain:5800, rope:4600, hula:4600, fishing:6200, pancake:5200, bath:5800, guitar:4800,
+  kitten:7000, sneeze:3900, snow:5800, easel:6200, yoyo:4800, ghost:5000};
+const RARE_ACTS = {popstar:3600, airmail:4100, skywrite:4200, ufo:6400, rocket:6600};
 const ACTS = [...Object.keys(EXTRA_ACTS), "lift", "phone", "coffee", "sleep", "wave", "jump", "book", "shades", "music", "gum", "look", "laptop"];
 const ACT_MS = { ...EXTRA_ACTS, ...RARE_ACTS, lift: 3900, phone: 5200, coffee: 5600, sleep: 5400, wave: 2700, jump: 2400, book: 6400,
   shades: 4200, music: 4500, gum: 3600, look: 4800, laptop: 4300 };      // whole loops of each scene's frames
@@ -20238,12 +20240,15 @@ const paintIdleAct = (() => {
       cos = x => Math.cos(tau * x);
     let x = 0,
       y = 0,
+      sx = 1, sy = 1,         // the body squashed or stretched, standing on its feet
       eyes = E_OPEN,
+      pop = true,             // props grow out of nothing at the start and shrink again at the end
+      under = [],             // props behind the body
       layers = [];
-    function draw(art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9) {
-      if (!art || k <= 0) return;
+    function draw(art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9, ky = k) {
+      if (!art || k <= 0 || ky <= 0) return;
       const X = i => Math.round((12 + x + dx + cx + (i - cx) * k) * s),
-        Y = j => Math.round((11 + y + dy + cy + (j - cy) * k) * s);
+        Y = j => Math.round((11 + y + dy + cy + (j - cy) * ky) * s);
       for (let [i, j, c] of sprite(art).points) {
         ctx.fillStyle = c;
         ctx.fillRect(X(i), Y(j), X(i + 1) - X(i), Y(j + 1) - Y(j));
@@ -20251,6 +20256,18 @@ const paintIdleAct = (() => {
     }
     const add = (...args) => layers.push(args),
       hand = (i, j, k = 1) => add(nub(0, 0), i + 2 - 2 * k, j + 2 - 2 * k, k, 0, 0);
+    const seed = n => (Math.sin(n * 71.43 + 19) * 397 + 398) % 1;
+    // Rows of characters with their top left corner at (i, j) on the window: the body's own moves
+    // don't carry them along. They grow from their middle. behind = drawn before the body.
+    const put = (rows, i, j, k = 1, ky = k, behind = false) => {
+      const w = rows[0].length / 2, h = rows.length / 2;
+      (behind ? under : layers).push([pxRows(rows), i - x, j - y, k, w, h, ky]);
+    };
+    // a line of single squares: strings, rods, ropes
+    const string = (color, i, j, u, v, behind) => {
+      const n = Math.ceil(Math.max(Math.abs(u - i), Math.abs(v - j))) || 1;
+      for (let l = 0; l <= n; l++) put([color], Math.round(i + (u - i) * l / n), Math.round(j + (v - j) * l / n), 1, 1, behind);
+    };
     const star = (i, j, k) => add(pxRows(['.y.', 'ywy', '.y.'], -1, -1), i, j, k, 0, 0);
     const heart = pxRows(['.rr.rr.', 'rhrrrrr', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'], -3, -3);
     let gaze = 0;
@@ -20549,6 +20566,373 @@ const paintIdleAct = (() => {
         star(i+bx,j+by,k*(1+.2*sin(n*.21+u*6)));
       }
       add(heart,i,j+5,1.4*pulse(.7,.78,.8,.95),0,0);
+    } else if (a === 'idea') {
+      // Thinking hard, dot by dot. Then the light goes on.
+      const think = 1 - ramp(.42,.47), lit = u > .5 && u < .9, dim = pulse(.45,.5,.9,.97);
+      y = .5 * sin(2*u) * think - 1.2 * pulse(.5,.54,.56,.66);
+      gaze = think * (.3 + .6 * sin(1.6*u));
+      eyes = lit ? u < .66 ? E_WIDE : E_HAPPY : E_OPEN;
+      for (let n = 0; n < 2; n++) put(['.oo.','owwo','owwo','.oo.'], 14 + n*2, 1 - n*3.4, think * (.5 + n*.25) * ramp(.03 + n*.05,.08 + n*.05));
+      const cloud = think * ramp(.13,.2);
+      put(['...oooooo...','.oowwwwwwoo.','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','.oowwwwwwoo.','...oooooo...'], 15, -13, cloud);
+      for (let n = 0; n < 3; n++) put(['oo','oo'], 17 + n*3, -10.5 - Math.max(0, sin(4*u - n*.16)), cloud * ramp(.2 + n*.05,.23 + n*.05));
+      hand(-3 - lit, 10 - 7 * dim); hand(9 + 7 * dim, 12 - 9 * dim + .6 * sin(4*u) * think);
+      put((lit ? ['..ooooo..','.oyyyyyo.','oywwyyyyo','oywyyyyyo','oyyyyyyyo','oyyOyOyyo','.oyOyOyo.','..oyOyo..','..oGGGo..','..ogggo..','...ooo...']
+        : ['..ooooo..','.ogggggo.','ogwwggggo','ogwgggggo','ogggggggo','oggGgGggo','.ogGgGgo.','..ogGgo..','..oGGGo..','..ogggo..','...ooo...']), 3.5, -10, dim);
+      for (let n = 0; n < 7; n++) {
+        const w = Math.PI * (1 + n / 6), d = 7.6 + Math.abs(sin(3*u));
+        for (let l = 0; l < 3; l++) if (lit) put(['y'], 7.5 + (d + l) * Math.cos(w), -5.5 + (d + l) * Math.sin(w), dim);
+      }
+    } else if (a === 'cube') {
+      // Six turns a second, then every colour is where it belongs.
+      const done = u > .7, up = pulse(.74,.82,.93,1), beat = u * D * 6, step = Math.floor(beat), part = beat - step;
+      pop = false;
+      y = done ? -.9 * pulse(.74,.8,.82,.88) : .35 * sin(beat / 2);
+      eyes = done ? E_HAPPY : E_DOWN;
+      const top = 8 - 17 * up + 11 * (1 - on);
+      for (let r = 0; r < 3; r++) {
+        const row = [0,1,2].map(n => done ? 'y' : 'ryBLOw'[Math.floor(seed(n + r*3 + 9 * Math.floor((step + 2 - r) / 3)) * 6)]);
+        const line = 'o' + row.map(c => c + c + c).join('o') + 'o', edge = 'o'.repeat(13);
+        put(r ? [line, line, edge] : [edge, line, line, edge], 1.5 + (!done && r === step % 3 ? (step % 2 ? 2 : -2) * (1 - part) : 0), top + (r ? r*3 + 1 : 0));
+      }
+      const push = done ? 0 : 1.3 * sin(beat / 2);
+      hand(-2.5, top + 3 + push - y); hand(14, top + 3 - push - y);
+      for (let n = 0; n < 4; n++) star([-5,20,-3,18][n], [-7,-6,2,4][n], pulse(.74 + n*.02,.8 + n*.02,.86,.95));
+    } else if (a === 'balloon') {
+      // It lifts off. Then the balloon pops.
+      const bang = .64, fall = clamp((u - bang) / .07), rise = ramp(.08,.34) * (1 - fall * fall);
+      const hit = pulse(.71,.725,.73,.82), flying = u < bang;
+      y = -6 * rise + .7 * rise * sin(4*u);
+      x = 1.4 * rise * sin(2.5*u);
+      sx = 1 + .22 * hit - .06 * pulse(.65,.68,.69,.71); sy = 1 - .3 * hit + .1 * pulse(.65,.68,.69,.71);
+      eyes = u < .3 ? E_OPEN : flying ? E_HAPPY : u < .71 ? E_WIDE : u < .92 ? PARTS.eDizzy : E_OPEN;
+      const i = 18.5 + 1.2 * sin(2.5*u - .1), j = -7 - .4 * sin(4*u);
+      if (flying) {
+        const grow = ramp(0,.08);
+        for (let l = 0; l < 10; l++) add(pxRows(['G']), 15.6 + (i - 15.6) * l/9 + .8 * sin(l/9 + 2*u), 6 + (j - 1) * l/9, grow, 0, 0);
+        add(pxRows(['..oooo..','.orrrro.','orhhrrro','orhrrrro','orrrrrro','orrrrrRo','.orrrRo.','..oRRo..','...oo...','..oRRo..']), i - 4, j - 5, grow, 4, 10);
+        hand(14, 5);
+        hand(-3, 9 - 3 * rise);
+      } else {
+        const p = clamp((u - bang) / .16);
+        for (let n = 0; n < 12; n++) {
+          const d = 3 + 9 * Math.sqrt(p), c = cos(n/12), v = sin(n/12);
+          put([n % 3 ? 'r' : 'y'], i + d*c + 1.4, j - 6 + d*v + 7*p*p, 1.6 * (1 - p));
+        }
+        if (p < .3) for (let n = 0; n < 8; n++) for (let l = 0; l < 3; l++) put(['o'], i + 1.4 + (3 + l) * cos(n/8), j - 6 + (3 + l) * sin(n/8));
+        const slack = ramp(.7,.76);
+        for (let l = 0; l < 8; l++) add(pxRows(['G']), 16 + l * .5, 6 - l * (1 - slack) + l * slack, 1 - ramp(.86,.94), 0, 0);
+        hand(14 - .5 * hit, 5 + 4 * slack); hand(-3, 6 + 4 * slack);
+        for (let n = 0; n < 3; n++) star(8 + 9 * cos(3.2*u + n/3), 2 * sin(3.2*u + n/3), pulse(.75,.78,.88,.93));
+      }
+    } else if (a === 'rain') {
+      // A cloud of its own, an umbrella just in time, and then the sun.
+      pop = false;
+      const come = ramp(0,.15), go = ramp(.74,.95), open = pulse(.29,.34,.86,.92), wet = u > .13 && u < .76;
+      const cx = -25 + 26 * come - 26 * go, sun = ramp(.8,.89) * on;
+      y = -.4 * open * Math.abs(sin(2*u)) + (wet && u < .3 ? .5 : 0);
+      gaze = u < .14 ? -1 : u > .9 ? .7 : 0;
+      eyes = wet && u < .31 ? E_STRAIN : u > .34 ? E_HAPPY : E_OPEN;
+      const roof = -5, W2 = 10.5;
+      for (let n = 0; n < 26; n++) {
+        const lane = cx + 1 + n * 7 % 13, p = (t * 1.5 + seed(n)) % 1, from = -11;
+        const covered = open > .5 && Math.abs(lane - 7.5) < W2, floor = covered ? roof + Math.abs(lane - 7.5) * .35 : u < .31 && lane > 0 && lane < 15 ? 2 : 17;
+        const j = from + 30 * p;
+        if (u < .13 + .07*seed(n+3) || u > .72 + .06*seed(n+5)) continue;
+        if (j < floor - 1) put(['t','t'], lane, j);
+        else if (j < floor + 4) for (const d of [-1,1]) put(['t'], lane + d * (1 + (j - floor) * .5), floor - 1.5, .8);
+      }
+      put(['.....oooo.......','...oovvvvoo.oo..','..ovwwwvvvvovvo.','.ovwwvvvvvvvvvvo','ovvvvvvvvvvvvggo','ovvvvvvvggggggo.','.oooooooooooooo.'], cx, -18 + .6 * sin(3*u));
+      if (open > .02) {
+        const w = Math.max(1, Math.round(10 * open));
+        string('c', 7, roof + 1, 7, 12);
+        put(['..........o..........','......ooooooooo......','....oorrwwwwwrroo....','..oorrrwwwwwwwrrroo..','.orrrrrwwwwwwwrrrrro.','orrrrrwwwwwwwwwrrrrro','orroorrwoowoowrroorro','.oo..oo..oo.oo..oo.oo'], -3, roof - 2, open, .3 + .7 * open);
+      }
+      hand(open > .02 ? 5.6 : -3, open > .02 ? 10 - y : 9);
+      if (open <= .02) hand(15, 9);
+      put(['..y.....y..','...ooooo...','..oyyyyyo..','.oywwyyyyo.','.oywyyyyyo.','yoyyyyyyyoy','.oyyyyyyAo.','.oyyyyyAAo.','..oyyAAAo..','...ooooo...','..y.....y..'], 16.5, -13 - 3 * (1 - sun), sun);
+    } else if (a === 'rope') {
+      // Five easy ones, then two turns in a single jump.
+      const beat = u < .74 ? u / .74 * 5 : 5 + (u - .74) / .22 * 2, turn = (beat + .5) % 1, big = u > .74;
+      const jump = u < .74 ? Math.max(0, cos(turn - .5)) ** 1.5 : Math.sin(Math.PI * clamp((u - .73) / .24));
+      const down = u < .74 ? Math.max(0, -cos(turn - .5)) : pulse(.96,.975,.98,1);
+      y = -(big ? 7 : 3.4) * jump;
+      sx = 1 + .1 * down; sy = 1 - .13 * down;
+      eyes = big ? E_HAPPY : E_OPEN;
+      const s2 = sin(turn - .25), front = cos(turn - .25) > 0;       // s2: 1 = under the feet, -1 = over the head
+      const hands = 9 + .8 * cos(turn);
+      const swing = v => (v > 0 ? 6.4 : 15) * v;
+      for (let n = 0; n <= 44; n++) {
+        const q = n / 44, i = -1.5 + 18.5 * q + (q - .5) * 3 * Math.sin(Math.PI * q), arc = Math.sin(Math.PI * q) ** .62;
+        put([n % 6 < 3 ? 'B' : 'b'], i - .5, hands + 1.5 + y + swing(s2) * arc - (s2 > 0 ? y * arc : 0), 1, 1, !front);
+      }
+      hand(-4, hands); hand(16, hands);
+      for (const d of [-1,1]) star(7.5 + d*13, -4, pulse(.8,.85,.88,.95));
+    } else if (a === 'hula') {
+      // It nearly drops the hoop.
+      const spin = t * 1.9, low = pulse(.4,.52,.56,.68), happy = u > .66;
+      pop = false;
+      x = 1.5 * cos(spin) * (1 + .5 * low); y = .5 * sin(2*spin) + .8 * low;
+      eyes = low > .5 ? E_STRAIN : happy ? E_HAPPY : E_OPEN;
+      const cx2 = 7.5 - 2.6 * cos(spin), cy2 = 10 + 4 * low + (t < 1 ? -30 : 14) * (1 - on), tilt = 1.3 * sin(spin);
+      for (let n = 0; n < 96; n++) {
+        const c = cos(n/96), v = sin(n/96), i = cx2 + 13 * c, j = cy2 + 3.4 * v + tilt * c;
+        const color = Math.floor(n / 6 + spin * 16) % 2 ? 'y' : 'B';
+        put(['o',color,'o'], Math.round(i), Math.round(j) - 1, 1, 1, v < 0);
+      }
+      hand(-4, 3 - 1.2 * sin(2*spin) + 3 * low); hand(16, 3 + 1.2 * sin(2*spin) + 3 * low);
+      for (const d of [-1,1]) add(note(0,0, d < 0 ? 'B' : 'r'), 7 + d * 13, -3 - 5 * ((u * 3 + d * .25 + 1) % 1), happy ? Math.sin(Math.PI * ((u * 3 + d * .25 + 1) % 1)) : 0, 0, 0);
+    } else if (a === 'fishing') {
+      // A boot first. Then a real one, straight over its head into its arms.
+      const boot = clamp((u - .26) / .1), fish = clamp((u - .62) / .13), bite = pulse(.2,.215,.25,.27) + pulse(.52,.54,.6,.63);
+      const pull = pulse(.24,.28,.33,.4) + pulse(.58,.63,.68,.76), won = u > .75;
+      pop = false;
+      const away = 1 - on;
+      y = .35 * sin(2*u) - 1.1 * pull; x = -1.2 * pull;
+      gaze = won ? 0 : 1;
+      eyes = won ? E_HAPPY : pull > .4 ? E_STRAIN : bite > .5 ? E_WIDE : E_OPEN;
+      const hx = 14 - 1.5 * pull, hy = 8 - 3.5 * pull, tx = 23.5 - 5 * pull + 12 * away, ty = -4 - 4 * pull + 3 * bite * (1 - pull) + 14 * away;
+      const wx = 23.5, deep = 15.5 + 1.6 * bite + .4 * sin(5*u);
+      if (!won) {
+        string('c', hx + 1, hy + 1, tx, ty); string('C', hx + 2, hy, hx + 4, hy - 2.4);
+        const out = Math.max(boot > 0 && boot < 1 ? 1 : 0, fish > 0 ? 1 : 0);
+        if (!out) { string('G', tx, ty + 1, wx, deep - 2); put(['oo','rr','ww'], wx - .5, deep - 1.5); }
+      }
+      if (boot > 0 && boot < 1) put(['.oooo.....','.occo.....','.occo.....','.occCo....','.occccoo..','.occcccco.','.oooooooo.'], 18 - 8 * boot, 12 - 58 * boot * (1 - boot) + 10 * boot * boot);
+      if (boot > 0) star(20, 13, pulse(0,.1,.2,.5,boot));
+      if (fish > 0) {
+        const p = fish, i = 17 - 15.5 * p, j = 13 - 74 * p * (1 - p) - 2.5 * p, flap = Math.floor(t * 10) % 2;
+        put(['....oooo.....', flap ? '..ooBBBBoo.oo' : '..ooBBBBoo...', flap ? '.oBBBBBBBBoBo' : '.oBBBBBBBBooo', 'oweBBbBBBBBBo', flap ? '.obbbbbbbbooo' : '.obbbbbbbboBo', flap ? '..oobbbboo...' : '..oobbbboo.oo', '....oooo.....'], won ? 1.5 : i, won ? 10 + .5 * sin(6*u) : j);
+        for (let n = 0; n < 7; n++) { const q = clamp((u - .62 - .012*n) / .16); if (q > 0 && q < 1) put(['t'], 22 - n + 5 * (seed(n) - .5) * 2 * q, 14 - 14 * q * (1 - q) * (1 + seed(n+4)) + 3 * q, 1.2 * (1 - q * .5)); }
+      }
+      for (let n = 0; n < 11; n++) put([Math.floor(n + t * 3) % 3 ? 'b' : 'B'], 18.5 + n, 16 + (Math.floor(n + t * 3) % 4 < 2 ? 0 : .8) + 5 * away);
+      put(['oooo','oyyo','oyyo','oyyo','oooo','oyyo','oooo'], 17.5, -12, bite * (1 - pull));
+      if (won) { hand(-1.5, 11 - y); hand(12.5, 11 - y); star(-4, 2, pulse(.78,.83,.86,.93)); star(18, 1, pulse(.8,.85,.88,.95)); add(BLUSH); }
+      else { hand(hx, hy - y); hand(hx - 3, hy + 2.5 - y); }
+    } else if (a === 'pancake') {
+      // Two neat flips. The third one is a hat.
+      const f = Math.min(2.999, u / .66 * 3), n = Math.floor(f), p = clamp((f - n - .22) / .78), air = f - n > .22, hat = u > .66;
+      const swing2 = hat ? 0 : pulse(0,.16,.22,.42,f - n), plop = pulse(.66,.68,.69,.77);
+      pop = false;
+      const pan = 14 * (1 - on), px = 13, py = 11 + 1.6 * swing2 - 3 * pulse(.2,.26,.3,.5,f - n) * (hat ? 0 : 1);
+      y = hat ? 1.2 * plop : .5 * swing2; sy = 1 - .14 * plop; sx = 1 + .1 * plop;
+      gaze = hat ? 0 : .8;
+      eyes = hat ? u < .78 ? E_WIDE : E_HAPPY : E_OPEN;
+      put(['....ooooooooooo','ooooGGGGGGGGGGo','occcoGgggggggGo','ooooookkkkkkko.','......ooooooo..'], px, py + pan);
+      const cake = ['.ooooooooo.','oAAAAAAAAAo','oACCCCCCCAo','oCcccccccCo','.ooooooooo.'];
+      if (hat) {
+        put(['...oooooooo...','..oAAAAAAAAo..','.oAACCCCCCAAo.','oAACCCCCCCCAAo','oCAAAAAAAAAACo','oCooooooooooCo','.oo........oo.'], .7, -2.6 + y + .8 * plop);
+        put(['.ooo.','oyyyo','oywyo','ooooo'], 5, -5.4 + y - 10 * (1 - ramp(.8,.86)), ramp(.79,.83));
+      } else {
+        const flip = air ? Math.cos(Math.PI * 2 * p) : 1, h = air ? (n === 2 ? 74 : 52 + n * 8) * p * (1 - p) : 0;
+        const i = px + 4 - (n === 2 ? 15 * p * p : 0), j = py - 3.5 - h - (n === 2 ? 8 * p * p : 0);
+        put(flip < 0 ? [...cake].reverse() : cake, i, j + pan, 1, Math.max(.35, Math.abs(flip)));
+      }
+      hand(px - 2, py - y + pan * .8); hand(-3, hat ? 4 - 1.5 * pulse(.7,.76,.8,.9) : 9 - 2 * swing2);
+      for (const d of [-1,1]) star(7.5 + 12*d, -4, pulse(.83,.87,.9,.96));
+    } else if (a === 'bath') {
+      // Bubbles, a duck, nowhere to be.
+      pop = false;
+      const drop = 15 * (1 - on), bob = sin(2.5*u), squeak = pulse(.52,.55,.57,.62) + pulse(.65,.68,.7,.75);
+      y = .4 * bob;
+      eyes = squeak > .4 ? E_OPEN : u > .1 && u < .92 ? E_HAPPY : E_OPEN; gaze = squeak > .4 ? 1 : 0;
+      const T = 11 + drop;
+      put(['....bbb.bbb....','..bbwwwbwwwbb..','.bwwwwwwwwwwwb.','bwwvwwwwwwvwwwb','.bbwwwbbwwwwbb.','...bbb..bbbb...'], .3, -2.2 + y, ramp(.08,.16) * on);
+      put(['.oooo....','oyyyyo...','oyeyyo...','AAyyyo.o.','.oyyyyoyo','.oyyAAyyo','..oyyyyo.','...oooo..'], 13.5 + .8*squeak, T - 6.5 + .5 * sin(3*u + .2) - 1.4 * squeak);
+      put(['oooooooooooooooooooooooo','owwwwwwwwwwwwwwwwwwwwwwo','oooooooooooooooooooooooo','.owwwwwwwwwwwwwwwwwwvvo.','.owwwwwwwwwwwwwwwwwwvvo.','.ovwwwwwwwwwwwwwwwwvvvo.','..ovvvvvvvvvvvvvvvvvvo..','...oooooooooooooooooo...'], -4.3, T);
+      for (const [i, j, k] of [[-3.5,-1.6,1],[-.6,-2.2,.8],[6.6,-1.4,.75],[10.8,-1.7,.8]]) put(['.bbb.','bwwwb','bwwwb','.bbb.'], i, T + j + .3 * sin(2*u + i), k);
+      for (let n = 0; n < 6; n++) {
+        const p = (u * 2.2 + n / 6) % 1, k = [1,.7,.85][n % 3];
+        put(['.bb.','bw.b','b..b','.bb.'], -7 + (n * 9 % 29) + 1.5 * sin(p * 1.5 + n), 9 - 22 * p + drop, k * Math.sin(Math.PI * Math.min(1, p * 1.06)) * on);
+      }
+      hand(-4, 9 + drop - y);
+      add(note(0,0,'r'), 21, 1 - 5 * pulse(.52,.62,.62,.7), pulse(.53,.56,.6,.66), 0, 0); add(note(0,0,'B'), 23, -1 - 5 * pulse(.65,.75,.75,.83), pulse(.66,.69,.73,.79), 0, 0);
+    } else if (a === 'guitar') {
+      const beat = u * D * 1.9, strum = cos(beat), last = pulse(.8,.84,.87,.93), slide = [0,2,1,3][Math.floor(beat / 2) % 4];
+      x = .9 * sin(beat / 2); y = .4 * Math.abs(cos(beat / 2)) - 1.4 * last;
+      eyes = last > .4 ? E_WIDE : E_HAPPY;
+      pop = false;
+      const J = 5.4 + 13 * (1 - on) + y;
+      put(['..................ooo.','................oocco.','..............ooccoo..','............ooCCoo....','..........ooCCoo......','..ooooo.ooCCoo........','.oOOOOOoCCoo..........','oOAOOOOOOo............','oOOOkkOOOOo...........','oOOkkkkOOOo...........','oOOOkkOOOOo...........','oOOOOOOOOCo...........','.oOOOOOCCo............','..ooooooo.............'], 1 + x, J);
+      hand(14 - slide, J - y + 1.5 + slide * .9);
+      hand(3.4 + 1.2 * last, J - y + 8 + 1.8 * strum - 11 * last);
+      for (let n = 0; n < 4; n++) {
+        const p = (u * 3 + n / 4) % 1;
+        add(note(0, 0, ['r','B','y','l'][n]), [18,-5,14,-8][n] + 1.4 * sin(p + n/4), 2 - 13 * p, Math.sin(Math.PI * p) * on, 0, 0);
+      }
+      for (let n = 0; n < 5; n++) star(8 + 14 * cos(n/5 + .05), 10 * sin(n/5 + .05), last);
+    } else if (a === 'kitten') {
+      // A kitten climbs up from below, naps on its head and leaves again. It doesn't dare to move.
+      const peek = ramp(.01,.05), up = clamp((u - .15) / .07), down = clamp((u - .82) / .08), nap = up === 1 && !down;
+      const asleep = u > .33 && u < .76, land = pulse(.215,.23,.235,.28), purr = (1 - cos(3.2*u)) / 2;
+      pop = false;
+      y = .9 * land + (asleep ? .3 * purr : 0); sy = 1 - .08 * land; sx = 1 + .05 * land;
+      gaze = u < .15 || u > .84 ? 1 : 0;
+      eyes = asleep ? E_HAPPY : u > .15 && u < .33 ? E_WIDE : E_OPEN;
+      hand(-3, 9); hand(14, 9);
+      if (nap) {
+        const wag = sin(3*u) > 0, eye = asleep ? 'oo' : 'eA', row = (l, r) => (wag ? l : r);
+        put([row('...........oo..','............oo.'), row('..........oOAo.','...........oAOo'), '.o...o.....oAo.', 'oAo.oAo....oAo.', 'oAAAAAooooooAo.',
+          'o' + eye + (asleep ? 'Aoo' : 'AeA') + 'AOAAOAAo.', 'oAwrwAAAAAOAAAo', '.oAAAAAAAAAAAo.', '..ooooooooooo..'], .4, -6.4 + y - (asleep ? .3 * purr : 0));
+        for (let n = 0; n < 3; n++) { const p = (u * 3.4 + n/3) % 1; if (asleep) put(['ooo','..o','.o.','o..','ooo'], -3 - 5*p + sin(p + n/3), -5 - 9*p, .8 * Math.sin(Math.PI * p)); }
+      } else {
+        const rows = ['.o...o.......','oAo.oAo.....o','oAAAAAo....oA','oeAAeAoooooAo','oAwrwAAAOAAAo','.oAAAAOAAAAo.', ...(up || down ? ['..oAoooooAo..','...o.....o...'] : ['.oAo.oooo.oAo','..o........o.'])];
+        const h = 1 - up + down, i = 15 - 14.4 * (down ? 1 - down : up);
+        const j = 21 - 7.5 * peek * (1 - down) - (down ? 25.5 * (1 - down) + 30 * down * (1 - down) : up ? 18.4 * up + 34 * up * (1 - up) : .5 * Math.max(0, sin(16*u)));
+        put(down ? rows.map(r => [...r].reverse().join('')) : rows, i, j);
+      }
+      add(heart, 19, -4 * ramp(.36,.5), .8 * pulse(.36,.42,.48,.54), 0, 0);
+    } else if (a === 'sneeze') {
+      // Ah... ah... tchoo!
+      const ah = ramp(.06,.2) * .45 + ramp(.26,.44) * .75, choo = u > .5, q = clamp((u - .5) / .3), kick = pulse(.495,.51,.53,.62);
+      const breath = choo ? 0 : ah;
+      sx = 1 - .1 * breath + .24 * kick; sy = 1 + .17 * breath - .26 * kick;
+      x = -1.2 * breath + 2.4 * kick + (breath > .8 ? .35 * (Math.floor(t * 14) % 2) : 0);
+      eyes = kick > .2 ? E_STRAIN : choo ? u < .72 ? E_WIDE : E_OPEN : breath > .35 ? E_CLOSED : E_OPEN;
+      if (u > .7) gaze = -.6;
+      hand(-3 - 2 * kick, 9 - 3 * breath + 2 * kick);
+      const wipe = pulse(.68,.74,.9,.97);
+      if (wipe > .1) { put(['.ooooo.','owwwwwo','owvwwvo','owwvwwo','.owwwo.','..ooo..'], 5 + .9 * sin(5*u), 9.6 + 7 * (1 - wipe)); hand(9 + .9 * sin(5*u), 11 + 6 * (1 - wipe)); }
+      else hand(14 + 2 * kick - 2 * breath, 9 - 4 * breath + 2 * kick);
+      if (choo) {
+        for (let n = 0; n < 22; n++) {
+          const w = (seed(n) - .5) * 1.1, d = (6 + 15 * seed(n + 3)) * Math.sqrt(q);
+          put([n % 4 ? 't' : 'b'], 14 + d * Math.cos(w), 10 + d * Math.sin(w) + 9 * q * q, (1.7 - seed(n) * .6) * (1 - q));
+        }
+        for (let n = 0; n < 5; n++) for (let l = 0; l < 4; l++) if (q < .22) { const w = (n - 2) * .32; put(['o'], 17 + (l + q * 18) * Math.cos(w), 9.5 + (l + q * 18) * Math.sin(w)); }
+      } else for (let n = 0; n < 3; n++) put(['oo','oo'], 17 + n * 2.6, 1 - n, .7 * ramp(.1 + n*.03,.13 + n*.03) * (1 - ramp(.44,.48)));
+    } else if (a === 'snow') {
+      // It snows on nobody else.
+      const deep = ramp(.14,.6), shake = u > .7 && u < .84, off = clamp((u - .71) / .2), cold = pulse(.42,.5,.66,.7);
+      pop = false;
+      x = shake ? 1.6 * sin(t * 4.2) : cold > .5 ? Math.floor(t * 12) % 2 ? .35 : -.35 : 0;
+      sx = shake ? 1 + .05 * cos(t * 8.4) : 1;
+      eyes = shake ? E_STRAIN : cold > .5 ? E_CLOSED : u > .86 ? E_HAPPY : E_OPEN;
+      for (let n = 0; n < 16; n++) {
+        const p = (t * (.26 + .1 * seed(n)) + seed(n + 7)) % 1, i = -9 + 36 * seed(n + 2) + 1.6 * sin(p * 2 + n), j = -18 + 36 * p;
+        if (i < -1 || i > 15 || j < -4) put(n % 3 ? ['bw','wb'] : ['.b.','bwb','.b.'], i, j, on * Math.sqrt(Math.sin(Math.PI * clamp(p))) * pulse(0,.08,.8,.95));
+      }
+      const wrap = 8 * (1 - on), swing = shake ? Math.round(sin(t * 4.2 - .15)) : 0;
+      put(['orrRo','owwvo','orrRo','owwvo','orrRo','o.o.o'], 10.6 + x + swing, 12.4 + y + wrap);
+      put(['.ooooooooooooo.','orrrwwrrrwwrrRo','orrrwwrrrwwrrRo','.ooooooooooooo.'], .2 + x, 10.8 + y + wrap);
+      if (deep && !off) {
+        const h = Math.round(3 * deep);
+        put(['....bbb.bbb....','..bbwwwbwwwbb..',...['.bwwwwwwwwwwwb.','bwwwwwwwwwwwwwb','bwwvwwwwwvwwwwb'].slice(0, h),'.bbwwbbwwbbwbb.','...bb..bb..b...'], .5 + x, 1 - h + y);
+      }
+      if (off && off < 1) for (let n = 0; n < 20; n++) {
+        const w = Math.PI * (1 + n / 19), d = (5 + 11 * seed(n)) * Math.sqrt(off);
+        put([n % 3 ? 'bw' : 'wb', n % 3 ? 'wb' : 'bw'], 7 + d * 1.2 * Math.cos(w), 1 + d * Math.sin(w) + 18 * off * off, 1.1 * (1 - off * .8));
+      }
+      hand(-3.4, 9 + (shake ? sin(t * 4.2) : -cold)); hand(14.6, 9 - (shake ? sin(t * 4.2) : cold));
+      if (u > .86) add(BLUSH);
+    } else if (a === 'easel') {
+      // A self-portrait, square by square.
+      const p = ramp(.12,.74), shown = Math.floor(44 * clamp((u - .12) / .6)), proud = u > .76;
+      pop = false;
+      const off = 26 * (1 - on), art = ['.pp.pp.','phppppp','ppppppp','pepppep','.ppppp.','..sps..','...s...'];
+      y = proud ? -.8 * Math.abs(sin(4 * (u - .76) / .24)) * pulse(.76,.78,.9,.96) : .25 * sin(4*u);
+      gaze = proud ? 0 : .8; eyes = proud ? E_HAPPY : Math.floor(t * 1.2) % 3 ? E_OPEN : E_DOWN;
+      string('c', 19, 9 + off, 16.5, 17 + off, true); string('c', 24, 9 + off, 26.5, 17 + off, true);
+      put(['.....oo.....','oooooccooooo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwwo','owwwwwwwwwvo','ovvvvvvvvvvo','oooooooooooo','.occccccccc.'], 16, -3 + off);
+      let n = 0, at = [19, 2];
+      art.forEach((row, r) => { const cells = [...row].map((c, l) => [c, l]); if (r % 2) cells.reverse(); for (const [c, l] of cells) if (c !== '.' && n++ < shown) { put([c], 18.5 + l, r + off); at = [18.5 + l, r]; } });
+      put(['....oo.....','..ooBBooo..','.oBbBBBBBo.','oBbBBBBBBBo','oooooooooo.'], -.6, -1.6 + y - 9 * (1 - on));
+      if (proud) { hand(-4, 5 - 2 * sin(3*u)); hand(14.4, 6 - y); star(15, -6, pulse(.79,.84,.88,.95)); star(28, -5, pulse(.82,.87,.9,.96)); add(heart, 21.5, -8 - 3 * ramp(.8,.92), .8 * pulse(.78,.84,.9,.97), 0, 0); }
+      else {
+        const wob = shown ? .5 * sin(t * 3) : 0, i = Math.min(at[0], 24), j = at[1] + off;
+        for (let l = 0; l < 6; l++) put([l < 1 ? 'r' : l < 2 ? 'g' : 'C'], i - l * .8 - .6 + wob, j + l * .9 + 1);
+        hand(i - 7, j + 5.6 - y);
+        put(['.ooooo..','oCCyCCo.','oCrCCBCo','.oCCLCCo','..ooooo.'], -7, 9.5 + off); hand(-3, 10.5 + off - y);
+      }
+    } else if (a === 'yoyo') {
+      // Down, down, and once around the world.
+      const f = u / .56 * 3, n = Math.floor(f), round = clamp((u - .6) / .3), p = u < .56 ? f - n : 0, d = Math.sin(Math.PI * p) ** .8;
+      const hx = 15 + (round && round < 1 ? .6 * sin(round) : 0), hy = 3 + 2.4 * d, w = round * 2;
+      y = .5 * d - (round && round < 1 ? .5 : 0); gaze = 1; eyes = u > .92 || (round > .1 && round < 1) ? E_HAPPY : d > .6 ? E_DOWN : E_OPEN;
+      if (round && round < 1) gaze = -sin(w + .5);
+      let i = hx + 2, j = hy + 3.6 + 9.6 * d;
+      if (round && round < 1) { const reach = 11 * Math.min(1, 6 * round, 6 * (1 - round)); i = hx + 2 - reach * sin(w); j = hy + 2 + (reach + 2) * cos(w) * .95; }
+      string('G', hx + 2, hy + 3, i, j);
+      if (round && round < 1) for (let l = 1; l < 7; l++) { const v = w - l * .022, reach = 11 * Math.min(1, 6 * round, 6 * (1 - round)); put(['y'], hx + 2 - reach * sin(v) - .5, hy + 2 + (reach + 2) * cos(v) * .95 - .5, 1 - l * .13); }
+      const flat = Math.floor(t * 12) % 2;
+      put([".oooo.", "orrrro", flat ? "orywro" : "orwyro", flat ? "orwyro" : "orywro", "orrRRo", ".oooo."], i - 3, j - 3);
+      hand(hx, hy - y); hand(-3, round && round < 1 ? 7 : 9);
+      for (const e of [-1,1]) star(7.5 + 13*e, -5, pulse(.9,.93,.95,1));
+    } else if (a === 'ghost') {
+      // Boo! ... it's only me.
+      pop = false;
+      const fall = ramp(.02,.12), lift = ramp(.8,.92), boo = pulse(.4,.45,.56,.64), float = fall * (1 - lift);
+      y = -2.4 * float * (.6 + .4 * sin(2.2*u)) - 2.2 * boo; x = 1.8 * sin(1.5*u) * float * (1 - boo);
+      sx = 1 + .1 * boo; sy = 1 + .1 * boo;
+      eyes = u > .86 ? E_HAPPY : E_OPEN;
+      const hem = Math.floor(t * 5) % 2, high = -15 * (1 - fall) - 17 * lift, mouth = boo > .4, size = ramp(0,.05) * (1 - ramp(.87,.93));
+      const top = ['......ooooooo......','....oowwwwwwwoo....','...owwwwwwwwwwwo...','..owwwwwwwwwwwwwo..','..owwwwwwwwwwwwwo..','.owwwwwwwwwwwwwwwo.','.owwwwwwwwwwwwwwwo.','.owwwkkwwwwkkwwwwo.','.owwwkkwwwwkkwwwwo.'];
+      const mid = mouth ? ['.owwwwwkkkkwwwwwwo.','.owwwwkkkkkkwwwwwo.','.owwwwwkkkkwwwwwwo.'] : ['.owwwwwwwwwwwwwwwo.','.owwwwwwkkwwwwwwwo.','.owwwwwwwwwwwwwwwo.'];
+      const low = ['.owwwwwwwwwwwwwwvo.','owwwwwwwwwwwwwwwvvo','owwvwwwwwwwwwvwwvvo', hem ? 'owwvowwwvoowwwvowvo' : 'ovwoowwvowwwvoowwvo', hem ? '.ooo.ooo..oooo.ooo.' : '.oo..ooo.ooooo..oo.'];
+      put([...top, ...mid, ...low], -1.8 + x, .4 + y + high - 1.4 * boo, size * (1 + .12 * boo));
+      if (float > .5) for (const e of [-1,1]) put(['.ooo.','owwwo','owwwo','.ooo.'], 5.4 + x + e * (9.4 + 1.5 * boo), 7 + y - 6 * boo + .8 * sin(3*u + e * .2));
+      else { hand(-3, 9 - 5 * pulse(.8,.86,.9,.96)); hand(14, 9 - 5 * pulse(.8,.86,.9,.96)); }
+      if (u > .9) add(BLUSH);
+    } else if (a === 'ufo') {
+      // Borrowed for a moment, and given back.
+      pop = false;
+      const come = ramp(.02,.2), beam = pulse(.25,.28,.44,.47) + pulse(.62,.64,.7,.73), lift = ramp(.29,.45), drop = clamp((u - .65) / .055), gone = ramp(.76,.93);
+      const hit = pulse(.7,.712,.72,.78), tour = clamp((u - .47) / .15), away = u >= .45 && drop === 0;
+      const loop = Math.sin(Math.PI * tour), high = Math.min(rise * .5, 30);
+      const cx = 7.5 + (1 - come) * reach * .8 + loop * loop * Math.min(46, reach * .5) + gone * gone * reach * .86;
+      const cy = -20 - (1 - come) * rise * .72 - (loop + .5 * sin(tour)) * high * .5 - gone * gone * rise * .8 + .9 * sin(3.5*u);
+      const far = gone === 1 ? 0 : Math.min(.15 + .85 * come, 1 - .85 * gone);
+      const h = away ? 1 : drop ? 1 - drop * drop : lift;
+      x = away ? 0 : lift > 0 && lift < 1 ? 1.4 * sin(5*u) * lift : 0; y = -24 * h;
+      const small = away ? 0 : drop ? Math.min(1, .3 + drop) : 1 - .75 * ramp(.7,1,lift);
+      sx = small * (1 + .25 * hit); sy = small * (1 - .34 * hit);
+      gaze = u < .29 ? .8 * (1 - come) : u > .78 ? .9 * gone : 0;
+      eyes = u < .1 ? E_OPEN : u < .7 ? E_WIDE : u < .84 ? PARTS.eDizzy : E_HAPPY;
+      if (beam > .3) for (let l = 0; l < 17; l++) {
+        const j = cy + 4 + l * 2 + (t * 14 % 2), half = 3.5 + (j - cy) * .32;
+        if (j < 16.5) put(['y'.repeat(Math.max(1, Math.round(half * 2 * beam)))], cx - Math.round(half * beam), j, 1, .45, true);
+      }
+      const lamp = Math.floor(t * 7) % 3, face = away && tour > .04 && tour < .96;
+      put(['.......ooooooo.......','.....oobbbbbbboo.....','....obwwbbbbbbbbo....',face ? '....obwpppppppbbo....' : '....obwbbbbbbbbbo....',face ? '....obpepppeppbbo....' : '....obbbbbbbbbbbo....','..oooooooooooooooooo.','.oggggggggggggggggggo','oGGG' + [0,1,2,3,4].map(n => ['yy','rr','LL'][(n + lamp) % 3]).join('G') + 'GGo','.oGGGGGGGGGGGGGGGGGo.','..ooooooooooooooooo..'], cx - 10.5, cy - 6, far);
+      if (gone > .1 && gone < 1) for (let l = 1; l < 9; l++) { const v = Math.max(0, gone - l * .025); put(['b'], 7.5 + v * v * reach * .86, -20 - v * v * rise * .8, 1.5 * (1 - l / 9)); }
+      star(7.5 + reach * .86, -20 - rise * .8, 3.4 * pulse(.915,.935,.94,.975));
+      star(7.5 + reach * .8, -20 - rise * .72, 2.4 * pulse(0,.015,.02,.06));
+      if (small > .9) { const air = h > .1; hand(-3 - air, (air ? 5 : 9) - 6 * pulse(.8,.84,.92,.97)); hand(14 + air, (air ? 5 : 9) - 6 * pulse(.8,.84,.92,.97) + 1.4 * sin(8*u) * pulse(.8,.84,.92,.97)); }
+      for (let n = 0; n < 3; n++) star(8 + 9 * cos(3*u + n/3), 2 * sin(3*u + n/3), pulse(.72,.74,.8,.84));
+    } else if (a === 'rocket') {
+      // Up by rocket, down by parachute.
+      pop = false;
+      const bring = ramp(0,.08), hop = clamp((u - .1) / .08), fly = clamp((u - .24) / .3), rumble = pulse(.18,.22,.24,.26), burst = .54, down = clamp((u - .56) / .37);
+      const path = v => [21 + reach * .5 * v * v, 16 - (rise + 6) * (1.35 * v - .37 * v * v)];
+      const [tx, ty] = path(1), inside = hop === 1 && u < burst, floating = u >= burst && down < 1;
+      const open = pulse(.55,.6,.92,.95), land = pulse(.925,.935,.94,.97);
+      if (hop < 1) { x = 13.5 * hop; y = -58 * hop * (1 - hop) - 3 * hop; }
+      else if (floating || down === 1) { const q = down; x = (tx - 8) * (1 - q) ** 1.4 + 3.4 * sin(2.6*q) * (1 - q); y = (ty - 9) * (1 - q); }
+      sx = inside ? 0 : (hop < 1 && hop > 0 ? 1 - .62 * hop : 1) * (1 + .1 * land); sy = inside ? 0 : (hop < 1 && hop > 0 ? 1 - .62 * hop : 1) * (1 - .14 * land);
+      gaze = u < .1 ? 1 : 0; eyes = floating ? u < .6 ? E_WIDE : E_HAPPY : u > .93 ? E_HAPPY : E_OPEN;
+      if (u < burst) {
+        const [i, j] = path(fly), shiver = rumble > .3 || (fly > 0 && fly < .2) ? (Math.floor(t * 14) % 2 ? .4 : -.4) : 0, low = 26 * (1 - bring);
+        for (let n = 0; n < 26; n++) {                                   // smoke: puffs left behind on the way up
+          const v = fly - n * .022; if (v <= 0 && !(rumble > .2 && n < 8)) continue;
+          const [a1, b1] = path(Math.max(0, v)), old = n / 26, r = seed(n + 5) - .5;
+          put(['.vv.','vwwv','vwwv','.vv.'], a1 - 2 + r * (4 + 9 * old), b1 - 2 + 3 * seed(n), (.5 + 1.1 * old) * (1 - old) * (v <= 0 ? rumble : 1) * 1.5);
+        }
+        const flame = fly > 0 || rumble > .4;
+        if (flame) put(Math.floor(t * 12) % 2 ? ['.yyyy.','.yAAy.','..AO..','..O...'] : ['.yyyy.','.AAAA.','.AOOA.','..OO..','..O...'], i - 3 + shiver, j, 1.1);
+        put(['.....oo.....','....orro....','...orrrRo...','..orrrrrRo..','..owwwwwvo..','.owwoooowvo.','.owobbbbovo.','.owob' + (inside ? 'pp' : 'bb') + 'bovo.','.owo' + (inside ? 'pepe' : 'bbbb') + 'ovo.','.owwoooowvo.','.owwwwwwwvo.','oowwwwwwwvoo','orowwwwwvoro','orrowwwvorRo','orrroooorrRo','oro.oGGo.oRo','oo...oo...oo'], i - 6 + shiver, j - 16 + low);
+      } else {
+        const p = clamp((u - burst) / .16);
+        for (let n = 0; n < 26; n++) { const d = (5 + n % 5 * 3.4) * Math.sqrt(p); if (p < 1) put([['rh','rh'],['yA','yA'],['bB','Bb'],['Ll','lL']][n % 4], tx + d * cos(n/26), ty - 8 + d * sin(n/26) + 15 * p * p, 1.2 * (1 - p * p)); }
+        for (let n = 0; n < 8; n++) if (p < .3) star(tx + 26 * p * cos(n/8), ty - 8 + 26 * p * sin(n/8), 1.6 * (1 - p * 3));
+        const ci = 7.5 + x + 1.2 * sin(2.6*down + .1), top = y - 15.5;
+        if (open > .05) {
+          for (const [e, v] of [[-9,.2],[-3.4,4.6],[3.4,9.4],[9,14.6]]) string('G', ci + e * open - .5, top + 7.4, v + x, y + 5.4, true);
+          put(['.......ooooooo.......','....oorrwwwwwrroo....','..oorrrwwwwwwwrrroo..','.orrrrwwwwwwwwwrrrro.','orrrrrwwwwwwwwwrrrrro','orrrrrwwwwwwwwwrrrrro','orroorrwoowoowrroorro','.oo..oo..oo.oo..oo.oo'], ci - 10.5, top, open, .4 + .6 * open);
+        }
+      }
+      if (u < .1) { hand(-3, 9); hand(14, 9 - 5 * Math.abs(sin(8*u))); }
+      else if (hop === 1 && !inside) { hand(-3, down < 1 ? 4 : 9); hand(14, down < 1 ? 4 : 9); }
+      for (const e of [-1,1]) star(7.5 + 13*e, -3, pulse(.935,.95,.96,.99));
     } else if (a === 'laptop') {
       let j = 4 * (1 - on),
         busy = 1 - pulse(.4, .45, .57, .62);
@@ -20562,13 +20946,18 @@ const paintIdleAct = (() => {
     }
     x *= on;
     y *= on;
-    draw(bodyArt);
-    draw(on < .46 ? E_OPEN : eyes, gaze * on);
-    if (!on) return;
-    for (const [art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9] of layers) {
-      const prop = sprite(art);
-      draw(art, dx + (prop.x - cx) * k * (1 - on), dy + (prop.y - cy) * k * (1 - on), k * on, cx, cy);
-    }
+    sx = 1 + (sx - 1) * on;
+    sy = 1 + (sy - 1) * on;
+    const props = list => {
+      if (on) for (const [art, dx = 0, dy = 0, k = 1, cx = 8, cy = 9, ky = k] of list) {
+        const prop = sprite(art), size = pop ? on : 1;
+        draw(art, dx + (prop.x - cx) * k * (1 - size), dy + (prop.y - cy) * ky * (1 - size), k * size, cx, cy, ky * size);
+      }
+    };
+    props(under);
+    draw(bodyArt, 0, 0, sx, 8, 16, sy);
+    draw(on < .46 ? E_OPEN : eyes, gaze * on, 0, sx, 8, 16, sy);
+    props(layers);
   };
 })();
 
@@ -20582,7 +20971,7 @@ function playIdleAct(el, action) {
   stopIdleAct(el);
   const canvas = document.createElement("canvas");
   canvas.width = 320;
-  canvas.height = 256;
+  canvas.height = 320;
   const wide = action in RARE_ACTS;
   if (wide) {
     const r=el.getBoundingClientRect(), unit=r.width/28;
