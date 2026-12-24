@@ -1,0 +1,730 @@
+"""Looking into a mailbox over IMAP (RFC 3501): search it, and read one mail. Nothing here can send, change or delete a
+mail, and none is marked as read (EXAMINE and BODY.PEEK).
+
+Gmail, iCloud, QQ and NetEase (163, 126, yeah) let a program in with a password that was made only for it. Beyond that
+they agree on little, so what a server finds is a help, never the only way:
+
+    Gmail    keeps everything in one folder and understands its own search words (X-GM-RAW). That one is reliable.
+    NetEase  opens no folder before the program has said its name (ID), and a search for words always finds nothing.
+    others   may ignore what they don't understand, and then "find" every mail (_trusted).
+
+So everywhere but at Gmail we read the senders and subjects of the latest mails ourselves and look for the words there.
+"""
+from __future__ import annotations
+
+import email
+import email.errors
+import email.header
+import email.utils
+import re
+import socket
+import ssl
+import threading
+import time
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
+from urllib.parse import quote, urlsplit
+
+from . import __version__
+
+HOSTS = {"gmail": "imap.gmail.com", "icloud": "imap.mail.me.com", "qq": "imap.qq.com", "163": "imap.163.com"}
+# Which mailbox an address belongs to. One with an address of its own (a company at Google) goes by what the user chose.
+DOMAINS = {"gmail.com": "gmail", "googlemail.com": "gmail", "icloud.com": "icloud", "me.com": "icloud", "mac.com": "icloud",
+           "qq.com": "qq", "vip.qq.com": "qq", "foxmail.com": "qq", "163.com": "163", "126.com": "163", "yeah.net": "163",
+           "vip.163.com": "163", "vip.126.com": "163", "188.com": "163"}
+PATIENCE = 25          # seconds for one search or one mail
+ANSWER = 15            # ... and until the server says anything
+SHOWN = 10             # mails that a search returns
+LATEST = 400           # mails of the inbox whose sender and subject we read ourselves. Of the other folders a quarter
+FOLDERS = 10           # that a search looks into
+DAYS = 14              # what "the latest mails" are when nothing else is asked for
+BEGINNING = 10_000     # bytes of a mail that say how it begins
+WHOLE = 600_000        # ... and that are read of one. The text comes first, the attachments after it
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_NOT_THERE = re.compile(r"(?i)trash|deleted|junk|spam|drafts?\b|已删除|已刪除|垃圾|草稿|病毒|广告|廣告")
+_SENT = re.compile(r"(?i)\bsent\b|已发送|已傳送|寄件")
+_LATER = re.compile(r"(?i)\[(?:unavailable|limit|inuse|serverbug)\]|too many|try again")      # not the password's fault
+
+
+class Refused(Exception):
+    """The server doesn't accept this address and password, or doesn't any more."""
+
+
+class Gone(Exception):
+    """This mail isn't there any more."""
+
+
+class Broken(OSError):
+    """The server says something we can't go on from. Like a lost connection: it may work next time."""
+
+
+class No(Exception):
+    """The server's no to one command."""
+
+
+# ---- the protocol ----------------------------------------------------------------------------
+class Imap:
+    """As much of it as reading takes. (The one that comes with Python sends only one word per command that isn't plain
+    ASCII, and its versions don't agree on what they put in quotation marks.)"""
+
+    def __init__(self, sock):
+        self.sock, self.file, self.number = sock, sock.makefile("rb"), 0
+        if self._line().upper().startswith(b"* BYE"):
+            raise Broken("the server is busy")
+
+    def _line(self) -> bytes:
+        line = self.file.readline(20_000_000)
+        if not line.endswith(b"\n"):
+            raise Broken("the server hung up")
+        return line.rstrip(b"\r\n")
+
+    def _answer(self) -> list[bytes]:
+        """One answer: a line, or with longer texts in it [line, text, rest of the line, ...]."""
+        parts = [self._line()]
+        while m := re.search(rb"\{(\d+)\}$", parts[-1]):
+            size = int(m[1])
+            text = self.file.read(size) if size < 50_000_000 else b""
+            if len(text) != size:
+                raise Broken("the server hung up")
+            parts += [text, self._line()]
+        return parts
+
+    def call(self, *words) -> list[list]:
+        """Send a command and return what the server says to it, in words. str: goes as it is. bytes: a text of ours."""
+        self.number += 1
+        tag, said = b"a%d" % self.number, []
+        line = tag
+
+        def answer(until: bytes):
+            while True:
+                parts = self._answer()
+                if parts[0].startswith(until):
+                    return
+                if parts[0].startswith(tag + b" "):
+                    if until != b"+" and parts[0].upper().split()[1:2] == [b"OK"]:
+                        return
+                    raise No(parts[0][len(tag) + 1:].decode("utf-8", "replace"))
+                if parts[0].upper().startswith(b"* BYE"):
+                    raise Broken("the server ended the connection")
+                said.append(parts)
+
+        for word in words:
+            if isinstance(word, str):
+                line += b" " + word.encode("ascii")
+            elif re.fullmatch(rb"[ -~]*", word):
+                line += b' "' + re.sub(rb'(["\\])', rb"\\\1", word) + b'"'
+            else:                                          # the server has to ask for these before it gets them
+                self.sock.sendall(line + b" {%d}\r\n" % len(word))
+                answer(b"+")
+                line = word
+        self.sock.sendall(line + b"\r\n")
+        answer(b"\0")
+        return [words for parts in said if (words := _words(parts))[:1] == [b"*"]]
+
+    def close(self) -> None:
+        for x in (self.file, self.sock):
+            try:
+                x.close()
+            except OSError:
+                pass
+
+
+_WORD = re.compile(rb'\s*(?:(?P<open>\()|(?P<close>\))|"(?P<text>(?:[^"\\]|\\.)*)"|(?P<atom>(?:[^\s()\[\]"]|\[[^\]]*\])+))')
+
+
+def _words(parts: list[bytes]) -> list:
+    """The words of an answer. What stands in brackets is a list of its own. Whatever makes no sense is left out."""
+    nested = [[]]
+    for i, part in enumerate(parts):
+        if i % 2:
+            nested[-1].append(part)
+            continue
+        part, at = re.sub(rb"\{\d+\}$", b"", part), 0
+        while at < len(part):
+            m = _WORD.match(part, at)
+            if not m:
+                at += 1
+                continue
+            at = m.end()
+            if m["open"]:
+                nested.append([])
+            elif m["close"]:
+                if len(nested) > 1:
+                    inner = nested.pop()
+                    nested[-1].append(inner)
+            else:
+                nested[-1].append(m["atom"] if m["text"] is None else re.sub(rb"\\(.)", rb"\1", m["text"]))
+    while len(nested) > 1:
+        inner = nested.pop()
+        nested[-1].append(inner)
+    return nested[0]
+
+
+def _open(host: str, seconds: float):
+    """Straight to the server. Where that doesn't get there, through the proxy that this computer uses for the web."""
+    try:
+        proxy = "" if urllib.request.proxy_bypass(host) else urllib.request.getproxies().get("https", "")
+    except (OSError, ValueError):
+        proxy = ""
+    try:
+        return _safe(socket.create_connection((host, 993), min(seconds, 6) if proxy else seconds), host)
+    except OSError:
+        if not proxy:
+            raise
+    at = urlsplit(proxy if "://" in proxy else "http://" + proxy)
+    sock = socket.create_connection((at.hostname or "", at.port or 80), seconds)
+    try:
+        sock.sendall(f"CONNECT {host}:993 HTTP/1.1\r\nHost: {host}:993\r\n\r\n".encode())
+        answer = b""
+        while not answer.endswith(b"\r\n\r\n"):
+            byte = sock.recv(1)                            # not one byte of what the mail server says after it
+            if not byte or len(answer) > 20_000:
+                raise Broken("the proxy hung up")
+            answer += byte
+        if answer.split()[1:2] != [b"200"]:
+            raise Broken("the proxy doesn't go there")
+        return _safe(sock, host)
+    except BaseException:
+        sock.close()
+        raise
+
+
+def _safe(sock, host: str):
+    """The connection, encrypted, after a look at whose server it is."""
+    try:
+        return ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+    except BaseException:
+        sock.close()
+        raise
+
+
+# ---- a mailbox -------------------------------------------------------------------------------
+def source_of(address: str, chosen: str) -> str:
+    return DOMAINS.get(address.rpartition("@")[2].lower(), chosen)
+
+
+def _host(source: str, address: str) -> str:
+    domain = address.rpartition("@")[2].lower()
+    if source != "163" or DOMAINS.get(domain) != "163" or domain == "163.com":
+        return HOSTS[source]
+    return "imap." + domain
+
+
+class Mailbox:
+    """One that stays open while a question is being answered. close() it after that."""
+
+    def __init__(self, source: str, address: str, password: str):
+        self.source, self.address, self.password = source, address, password
+        self.imap = None
+        self.lock = threading.RLock()
+        self.until = 0.0
+        self.at = ("", "")                                 # the folder that is open, and its UIDVALIDITY
+        self.count = 0                                     # mails in it
+        self.trusted: bool | None = None
+
+    # ---- the connection
+    def _call(self, *words, wait: float = ANSWER) -> list[list]:
+        left = self.until - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the mailbox takes too long")
+        self.imap.sock.settimeout(min(left, wait))
+        return self.imap.call(*words)
+
+    def _connect(self) -> None:
+        # Apple wants the part before the @. An address of one's own domain, or an older one, only works as a whole.
+        names = [self.address.partition("@")[0]] if self.source == "icloud" else []
+        for name in [*names, self.address]:
+            self._drop()                                   # after a no, some servers hang up
+            self.imap = Imap(_open(_host(self.source, self.address), min(ANSWER, max(1.0, self.until - time.monotonic()))))
+            try:
+                self._call("LOGIN", name.encode(), self.password.encode())
+                break
+            except No as e:
+                if _LATER.search(str(e)):
+                    raise Broken("the server is busy") from None
+                if name == self.address:
+                    raise Refused from None
+        if self.source == "163":
+            try:
+                self._call(f'ID ("name" "DeskMemory" "version" "{__version__}" "vendor" "DeskMemory")')
+            except No:
+                pass
+
+    def close(self) -> None:
+        with self.lock:
+            if self.imap:
+                try:
+                    self.imap.sock.settimeout(2)
+                    self.imap.call("LOGOUT")
+                except (OSError, No, ValueError):
+                    pass
+                self._drop()
+
+    def _drop(self) -> None:
+        if self.imap:
+            self.imap.close()
+        self.imap, self.at = None, ("", "")
+
+    def _do(self, work):
+        """work() with an open connection. One that has been open for a while may have ended: then with a new one."""
+        with self.lock:
+            self.until = time.monotonic() + PATIENCE
+            was_open = self.imap is not None
+            try:
+                if not was_open:
+                    self._connect()
+                return work()
+            except (OSError, ValueError):                  # ValueError: a file that a timeout has made useless
+                self._drop()
+                if not was_open or time.monotonic() >= self.until:
+                    raise
+            try:
+                self._connect()
+                return work()
+            except (OSError, ValueError):
+                self._drop()
+                raise
+
+    def check(self) -> None:
+        """Raises Refused when the password is wrong, OSError when the server can't be reached."""
+        def work():
+            try:
+                self._examine("INBOX")
+            except No as e:
+                raise Broken(str(e)) from None
+        self._do(work)
+
+    # ---- folders
+    def _examine(self, folder: str) -> str:
+        """Open a folder, only to read. Returns its UIDVALIDITY: with another one, the numbers of its mails are others."""
+        if self.at[0] != folder:
+            self.at, self.count = ("", ""), 0
+            valid = "0"
+            for row in self._call("EXAMINE", folder.encode()):
+                if row[2:3] == [b"EXISTS"] and row[1].isdigit():
+                    self.count = int(row[1])
+                elif len(row) > 2 and isinstance(row[2], bytes) and (m := re.match(rb"(?i)\[UIDVALIDITY (\d+)\]", row[2])):
+                    valid = m[1].decode()
+            self.at = (folder, valid)
+        return self.at[1]
+
+    def _folders(self) -> list[tuple[str, bool]]:
+        """(folder, is it for sent mail), the inbox first. Neither the bin nor junk or drafts."""
+        found = []
+        for row in self._call("LIST", b"", b"*"):
+            if len(row) < 5 or row[1].upper() != b"LIST" or not isinstance(row[2], list) or not isinstance(row[4], bytes):
+                continue
+            flags = {f.decode("ascii", "replace").lower() for f in row[2] if isinstance(f, bytes)}
+            folder = row[4].decode("utf-8", "replace")
+            if "\\all" in flags and self.source == "gmail":
+                return [(folder, False)]
+            name = _folder_name(folder)
+            if flags & {"\\noselect", "\\nonexistent", "\\trash", "\\junk", "\\drafts", "\\flagged", "\\important", "\\all"} or _NOT_THERE.search(name):
+                continue
+            found.append((folder, "\\sent" in flags or bool(_SENT.search(name))))
+        found.sort(key=lambda x: 0 if x[0].upper() == "INBOX" else 1 if x[1] else 2)
+        return found[:FOLDERS] or [("INBOX", False)]
+
+    # ---- a search
+    def search(self, words: str = "", sender: str = "", since: float | None = None, until: float | None = None,
+               unread: bool = False) -> dict:
+        """The mails that fit best, the newest first: {"found": how many, "mails": [...], "latest": only that many
+        mails could be looked through, and only by sender and subject}.
+        sender: words of a name or an address, "me" for the user's own mails."""
+        if not (words or sender or since or until or unread):
+            since = time.time() - DAYS * 86400
+        ask = (words.split(), sender.strip(), since, until, unread)
+        return self._do(lambda: self._gmail(*ask) if self.source == "gmail" else self._look(*ask))
+
+    def _gmail(self, words, sender, since, until, unread) -> dict:
+        folder = self._folders()[0][0]
+        valid = self._examine(folder)
+        limits = [*([f"after:{int(since)}"] if since else []), *([f"before:{int(until)}"] if until else []),
+                  *(["is:unread in:inbox"] if unread else []), *([f"from:({sender})"] if sender else []),
+                  *(["-in:sent"] if not words and not sender else [])]
+        plain = len(words) > 1 and not any(re.search(r'[:"(){}]|^(?:OR|AND)$|^-', w) for w in words)
+        for asked in (" ".join(words), *(["{" + " ".join(words) + "}"] if plain else [])):
+            uids = self._numbers("UID SEARCH CHARSET UTF-8 X-GM-RAW", " ".join([*filter(None, [asked]), *limits]).encode())
+            if uids:
+                break
+        rows = self._heads(folder, valid, uids[-SHOWN:])
+        return self._found(rows, len(uids))
+
+    def _look(self, words, sender, since, until, unread) -> dict:
+        """Not Gmail: the latest mails of each folder, and what the server finds in their text."""
+        mine = sender.lower() in ("me", self.address.lower())
+        looks = [re.compile((r"(?<![^\W_])" if w[0].isascii() else "") + re.escape(w), re.I) for w in words]     # "it" isn't in Kitchen
+        # Its days begin at another hour than ours, so one more on each side. The real time decides (fits).
+        limits = [*(["SINCE " + _date(since - 86400)] if since else []), *(["BEFORE " + _date(until + 86400)] if until else []),
+                  *(["UNSEEN"] if unread else [])]
+        rows, seen, most, cut = {}, 0, LATEST, False
+
+        def fits(row):
+            return ((not since or row["ts"] >= since) and (not until or row["ts"] < until) and (not unread or row["unread"])
+                    and (not sender or mine or all(w in row["from"].casefold() for w in sender.casefold().split())))
+
+        folders = [f for f in self._folders() if (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
+                   and (words or sender or not f[1])]
+        for folder, sent in folders:
+            if self.until - time.monotonic() < PATIENCE / 3:
+                cut = True
+                break
+            try:
+                valid = self._examine(folder)
+                uids = self._numbers("UID SEARCH", *limits) if limits else []
+                if uids or limits and most < LATEST:       # nothing in the whole inbox: better look ourselves
+                    batch = self._heads(folder, valid, uids[-most:])
+                    cut |= len(uids) > most
+                else:
+                    batch = self._heads(folder, valid, range(max(1, self.count - most + 1), self.count + 1), by_place=True)
+                    cut |= self.count > most
+            except No:                                     # this folder doesn't open, or its search doesn't work
+                continue
+            seen += len(batch)
+            most = LATEST // 4
+            for row in batch:
+                row["fit"] = sum(bool(w.search(f"{row['from']} {row['to']} {row['title']}")) for w in looks)
+                if fits(row) and (row["fit"] or not words):
+                    rows[row["ref"]] = row
+        text = bool(words) and self._in_text(words, limits, [f for f, _ in folders], fits, rows)
+        found = sorted(rows.values(), key=lambda r: (r["fit"], r["ts"]), reverse=True)
+        out = self._found(found[:SHOWN], len(found))
+        return {**out, "latest": seen} if cut and not text else out
+
+    def _in_text(self, words, limits, folders, fits, rows) -> bool:
+        """Mails with these words in their text, as far as the server can find them. Adds them to rows.
+        False: it can't, so all we know are senders and subjects."""
+        keys = [key for w in words for key in ("TEXT", w.encode())]
+        charset = [] if all(w.isascii() for w in words) else ["CHARSET UTF-8"]
+        found = False
+        for folder in folders:
+            if self.trusted is False or self.until - time.monotonic() < PATIENCE / 3:
+                break
+            try:
+                valid = self._examine(folder)
+                uids = self._numbers("UID SEARCH", *charset, *limits, *keys, wait=ANSWER / 2)
+                if uids and self.trusted is None:          # does it look at the words at all?
+                    self.trusted = not self._numbers("UID SEARCH", "TEXT", b"zq7xv9kd4m", wait=ANSWER / 2)
+                if not uids or not self.trusted:
+                    continue
+                found = True
+                for row in self._heads(folder, valid, uids[-SHOWN * 3:]):
+                    if fits(row):
+                        rows.setdefault(row["ref"], row)["fit"] = len(words)
+            except No:                                     # it can't search like this
+                break
+            except OSError:                                # it takes too long. This connection is of no use any more
+                self.trusted = False
+                self._connect()
+        return found
+
+    def _numbers(self, *words, wait: float = ANSWER) -> list[int]:
+        return sorted({int(x) for row in self._call(*words, wait=wait) if row[1:2] == [b"SEARCH"] for x in row[2:]
+                       if isinstance(x, bytes) and x.isdigit()})
+
+    def _heads(self, folder: str, valid: str, numbers, by_place: bool = False) -> list[dict]:
+        """Who wrote these mails, about what and when."""
+        if not numbers:
+            return []
+        more = " X-GM-THRID" if self.source == "gmail" else ""
+        out = []
+        for item in self._fetch(numbers, f"(UID FLAGS INTERNALDATE{more} BODY.PEEK[HEADER.FIELDS (DATE FROM TO SUBJECT)])", by_place):
+            head = _heading(item.get("BODY[HEADER") or b"")
+            flags = item.get("FLAGS")
+            out.append({"ref": f"{valid}.{item['UID'].decode()}.{folder}", "from": head["from"], "to": head["to"], "title": head["subject"],
+                        "ts": head["ts"] or _internal(item.get("INTERNALDATE")),
+                        "unread": isinstance(flags, list) and b"\\seen" not in [f.lower() for f in flags if isinstance(f, bytes)],
+                        **self._link(item)})
+        return sorted(out, key=lambda r: r["ts"], reverse=True)
+
+    def _fetch(self, numbers, what: str, by_place: bool = False) -> list[dict]:
+        """by_place: they are places in the folder, not UIDs."""
+        out, numbers = [], list(numbers)
+        for i in range(0, len(numbers), 200):
+            for row in self._call("FETCH" if by_place else "UID FETCH", _set(numbers[i:i + 200]), what):
+                if row[2:3] == [b"FETCH"] and len(row) > 3 and isinstance(row[3], list):
+                    item = {}
+                    for key, value in zip(row[3][::2], row[3][1::2]):
+                        if isinstance(key, bytes):
+                            key = key.decode("ascii", "replace").upper()
+                            item[re.sub(r"(\[HEADER).*|(\[TEXT\]|\[\]).*", r"\1\2", key)] = value
+                    if isinstance(item.get("UID"), bytes):
+                        out.append(item)
+        return out
+
+    def _found(self, rows: list[dict], count: int) -> dict:
+        """With how each of these mails begins."""
+        for folder in dict.fromkeys(r["ref"].split(".", 2)[2] for r in rows):
+            here = {r["ref"].split(".", 2)[1]: r for r in rows if r["ref"].split(".", 2)[2] == folder}
+            try:
+                self._examine(folder)
+                for item in self._fetch([int(n) for n in here], "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] "
+                                                                f"BODY.PEEK[TEXT]<0.{BEGINNING}>)"):
+                    head, text = item.get("BODY[HEADER"), item.get("BODY[TEXT]")
+                    row = here.get(item["UID"].decode())
+                    if row and isinstance(head, bytes) and isinstance(text, bytes):
+                        row["text"] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())[:400]
+            except No:                                     # then without
+                continue
+        return {"found": count, "mails": rows}
+
+    # ---- one mail
+    def read(self, ref: str) -> dict:
+        """{"title", "from", "to", "ts", "text", "files": names of the attachments, "cut": there is more of it, "url"}"""
+        valid, uid, folder = (ref.split(".", 2) + ["", ""])[:3]
+        if not (uid.isdigit() and folder):
+            raise Gone
+
+        def work():
+            try:
+                if self._examine(folder) != valid:
+                    raise Gone
+                more = " X-GM-THRID" if self.source == "gmail" else ""
+                for part in (f"<0.{WHOLE}>", ""):          # some may not know how to send only a part of it
+                    found = self._fetch([int(uid)], f"(UID BODYSTRUCTURE{more} BODY.PEEK[]{part})")
+                    item = next((x for x in found if isinstance(x.get("BODY[]"), bytes) and x["BODY[]"]), None)
+                    if item or not found:
+                        break
+            except No:
+                raise Gone from None
+            if not item:
+                raise Gone
+            raw = item["BODY[]"]
+            head = _heading(raw)
+            return {"title": head["subject"], "from": head["from"], "to": head["to"], "ts": head["ts"], "text": text_of(raw),
+                    "files": _files(item.get("BODYSTRUCTURE")), "cut": len(raw) >= WHOLE, **self._link(item)}
+        return self._do(work)
+
+    def _link(self, item: dict) -> dict:
+        """The page of a mail at Gmail. The others have no address for one."""
+        thread = item.get("X-GM-THRID")
+        if not isinstance(thread, bytes) or not thread.isdigit():
+            return {}
+        return {"url": f"https://mail.google.com/mail/?authuser={quote(self.address)}#all/{int(thread):x}"}
+
+
+def _set(numbers) -> str:
+    """1, 2, 3, 7 -> "1:3,7": hundreds of numbers would make too long a line."""
+    runs = []
+    for n in sorted(numbers):
+        if runs and runs[-1][1] == n - 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ",".join(str(a) if a == b else f"{a}:{b}" for a, b in runs)
+
+
+def _date(ts: float) -> str:
+    day = datetime.fromtimestamp(max(ts, 86400))
+    return f"{day.day}-{MONTHS[day.month - 1]}-{day.year}"
+
+
+def _internal(value) -> float:
+    """When the server got a mail: "17-Jul-2026 02:44:25 -0700". Some leave out the zero before a day."""
+    m = re.match(rb"\s*(\d+)-(\w{3})-(\d{4}) (\d+):(\d+):(\d+) ([+-])(\d\d)(\d\d)", value if isinstance(value, bytes) else b"")
+    try:
+        ahead = timedelta(hours=int(m[8]), minutes=int(m[9])) * (-1 if m[7] == b"-" else 1)
+        return datetime(int(m[3]), MONTHS.index(m[2].decode().title()) + 1, int(m[1]), int(m[4]), int(m[5]), int(m[6]),
+                        tzinfo=timezone(ahead)).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _folder_name(raw: str) -> str:
+    """Names of folders come in an alphabet of their own (RFC 3501, 5.1.3): "&XfJT0ZAB-" is 已发送."""
+    def real(m):
+        try:
+            return ("+" + m[1].replace(",", "/") + "-").encode().decode("utf-7") if m[1] else "&"
+        except ValueError:
+            return m[0]
+    return re.sub(r"&([^-]*)-", real, raw)
+
+
+# ---- the text of a mail ----------------------------------------------------------------------
+def _decode(data: bytes, charset: str | None) -> str:
+    name = (charset or "").strip().strip("\"'").lower()
+    name = "gb18030" if re.fullmatch(r"(?:x-)?gbk?|gb_?2312.*|cp936|euc-cn", name) else name
+    for x in (name, "utf-8", "gb18030"):
+        try:
+            return data.decode(x or "utf-8")
+        except (LookupError, UnicodeDecodeError):
+            continue
+    try:
+        return data.decode(name or "utf-8", "replace")     # one that ends in the middle of a character, usually
+    except LookupError:
+        return data.decode("utf-8", "replace")
+
+
+def _plain(value) -> str:
+    """A header as people see it: "=?utf-8?B?5ZCI5ZCM?=" is 合同."""
+    raw = str(value or "").encode("utf-8", "surrogateescape")
+    try:                                                   # some just write their own characters into it
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return " ".join(_decode(raw, None).split())
+    try:
+        out = "".join(part if isinstance(part, str) else _decode(part, charset)
+                      for part, charset in email.header.decode_header(re.sub(r"\r?\n\s+", " ", text)))
+    except (ValueError, email.errors.HeaderParseError):
+        out = text
+    return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", out).split())
+
+
+def _people(value) -> str:
+    """"林清 <linqing@example.com>, …" as it should be read. A long list only as its beginning."""
+    text, out = re.sub(r"\r?\n\s+", " ", str(value or "")), []
+    for name, address in email.utils.getaddresses([text])[:4]:
+        name = _plain(name)
+        out.append(f"{name} <{address}>" if name and address and name != address else name or address)
+    return ", ".join(filter(None, out)) or _plain(text)[:200]
+
+
+def _heading(raw: bytes) -> dict:
+    head = {}
+    for name, value in email.message_from_bytes(raw.partition(b"\r\n\r\n")[0] + b"\r\n\r\n").raw_items():
+        head.setdefault(name.lower(), value)
+    try:
+        when = email.utils.parsedate_to_datetime(str(head.get("date")))
+        ts = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
+    except (TypeError, ValueError, OverflowError, IndexError):
+        ts = 0.0
+    return {"from": _people(head.get("from"))[:200], "to": _people(head.get("to"))[:200],
+            "subject": _plain(head.get("subject"))[:300], "ts": ts}
+
+
+def _files(structure) -> list[str]:
+    """The names of the attachments, from how the server describes the parts of a mail (BODYSTRUCTURE).
+    Pictures that belong to the text (logos, signatures) are none."""
+    out = []
+
+    def names(node):
+        for key, value in zip(node, node[1:]):
+            if isinstance(key, bytes) and isinstance(value, bytes) and re.fullmatch(rb"(?i)(?:file)?name\*?(?:0\*?)?", key):
+                yield value
+        for x in node:
+            if isinstance(x, list):
+                yield from names(x)
+
+    def attached(node):
+        return any(isinstance(x, list) and (x[:1] and isinstance(x[0], bytes) and x[0].lower() == b"attachment" or attached(x)) for x in node)
+
+    def walk(node):
+        if not isinstance(node, list) or not node:
+            return
+        if isinstance(node[0], list):
+            for x in node:
+                walk(x)
+            return
+        kind = node[0].lower()
+        name = next(names(node), None)
+        if name and (attached(node) or kind not in (b"text", b"image")):
+            text = name.decode("utf-8", "surrogateescape")
+            if m := re.fullmatch(r"([\w-]*)'[\w-]*'(.*)", text):       # RFC 2231: utf-8''%E5%90%88
+                from urllib.parse import unquote_to_bytes
+                text = _decode(unquote_to_bytes(m[2]), m[1])
+            out.append(_plain(text)[:120])
+
+    walk(structure)
+    return list(dict.fromkeys(filter(None, out)))[:20]
+
+
+def text_of(raw: bytes) -> str:
+    """What a mail says, without its attachments. Most come twice: as text and as a web page. The text is shorter,
+    unless it is only there to say that the mail can't be shown."""
+    plain, page = [], []
+    for part in email.message_from_bytes(raw).walk():
+        kind = part.get_content_type()
+        if part.is_multipart() or kind not in ("text/plain", "text/html") or part.get_content_disposition() == "attachment":
+            continue
+        try:
+            data = part.get_payload(decode=True) or b""
+        except (ValueError, LookupError):
+            continue
+        text = _decode(data, part.get_content_charset())
+        (plain if kind == "text/plain" else page).append(text)
+    plain, page = _tidy("\n\n".join(plain)), _tidy("\n\n".join(map(from_html, page)))
+    return page if len(page) > 2.5 * len(plain) else plain
+
+
+# Characters nobody sees. Advertisers fill the preview line with them.
+_UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]")
+
+
+def _tidy(text: str) -> str:
+    text = _UNSEEN.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = re.sub(r"[^\S\n]+", " ", re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text))
+    return re.sub(r"\n(?: ?\n)+", "\n\n", re.sub(r" ?\n ?", "\n", text)).strip()
+
+
+class _Page(HTMLParser):
+    BREAKS = frozenset("address article aside blockquote br caption center div dl dt dd fieldset figure footer form h1 h2 h3 h4 h5 h6 "
+                       "header hr li main nav ol p pre section table tr ul".split())
+    LEFT_OUT = frozenset(("script", "style", "template", "title"))
+    EMPTY = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+    def __init__(self, hide: bool):
+        super().__init__()
+        self.out: list[str] = []
+        self.hide, self.skip, self.depth = hide, "", 0     # inside an element that isn't shown: its name, and how deep
+        self.link, self.start = "", 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.EMPTY:
+            if tag in self.BREAKS and not self.skip:
+                self.out.append("\n")
+            return
+        if self.skip:
+            self.depth += tag == self.skip
+            return
+        style = next((v or "" for k, v in attrs if k == "style"), "")
+        unseen = self.hide and (any(k == "hidden" for k, _ in attrs) or re.search(
+            r"(?i)display:\s*none|visibility:\s*hidden|max-height:\s*0(?:px)?\s*(?:;|!|$)", style))
+        if tag in self.LEFT_OUT or unseen:
+            self.skip, self.depth = tag, 1
+            return
+        if tag in self.BREAKS:
+            self.out.append("\n- " if tag == "li" else "\n")
+        elif tag in ("td", "th"):
+            self.out.append(" ")
+        elif tag == "a":
+            self.link, self.start = next((v or "" for k, v in attrs if k == "href"), "").strip(), len(self.out)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in self.BREAKS and not self.skip:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if self.skip:
+            self.depth -= tag == self.skip
+            if not self.depth:
+                self.skip = ""
+            return
+        if tag == "a" and self.link:
+            said = "".join(self.out[self.start:]).strip()
+            if said and re.match(r"(?i)https?://", self.link) and self.link.rstrip("/") not in (said, said.rstrip("/")):
+                self.out.append(f" ({self.link}) ")
+            self.link = ""
+        elif tag in self.BREAKS:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(re.sub(r"\s+", " ", data))
+
+
+def from_html(text: str) -> str:
+    """The words of a web page, and where its links lead. Without what the mail hides from the person who reads it:
+    that is there for machines, us included."""
+    said = ""
+    for hide in (True, False):                             # False: something hidden never ended, and took all with it
+        page = _Page(hide)
+        try:
+            page.feed(text)
+            page.close()
+        except (AssertionError, ValueError):               # of the parser, for a page that is broken enough
+            pass
+        said = _tidy("".join(page.out))
+        if len(said) > 20:
+            break
+    return said
