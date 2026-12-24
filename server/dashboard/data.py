@@ -6,11 +6,12 @@ from collections import Counter
 from datetime import datetime, timezone
 
 LIMIT = 5000
+ONLINE = 120        # the desktop reports every 30 seconds
 FIELDS = ("created", "plan", "max_size", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
           "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
           "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes",
           "refunded_term", "credit_seed", "credit_carry", "credit_day", "credit_version", "checkout_start",
-          "invoice_start")
+          "invoice_start", "active.seen", "presence")
 
 
 def _accounts(u, fields):
@@ -117,6 +118,20 @@ def _member(r, user, a, now):
                 active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)
 
 
+def _presence(r, state, now):
+    """From the device record: is the account online, when was it last, and the stretches of the last 30 days.
+    The record also names the computer. That stays on the server."""
+    seen, times = (state.get("active") or {}).get("seen") or 0, state.get("presence") or []
+    online = now - seen < ONLINE
+    if not online:
+        times = r._settled(times)
+    # Before the first stretch was recorded, only the last report is known.
+    last = times[-1] if times else int(seen)
+    oldest = now - r.PRESENCE_DAYS * 86400
+    recent = [t for pair in zip(times[::2], times[1::2]) if pair[1] > oldest for t in pair]
+    return dict(online=online, seen=last or None, times=recent)
+
+
 def _subscription_points(u, people, periods):
     """Project only active counters. Calendar-month costs stay comparable across accounts."""
     if not hasattr(u, "col"):
@@ -138,6 +153,7 @@ def snapshot(r, email_refs):
     accounts = _accounts(u, FIELDS)
     rows, tokens, reports = _rows(u, days, month)
     people, events, models, periods = {}, [], Counter(), {}
+    records = dict(accounts)
 
     def add(k, ts, action):
         if ts and 0 < ts <= now:
@@ -146,7 +162,7 @@ def snapshot(r, email_refs):
     for k, a in accounts[:LIMIT]:
         if not _valid(k):
             continue
-        people[k] = _member(r, k, a, now)
+        people[k] = dict(_member(r, k, a, now), **_presence(r, records.get(r._device_key(k)) or {}, now))
         if people[k]["status"] not in ("admin", "comped") and people[k]["paid"] and a.get("credit_seed"):
             key = r._credit_window(a, now).get("points_period")
             if key and key != month:

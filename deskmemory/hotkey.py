@@ -157,7 +157,9 @@ def register_clipboard(user32, requested: dict[int, str], held: dict) -> None:
 
 
 def register(user32, shortcuts: str, held: dict, pause=True, snip=True) -> None:
-    """Release changed bindings first, including when the two keys trade places."""
+    """Release changed bindings first, including when the two keys trade places.
+    Windows tells nobody when another program lets a key go. So ask again for a key that was
+    taken at every look (run: once a second): it then works by itself soon after it is free."""
     bindings = {i: b for i, b in BINDINGS.items() if (pause or b[0] != "pause") and (snip or b[0] != "snip")}
     reserved = {parse(k) for k in clip_keys(shortcuts).values()}
     wanted = {}
@@ -166,6 +168,11 @@ def register(user32, shortcuts: str, held: dict, pause=True, snip=True) -> None:
         pair = parse(combo)
         wanted[i] = (combo, None if pair in reserved else pair)
     if wanted == held:
+        for i, (combo, pair) in wanted.items():
+            state = bindings[i][1]
+            if pair and not state["ok"] and user32.RegisterHotKey(None, i, *pair):
+                state["ok"] = True
+                print(f"[hotkey] {combo} is free again: registered")
         return
     for i, (_, state) in bindings.items():
         if i in held and state["ok"]:

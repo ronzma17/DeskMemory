@@ -8,8 +8,9 @@ It does three things and nothing else:
   3. pass it on     forwards the request to Gemini and the answer back
 
 It does NOT store or log what is asked or answered: only "user X made N requests
-today". Our searching still happens on the user's PC; the relay only ever sees the
-same redacted snippets the app would send to Gemini directly.
+today", and when X's computer was online (the last 30 days). Our searching still
+happens on the user's PC; the relay only ever sees the same redacted snippets the
+app would send to Gemini directly.
 
 Run it locally:
     pip install -r server/requirements.txt
@@ -2791,9 +2792,36 @@ def list_devices(authorization: str | None = Header(None)):
 # and pauses. A computer not heard from for ACTIVE_TTL (turned off, crashed, offline) holds nothing.
 ACTIVE_TTL = 10 * 60
 
+# 12-24: when an account was online, for the admin page. The desktop reports every 30 seconds
+# while it runs, so a silence of PRESENCE_GAP ends a stretch. The times are kept in the record
+# that every report writes anyway (no extra cost), as [from, to, from, to, ...] in seconds.
+# Only when: never what was done, and not on which computer.
+PRESENCE_GAP = 5 * 60
+PRESENCE_DAYS = 30            # counted back from the last report
+PRESENCE_MOST = 300           # stretches, in case a connection keeps breaking
+
 
 def _device_key(user):
     return _hashed("device-session", user)
+
+
+def _settled(times):
+    """A sleeping Mac wakes up by itself now and then: a last stretch under a minute doesn't count,
+    unless it is all there is (someone tried DeskMemory for a moment)."""
+    return times[:-2] if len(times) > 2 and times[-1] - times[-2] < 60 else times
+
+
+def _note_presence(state, now):
+    now, times = int(now), state.get("presence") or []
+    if times and now - times[-1] <= PRESENCE_GAP:
+        times[-1] = max(times[-1], now)
+    else:
+        times = _settled(times) + [now, now]
+    oldest = now - PRESENCE_DAYS * 86400
+    while times[1] <= oldest:
+        times = times[2:]
+    times[0] = max(times[0], oldest)
+    state["presence"] = times[-2 * PRESENCE_MOST:]
 
 
 def _session(authorization):
@@ -2838,18 +2866,21 @@ def _device_action(authorization, body, action):
             ticket = os.urandom(16).hex()
             state["publish"] = {"id": ticket, "owner": fingerprint, "until": now + 360}
             cur["seen"] = now
+            _note_presence(state, now)
             return {"id": ticket}, None
         if busy and action == "claim" and (not same or publishing["owner"] != fingerprint):
             if body.get("force") or not cur:
                 raise HTTPException(409, "finishing_backup")
         if action == "release":
             if same and cur.get("session", fingerprint) == fingerprint:
+                _note_presence(state, now)
                 state["active"] = None
             return {"ok": True}, None
         if action == "beat":
             if not same:
                 return {"active": False, "by": {"name": cur.get("name", ""), "since": cur.get("since")} if cur else None}, None
             cur["seen"] = now
+            _note_presence(state, now)
             memory = {"by": cur.get("name", ""), "at": now} if body.get("uploaded") else None
             return {"active": True}, memory
         force = body.get("force") is True
@@ -2860,6 +2891,7 @@ def _device_action(authorization, body, action):
             state.update(revoked_through=now, owner=fingerprint)
         state["active"] = {"device": dev, "session": fingerprint, "name": str(body.get("name", ""))[:60],
                            "since": cur["since"] if same else now, "seen": now}
+        _note_presence(state, now)
         return {"ok": True, "user": user, "took_over": cur.get("name") if not same else None}, None
 
     return get_usage().device_update(user, update)
@@ -5714,10 +5746,11 @@ def _features(plan):
     """What this server offers the app for this plan. Older servers send nothing.
     stop: /v1/stop ends an answer, and the user may add something to a question that is being answered.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
+    choices: it may end an answer with a few options for the user to choose from.
     past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
-    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory"]
+    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory", "choices"]
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
 
@@ -5725,7 +5758,8 @@ def _assistant_tools(features):
     """What the assistant may ask the app to run, besides the searches of this computer."""
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
-            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS)
+            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS
+            + (scope.ASK_TOOLS if "choices" in features else []))
 
 
 def _web_lookups(plan):
@@ -5778,9 +5812,9 @@ def _usable_web_answer(data, question):
 
 
 def _visible(data):
-    """The text of an answer without tool calls, else nothing."""
+    """The text of an answer without tool calls, else nothing. A question to the user is part of an answer."""
     parts = (((data.get("candidates") or [{}])[0] or {}).get("content") or {}).get("parts") or []
-    if any("functionCall" in p for p in parts):
+    if any("functionCall" in p and p["functionCall"].get("name") != scope.ASK_TOOL for p in parts):
         return ""
     return "".join(p.get("text") or "" for p in parts if not p.get("thought")).strip()
 
@@ -5846,7 +5880,7 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.ASK_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5871,7 +5905,8 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web, memory=memory,
                                         pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
-                                        long=bool(tools) and scope.THIS_CHAT_TOOL in names)
+                                        long=bool(tools) and scope.THIS_CHAT_TOOL in names,
+                                        choices=bool(tools) and scope.ASK_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
@@ -5925,8 +5960,9 @@ def _filter_reply(data, turn, tools, diagnostics=None):
         allowed = {t["name"] for group in tools or [] for t in group.get("functionDeclarations", [])}
         if any(not isinstance(c, dict) or str(c.get("name")) not in allowed for c in calls):
             return _plain_response(scope.redirect(turn.question))
-        # A tool round is not a final answer. Keep opaque provider signatures.
-        kept = [p for p in parts if "functionCall" in p or "thoughtSignature" in p]
+        # A tool round is not a final answer, unless it asks the user. Keep opaque provider signatures.
+        asks = all(c["name"] == scope.ASK_TOOL for c in calls)
+        kept = [p for p in parts if "functionCall" in p or "thoughtSignature" in p or asks and not p.get("thought")]
         result = dict(candidates[0], content=dict(content, parts=kept))
         return dict(data, candidates=[result])
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()

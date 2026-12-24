@@ -11,6 +11,7 @@ def test_mascot_mouse_and_interrupted_drag():
         pytest.skip("node unavailable")
     html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
     js = (html[html.index("function petInit()"):html.index("function petLabel()")]
+          + html[html.index("const petBusy ="):html.index("const BODY =")]
           + html[html.index("function hoopInit("):html.index("// place the brain:")]
           + html[html.index("function finishThrow("):html.index("// The championship scene")])
     subprocess.run(["node"], check=True, timeout=10, encoding="utf8", input=js + r"""

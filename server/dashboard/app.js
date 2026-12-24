@@ -4,12 +4,13 @@ const esc = value => String(value ?? "").replace(/[&<>"']/g, c => "&#" + c.charC
 const money = v => "$" + Number(v).toFixed(2);
 const cost = v => v > 0 && v < .01 ? "<$0.01" : money(v);
 const utc = ts => ts ? new Date(ts*1000).toISOString().slice(0,16).replace("T"," ") : "—";
-const titles = {home:"运营概览",users:"用户列表",events:"近期动态",billing:"付款与退款",diagnostics:"诊断中心"};
+const titles = {home:"运营概览",users:"用户列表",online:"在线情况",events:"近期动态",billing:"付款与退款",diagnostics:"诊断中心"};
 const actions = {created:"注册账号",gift:"领取新人礼包",checkout:"订阅结账",upgrade:"年付升级",refund:"订阅全额退款",feedback:"提交反馈",crash:"提交错误报告"};
 const states = {free:"免费",paid:"订阅中",admin:"管理员",comped:"赠送权益",failed:"付款异常",pending:"等待付款",ending:"订阅已结束",refunded:"订阅已全额退款",stopping:"已关续费",dispute:"争议冻结"};
 const icons = [
   "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   "M16 21v-2a6 6 0 0 0-6-6H8a6 6 0 0 0-6 6v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4q6 3 0 6 M18 14q4 1 4 7",
+  "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M12 7v5l3 2",
   "M2 12h5l3-9 4 18 3-9h5",
   "M3 5h18v14H3z M3 10h18 M7 15h3",
   "M3 3h18v14H3z M7 21h10 M12 17v4 M6 10h3l2-4 3 8 2-4h2"
@@ -35,9 +36,11 @@ function line(u,middle,end) {
   return '<'+tag+' class="item" '+(u?'data-id="'+esc(u.id)+'"':'')+'>'+identity(u)+'<span>'+middle+
     '</span><span class="end">'+end+'</span><span class="chev">'+(u?"›":"")+'</span></'+tag+'>';
 }
+// Both lists of users can show full addresses and leave some accounts out.
+const named=u=>listEmails?.[u.id]?{...u,email:listEmails[u.id]}:u;
+const listed=u=>!listEmails||Object.hasOwn(listEmails,u.id);
 function userLine(u) {
-  if(listEmails?.[u.id])u={...u,email:listEmails[u.id]};
-  return line(u,'<span class="tag '+u.plan+'">'+plan(u)+'</span> '+states[u.status],
+  return line(named(u),'<span class="tag '+u.plan+'">'+plan(u)+'</span> '+states[u.status],
     u.active.at(-1)?.slice(5) ? 'AI · '+u.active.at(-1).slice(5) : '<small>近 7 天无 AI 请求</small>');
 }
 const eventLine=e=>line(byId.get(e.id),actions[e.action],'<small>'+utc(e.ts)+'</small>');
@@ -89,6 +92,114 @@ function overview() {
     pair("本月合计",cost(models.reduce((v,m)=>v+m[1],0)))+models.map(([k,v])=>pair(k,cost(v))).join("")+
     '</section><section class="box"><h2>用户反馈</h2>'+pair("平均评分",rating)+pair("有效评分",data.stars.length)+
     '<small>取最近 '+data.reports+' 条反馈与错误报告，最多 200 条。</small></section></div>';
+}
+// When accounts were online. Their computers report every 30 seconds while DeskMemory runs, and the server
+// keeps [from, to, from, to, ...]. Days and times here are this browser's own, unlike the UTC counters.
+const DAYS=30, TODAY=DAYS-1;
+let midnights=[], firstNoted;
+const total=list=>list.reduce((n,[from,to])=>n+to-from,0);
+const clock=ts=>new Date(ts*1000).toTimeString().slice(0,5);
+const dateKey=d=>{const t=new Date(midnights[d]*1000);return [t.getFullYear(),t.getMonth()+1,t.getDate()].map(n=>String(n).padStart(2,"0")).join("-")};
+const dayName=d=>d===TODAY?"今天":d===TODAY-1?"昨天":dateKey(d).slice(5);
+function lasted(seconds) {
+  const m=Math.floor(seconds/60), h=Math.floor(m/60);
+  return !m?"不到 1 分钟":!h?m+" 分钟":h+" 小时"+(m%60?" "+m%60+" 分":"");
+}
+function when(ts) {
+  const d=midnights.findLastIndex(t=>t<=ts);
+  return (d<0?new Date(ts*1000).toLocaleDateString("sv").slice(5):dayName(Math.min(d,TODAY)))+" "+clock(ts);
+}
+function offline(u) {
+  const m=Math.max(1,Math.round((data.now-u.seen)/60));
+  return "离线 "+(m<60?m+" 分钟":m<1440?Math.floor(m/60)+" 小时":Math.floor(m/1440)+" 天");
+}
+function splitDays() {
+  const now=new Date(data.now*1000);
+  midnights=Array.from({length:DAYS+1},(_,d)=>new Date(now.getFullYear(),now.getMonth(),now.getDate()-TODAY+d)/1000);
+  for(const u of data.users){
+    u.days=Array.from({length:DAYS},()=>[]);
+    for(let i=0;i<u.times.length;i+=2){
+      const from=u.times[i], to=u.times[i+1];
+      for(let d=0;d<DAYS;d++)
+        if(from<midnights[d+1]&&to>=midnights[d])
+          u.days[d].push([Math.max(from,midnights[d]),Math.min(to,midnights[d+1])]);
+    }
+  }
+  // The server began to note the times on this day. Before it, only the last time of each account is known.
+  firstNoted=Math.min(...data.users.filter(u=>u.times.length).map(u=>u.times[0]));
+}
+const cameOn=(u,d)=>u.days[d].length>0||u.seen>=midnights[d]&&u.seen<midnights[d+1];
+// One day of one account: a bar from midnight to midnight, and the same times in words.
+function dayBar(u,d,most=99) {
+  const start=midnights[d], length=midnights[d+1]-start, list=u.days[d];
+  const x=ts=>(ts-start)/length*100;
+  const words=([from,to])=>{
+    const end=to===midnights[d+1]?"24:00":u.online&&to===u.times.at(-1)?"现在":clock(to);
+    return end===clock(from)?end:clock(from)+"–"+end;
+  };
+  const none=midnights[d]<firstNoted||cameOn(u,d)?"没有记录":"没有上线";
+  return '<span class="when"><svg class="hours" aria-hidden="true">'+
+    (d===TODAY?'<rect class="later" x="'+x(data.now).toFixed(2)+'%" width="100%" height="100%"/>':"")+
+    [25,50,75].map(n=>'<line x1="'+n+'%" x2="'+n+'%" y2="100%"/>').join("")+
+    list.map(slot=>'<rect x="'+Math.min(x(slot[0]),99.4).toFixed(2)+'%" width="'+Math.max(x(slot[1])-x(slot[0]),.6).toFixed(2)+
+      '%" height="100%"><title>'+words(slot)+' · '+lasted(slot[1]-slot[0])+'</title></rect>').join("")+
+    '</svg><small>'+(list.length>most?"… ":"")+(list.slice(-most).map(slot=>'<span>'+words(slot)+'</span>').join("　")||none)+'</small></span>'+
+    '<span class="end">'+(list.length?lasted(total(list)):"—")+'</span>';
+}
+const stateName=u=>u.online?"在线":u.seen?offline(u):"没有记录";
+function state(u) {
+  const from=u.times.at(-2);
+  return '<span class="state'+(u.online?" on":"")+'"><b><i></i>'+stateName(u)+'</b><small>'+
+    (u.online?from?when(from)+" 上线":"":u.seen?when(u.seen)+" 下线":"")+'</small></span>';
+}
+function presence(u) {
+  const days=u.days.map((list,d)=>[d,list]).filter(([,list])=>list.length).reverse();
+  const row=([d])=>'<div class="dayRow"><b>'+dayName(d)+'</b>'+dayBar(u,d)+'</div>';
+  return '<h3>在线情况</h3><div class="muted">按这台设备的时区显示</div>'+pair("现在",stateName(u))+
+    (u.times.length?pair("最近上线",when(u.times.at(-2))):"")+(u.seen&&!u.online?pair("最近下线",when(u.seen)):"")+
+    (days.length?pair("近 30 天","上线 "+days.length+" 天，平均每天 "+lasted(days.reduce((n,[,list])=>n+total(list),0)/days.length)):"")+
+    days.slice(0,7).map(row).join("")+
+    (days.length>7?'<details><summary>更早的 '+(days.length-7)+' 天</summary>'+days.slice(7).map(row).join("")+'</details>':"");
+}
+// The days to pick from on the online and the diagnostics page: [date, count or null when nothing is known].
+function dayPicker(days,height,label) {
+  const most=Math.max(1,...days.map(([,n])=>n)), today=days.at(-1)[0];
+  return '<div class="diagChart">'+days.map(([key,n])=>{
+    const h=n?Math.max(3,(height-4)*n/most):0;
+    return '<button data-day="'+key+'" aria-pressed="'+(key===pickedDay)+'"'+(n===null?" disabled":"")+' aria-label="'+key+' '+label(n)+'">'+
+      '<b>'+(n??"–")+'</b><svg width="24" height="'+height+'" aria-hidden="true"><rect x="1" y="'+(height-2-h)+'" width="22" height="'+h+'" rx="3"/></svg>'+
+      '<small>'+(key===today?"今天":key.slice(5))+'</small></button>';
+  }).join("")+'</div>';
+}
+function renderOnline() {
+  const people=data.users.filter(u=>listed(u)&&match(u)), week=midnights[DAYS-7];
+  const is={on:u=>u.online,off:u=>u.seen&&!u.online,today:u=>cameOn(u,TODAY),
+    week:u=>u.seen>=week,gone:u=>u.seen&&u.seen<week,none:u=>!u.seen};
+  const count=key=>people.filter(is[key]).length;
+  const days=midnights.slice(0,DAYS).map((_,d)=>[dateKey(d),midnights[d+1]>firstNoted?people.filter(u=>cameOn(u,d)).length:null]);
+  const yesterday=days[TODAY-1][1];
+  const picked=days.findIndex(([key])=>key===pickedDay), d=picked<0?TODAY:picked;
+  const mode=$("scope").value, order=$("order").value;
+  // Those who are online come first, the latest arrival on top. A picked day goes by its own last time.
+  const last=u=>picked<0?u.online?data.now+(u.times.at(-2)||0):u.seen||0:u.days[d].at(-1)?.[1]||u.seen;
+  const list=people.filter(u=>(!mode||is[mode](u))&&(picked<0||cameOn(u,d))).sort((a,b)=>
+    (order==="time"?total(b.days[d])-total(a.days[d]):order==="created"?b.created-a.created:0)||last(b)-last(a));
+  $("stamp").textContent="更新于 "+clock(data.now);
+  $("view").innerHTML='<div class="stats">'+
+    card("a","现在在线",count("on"),"最近 2 分钟有连接")+
+    card("b","今天上线过",count("today"),yesterday===null?"昨天还没有记录":"昨天 "+yesterday+" 人")+
+    card("c","近 7 天上线过",count("week"),"共 "+people.length+" 个账号")+
+    card("d","近 7 天没上线",count("gone"),"另有 "+count("none")+" 个没有记录")+'</div>'+
+    '<section class="box"><div class="row"><h2>每天上线人数</h2><small>点日期看当天</small></div>'+
+    dayPicker(days,64,n=>n===null?"还没有记录":"上线 "+n+" 人")+'</section>'+
+    '<section class="box"><div class="row"><h2 id="dayDetails" tabindex="-1">'+(picked<0?list.length+" 个用户 · 今天的在线时间":dayName(d)+" · "+list.length+" 人上线")+'</h2>'+
+    (picked<0?"":'<button class="link" data-day="">全部用户</button>')+'</div>'+
+    '<p class="muted">电脑开着、DeskMemory 在运行并已登录，就算在线，不代表用户正在看它的窗口。不含 iPhone。点击用户查看每天的记录。</p>'+
+    '<div class="list"><div class="item presence head"><span>用户</span><span>状态</span><span class="scale"><i>0 点</i><i>6</i><i>12</i><i>18</i><i>24</i></span><span class="end">在线时长</span><span></span></div>'+
+    (list.slice(offset,offset+size).map(u=>'<button class="item presence" data-id="'+esc(u.id)+'">'+identity(named(u))+state(u)+dayBar(u,d,4)+
+      '<span class="chev">›</span></button>').join("")||empty("没有匹配的用户"))+'</div></section>';
+  showPicked();
+  paginate(list.length);
 }
 // Closing the profile or leaving
 // the tab invalidates pending responses as well as hiding the visible address.
@@ -162,7 +273,7 @@ function profile(id) {
     (u.status==="admin"?pair("权限来源","管理员名单 · 不计入付费"):pair("账期结束",utc(u.end)))+
     (u.stopping&&u.status!=="stopping"?pair("自动续费","已关闭"):"")+pair("领取礼包",utc(u.gift))+
     (u.giftEnd?pair("礼包到期",utc(u.giftEnd)):"")+
-    '<h3>AI 使用情况</h3>'+pair("近 7 天 AI 活跃",u.active.length+" 天")+
+    presence(u)+'<h3>AI 使用情况</h3>'+pair("近 7 天 AI 活跃",u.active.length+" 天")+
     pair("最近 AI 请求日（近 7 天）",u.active.at(-1)||"—")+pair("本期套餐已用点数",u.points)+
     pair("礼包已用点数",u.giftUsed)+pair("加购剩余点数",Math.max(0,u.bought-u.spent))+pair("本月 AI 成本估算",cost(u.cost))+
     '<h3>近期记录</h3>'+ (data.events.filter(e=>e.id===id).slice(0,8).map(e=>pair(actions[e.action],utc(e.ts))).join("")||empty("暂无记录"))+
@@ -189,7 +300,7 @@ function resetList(){
 function loadList(delay=0){
   resetList();
   const reveal=$("showEmails").checked,exclude=$("exclude").value.trim();
-  if(page!=="users"||(!reveal&&!exclude))return;
+  if(!["users","online"].includes(page)||(!reveal&&!exclude))return;
   const current=listSeq;
   listNote="正在读取用户列表…";
   listTimer=setTimeout(async()=>{
@@ -223,9 +334,9 @@ const reasons={auth:"授权",permission:"权限",storage:"存储空间",rate:"�
   server:"服务端",missing:"资源缺失",invalid:"无效数据",other:"其他原因"};
 const previous={unknown:"未知",lt24h:"不足 24 小时",d1_7:"1–7 天",gt7d:"超过 7 天",never:"无备份记录"};
 const diagFilters=[["diagModule","module","全部模块"],["diagOS","os","全部系统"],["diagVersion","version","全部版本"]];
-let diagnostics, diagSeq=0, diagDate="";
+let diagnostics, diagSeq=0, pickedDay="";
 function clearDiagnostics(){
-  ++diagSeq;diagnostics=null;diagDate="";
+  ++diagSeq;diagnostics=null;pickedDay="";
   for(const [id] of diagFilters)$(id).replaceChildren();
   $("diagDays").value="7";$("diagOutcome").value="";
 }
@@ -243,7 +354,7 @@ function diagOptions(rows){
 }
 async function loadDiagnostics(){
   const current=++diagSeq, days=Number($("diagDays").value);
-  diagnostics=null;diagDate="";offset=0;render();
+  diagnostics=null;pickedDay="";offset=0;render();
   try{
     const result=await request("diagnostics?days="+days);
     if(current!==diagSeq)return;
@@ -257,23 +368,17 @@ async function loadDiagnostics(){
 }
 $("diagFilter").onchange=e=>{
   if(e.target===$("diagDays")){loadDiagnostics();return}
-  diagDate="";offset=0;render();
+  pickedDay="";offset=0;render();
 };
 $("diagReset").onclick=()=>{
   for(const [id] of diagFilters)$(id).value="";
-  $("diagOutcome").value="";diagDate="";offset=0;render();
+  $("diagOutcome").value="";pickedDay="";offset=0;render();
 };
 function diagnosticTrend(counts){
   const {today,days}=diagnostics;
   const dates=Array.from({length:days},(_,i)=>new Date(Date.parse(today)-(days-1-i)*86400000).toISOString().slice(0,10));
-  const max=Math.max(1,...counts.values());
   return '<section class="box"><div class="row"><h2>每日上报</h2><small>选日期查看明细 · UTC</small></div>'+
-    '<div class="diagChart">'+dates.map(date=>{
-      const n=counts.get(date)||0, h=n?Math.max(3,96*n/max):0;
-      return '<button data-day="'+date+'" aria-pressed="'+(date===diagDate)+'" aria-label="'+date+' 上报 '+n+' 次">'+
-        '<b>'+n+'</b><svg width="24" height="100" aria-hidden="true"><rect x="1" y="'+(98-h)+'" width="22" height="'+h+'" rx="3"/></svg>'+
-        '<small>'+(date===today?"今天":date.slice(5))+'</small></button>';
-    }).join("")+'</div></section>';
+    dayPicker(dates.map(date=>[date,counts.get(date)||0]),100,n=>"上报 "+n+" 次")+'</section>';
 }
 function diagnosticRow(r){
   let details="",tag="";
@@ -314,7 +419,7 @@ function renderDiagnostics(){
     }
   }
   const recent=date=>date?"最近上报 "+date:"暂无上报";
-  const list=rows.filter(r=>!diagDate||r.date===diagDate).sort((a,b)=>b.date.localeCompare(a.date)||b.count-a.count);
+  const list=rows.filter(r=>!pickedDay||r.date===pickedDay).sort((a,b)=>b.date.localeCompare(a.date)||b.count-a.count);
   const notice=diagnostics.truncated?'<p class="diagWarning" role="status">已达到查询上限，以下仅统计部分上报。</p>':"";
   $("view").innerHTML=notice+'<div class="stats">'+
     card("b","上报总次数",count,"当前筛选 · "+diagnostics.days+" 天")+
@@ -323,20 +428,23 @@ function renderDiagnostics(){
     card("a","Drive 重试恢复",recovered.n,recent(recovered.last))+'</div>'+
     '<div class="grid">'+diagnosticTrend(daily)+'<section class="box"><div class="row"><h2>高频模块</h2><small>前 5 项</small></div>'+
     ([...byModule].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,n])=>pair(modules[k]||k,n+" 次")).join("")||empty("暂无上报"))+
-    '</section></div><section class="box"><div class="row"><h2 id="diagDetails" tabindex="-1">'+
-    (diagDate||"每日明细")+' · '+list.length+' 组</h2>'+(diagDate?'<button class="link" data-day="">全部日期</button>':"")+'</div>'+
+    '</section></div><section class="box"><div class="row"><h2 id="dayDetails" tabindex="-1">'+
+    (pickedDay||"每日明细")+' · '+list.length+' 组</h2>'+(pickedDay?'<button class="link" data-day="">全部日期</button>':"")+'</div>'+
     '<p class="muted">按 UTC 日期和异常特征汇总。匿名上报次数为估计值，无法推算人数。Drive 结果按操作统计，清理失败不代表备份失败。</p>'+
     (list.slice(offset,offset+size).map(diagnosticRow).join("")||empty("当前范围内没有匹配的上报"))+'</section>';
+  showPicked(" · UTC");
+  paginate(list.length);
+}
+function showPicked(zone=""){
   const chart=$("view").querySelector(".diagChart");
-  if(chart.scrollWidth>chart.clientWidth)chart.previousElementSibling.querySelector("small").textContent="左右滚动选日期 · UTC";
+  if(chart.scrollWidth>chart.clientWidth)chart.previousElementSibling.querySelector("small").textContent="左右滚动选日期"+zone;
   const selected=chart.querySelector('[aria-pressed="true"]');
   chart.scrollLeft=selected?selected.offsetLeft-(chart.clientWidth-selected.clientWidth)/2:chart.scrollWidth;
-  paginate(list.length);
 }
 function go(next,query="") {
   resetSearch();page=next;offset=0;$("search").value=query;
   const filters={users:{paid:"有效付费",pro:"Pro 订阅",max:"Max 订阅",stopping:"已关续费",refunded:"订阅全额退款",admin:"管理员",comped:"赠送 Pro",free:"Free",pending:"等待付款",failed:"付款异常",dispute:"争议冻结",gift:"已领礼包",active:"AI 活跃"},
-    events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
+    online:{on:"在线",off:"离线",today:"今天上线过",week:"近 7 天上线过",gone:"近 7 天没上线",none:"没有记录"},events:actions,billing:{succeeded:"扣款成功",failed:"未成功",pending:"处理中",refund:"含退款",full:"全额退款",partial:"部分退款",dispute:"有争议"}};
   $("scope").innerHTML='<option value="">全部</option>'+Object.entries(filters[page]||{}).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("");
   loadList();
   if(page==="diagnostics")loadDiagnostics();
@@ -388,17 +496,20 @@ function render() {
   $("status").hidden=diag;
   $("diagFilter").hidden=!diag;
   $("paging").hidden=true;
-  $("userOptions").hidden=page!=="users";
+  $("userOptions").hidden=!["users","online"].includes(page);
+  $("order").hidden=page!=="online";
+  $("zone").textContent=page==="online"?"时间按这台设备的时区显示":"统计按 UTC 日历日计算";
   if(page==="home"){$("view").innerHTML=overview();return}
   if(diag){renderDiagnostics();return}
   if(listNote||exactMatch?.note){
     $("view").innerHTML='<section class="box" role="status">'+empty(listNote||exactMatch.note)+'</section>';
     return;
   }
+  if(page==="online"){renderOnline();return}
   const mode=$("scope").value;
   let list,row,note;
   if(page==="users"){
-    list=data.users.filter(u=>(!listEmails||Object.hasOwn(listEmails,u.id))&&match(u)&&(!mode||mode===u.status||
+    list=data.users.filter(u=>listed(u)&&match(u)&&(!mode||mode===u.status||
       (mode==="paid"&&u.paid)||(mode===u.plan&&(u.paid||mode==="free"))||
       (mode==="refunded"&&u.refunded)||(mode==="stopping"&&u.stopping)||
       (mode==="active"&&u.active.length)||(mode==="gift"&&u.gift))).sort((a,b)=>b.created-a.created);
@@ -436,15 +547,15 @@ $("view").onclick=e=>{
   const button=e.target.closest("button");if(!button)return;
   if(button.hasAttribute("data-day")){
     const date=button.dataset.day;
-    diagDate=diagDate===date?"":date;offset=0;render();
+    pickedDay=pickedDay===date?"":date;offset=0;render();
     if(date)$("view").querySelector('[data-day="'+date+'"]').focus({preventScroll:true});
-    else $("diagDetails").focus({preventScroll:true});
+    else $("dayDetails").focus({preventScroll:true});
   }
   if(button.dataset.id)profile(button.dataset.id);
   if(button.dataset.go)go(button.dataset.go);
 };
 $("search").oninput=searchUsers;
-$("scope").onchange=()=>{offset=0;render()};
+$("scope").onchange=$("order").onchange=()=>{offset=0;render()};
 $("prev").onclick=()=>{offset-=size;render();window.scrollTo(0,0)};
 $("next").onclick=()=>{offset+=size;render();window.scrollTo(0,0)};
 async function request(name,body) {
@@ -483,7 +594,7 @@ async function load(first=false){
     const result=await request("summary");
     if(current!==generation)return;
     const changed=data?.adminId!==result.adminId;
-    data=result;byId=new Map(data.users.map(u=>[u.id,u]));bills=null;offset=0;
+    data=result;byId=new Map(data.users.map(u=>[u.id,u]));splitDays();bills=null;offset=0;
     $("status").textContent=data.partial?"已达到查询上限，下方仅统计部分记录。":"";
     $("gate").hidden=true;$("shell").hidden=false;
     if(first||changed){

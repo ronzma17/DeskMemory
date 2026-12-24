@@ -139,6 +139,7 @@ def test_two_messages_in_a_row(chat):
     for words in ("When was lunch?", "And dinner?", "With whom?"):
         chat.box.fill(words)
         chat.box.press("Enter")
+        expect(chat.box).to_have_value("")                          # the first one goes only once the page has the list of chats
     assert order(chat) == ["me", "bot", "me more queued", "me more queued", "queueHint"]
     assert relay.began.acquire(timeout=10) and relay.asked() == ["When was lunch?"]
     chat.wait_for_timeout(500)
