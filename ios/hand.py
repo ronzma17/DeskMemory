@@ -6,10 +6,12 @@ hand.py click "TEXT|OTHER" [front] [last] [wait=S] [gone]   gone: click again if
 hand.py switch TEXT                                 the switch at the end of that row in System Settings
 hand.py asks                                        does macOS ask for the password?
 hand.py fill keys|field USER PASSWORD                fills them in there, by typing or directly
-hand.py enter                                       Return: does the question go away?
+hand.py confirm                                     OK: does the question go away?
 hand.py escape
 hand.py keys TEXT                                   only types
 hand.py size APP W H                                makes its window that big, in the corner
+hand.py front APP                                   brings its window to the front
+"=TEXT" is that text alone in its line.
 """
 import os
 import subprocess
@@ -90,7 +92,9 @@ def read(wanted, twice=False):
         best = line.topCandidates_(1)[0]
         text = str(best.string())
         for option in wanted.split("|"):
-            at = text.casefold().find(option.casefold())
+            whole = option.startswith("=")
+            option = option.removeprefix("=")
+            at = text.casefold().find(option.casefold()) if not whole or text.strip().casefold() == option.casefold() else -1
             if at >= 0:
                 part, _ = best.boundingBoxForRange_error_((at, len(option)), None)
                 (x, y), (bw, bh) = (part or line).boundingBox()
@@ -210,15 +214,24 @@ def main(what, wanted="", *options):
             print(keys(-48, 0, user, 48, 0, password))
         else:
             print(keys(0, password))
-    elif what == "enter":
-        keys(36)
-        end = time.time() + 8
-        while time.time() < end:
-            time.sleep(1)
-            if not asking():
-                print("the question is gone")
-                return True
-        print("it still asks")
+    elif what == "confirm":
+        for way in ("mouse", "button", "Return"):
+            if way == "mouse":
+                found = find("=OK|Modify Settings|Unlock", ["front", "wait=3"])
+                if found:
+                    click(*found[1:])
+            elif way == "button":
+                print(script('tell application "System Events"', 'repeat with n in {"coreautha", "SecurityAgent"}', "repeat with p in (every process whose name is (n as text))",
+                             "repeat with w in windows of p", 'click (first button of w whose name is in {"OK", "Modify Settings", "Unlock"})', "end repeat", "end repeat", "end repeat", "end tell"))
+            else:
+                print(keys(36))
+            end = time.time() + 10
+            while time.time() < end:
+                time.sleep(1)
+                if not asking():
+                    print(f"{way}: the question is gone")
+                    return True
+            print(f"{way}: it still asks")
         return False
     elif what == "escape":
         keys(53)
@@ -227,6 +240,11 @@ def main(what, wanted="", *options):
         print(script('tell application "System Events"', f'repeat with p in (every process whose name is "{wanted}")',
                      "if (count of windows of p) > 0 then", "set position of window 1 of p to {10, 34}", f"set size of window 1 of p to {{{w}, {h}}}", "end if", "end repeat", "end tell"))
         time.sleep(1.5)
+    elif what == "front":
+        print(script('tell application "System Events"', f'repeat with p in (every process whose name is "{wanted}")',
+                     "if (count of windows of p) > 0 then", "set frontmost of p to true", 'perform action "AXRaise" of window 1 of p', "end if", "end repeat", "end tell"))
+        time.sleep(1.5)
+        print("in front:", *(windows() or ["nothing"])[0])
     return True
 
 

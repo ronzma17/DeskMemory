@@ -28,12 +28,10 @@ password="maple$RANDOM"      # this Mac is thrown away after the run
 signin() {    # if macOS asks for a password: the one of the second administrator
     hand asks || return 1
     picture "password-$1"
-    local way
-    for way in keys field; do
-        hand fill $way maple "$password"
-        picture "password-$1-$way"
-        hand enter && return 0
-    done
+    hand fill keys maple "$password"
+    picture "password-$1-filled"
+    hand confirm && return 0
+    picture "password-$1-refused"
     hand escape
     return 1
 }
@@ -141,37 +139,9 @@ app=/Applications/DeskMemory.app
 spctl --status 2>&1 | grep -q enabled || sudo spctl --global-enable
 spctl --status
 spctl --assess --type execute -vv "$app"
-cat > "$tmp/net.d" <<'D'
-#pragma D option quiet
-syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
-/execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL/
-{
-    this->a = (uint8_t *)copyin(arg1, 16);
-    this->family = this->a[1];
-    printf("%Y %s %s[%d] family %d", walltimestamp, probefunc, execname, pid, this->family);
-}
-syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
-/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 2/
-{ printf(" %d.%d.%d.%d port %d", this->a[4], this->a[5], this->a[6], this->a[7], (this->a[2] << 8) | this->a[3]); }
-syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
-/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 30/
-{ printf(" %x%02x:%x%02x:%x%02x:%x%02x... port %d", this->a[8], this->a[9], this->a[10], this->a[11], this->a[12], this->a[13], this->a[14], this->a[15], (this->a[2] << 8) | this->a[3]); }
-syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
-/(execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL) && this->family == 1/
-{ printf(" %s", copyinstr(arg1 + 2)); }
-syscall::connect:entry, syscall::connect_nocancel:entry, syscall::bind:entry
-/execname == "DeskMemory" || strstr(execname, "com.apple.WebK") != NULL/
-{ printf("\n"); }
-syscall::sendto:entry, syscall::sendto_nocancel:entry
-/execname == "DeskMemory" && arg4 != 0/
-{
-    this->b = (uint8_t *)copyin(arg4, 8);
-    printf("%Y sendto %s[%d] family %d %d.%d.%d.%d port %d\n", walltimestamp, execname, pid, this->b[1], this->b[4], this->b[5], this->b[6], this->b[7], (this->b[2] << 8) | this->b[3]);
-}
-D
-sudo dtrace -s "$tmp/net.d" > "$tmp/net.txt" 2>&1 &
-tracing=$!
-ifconfig | grep -E "^[a-z]|inet "; netstat -rn -f inet | head -20
+sudo log stream --style compact --info --predicate '(process == "nehelper" OR process == "nesessionmanager" OR process == "mDNSResponder" OR process == "UserNotificationCenter" OR process == "kernel") AND (eventMessage CONTAINS[c] "deskmemory" OR eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork")' > "$tmp/asked.txt" 2>&1 &
+noting=$!
+cat /etc/hosts; hostname
 limit 90 open "$app" &        # it waits for the answer in the window that macOS shows
 opening=$!
 sleep 8
@@ -221,7 +191,7 @@ wait $opening; echo "open said: $?"
 limit 30 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
 picture open-anyway
 hand click "Open Anyway" front
-for n in 1 2 3 4; do
+for n in 1 2; do
     sleep 3
     hand windows
     picture "after-open-anyway-$n"
@@ -251,14 +221,13 @@ picture first-start
 hand windows
 look
 limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
-sudo kill $tracing; sleep 1
-echo "-- where it went:"; sort "$tmp/net.txt" | uniq -c | head -60
-sudo lsof -nP -i | grep -i -E "deskmem|COMMAND" | head -20
-echo "-- what macOS noted:"
-limit 100 sudo log show --last 3m --style compact --info --debug --predicate '(process == "nehelper" OR process == "nesessionmanager" OR process == "mDNSResponder" OR process == "UserNotificationCenter" OR process == "kernel" OR process == "DeskMemory") AND (eventMessage CONTAINS[c] "deskmemory" OR eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork")' > "$tmp/asked.txt" 2>&1
-wc -l "$tmp/asked.txt"; grep -i "local.\?network" "$tmp/asked.txt" | cut -c1-330 | head -30; grep mDNSResponder "$tmp/asked.txt" | cut -c1-330 | head -30
+sudo kill $noting; sleep 1
+echo "-- what macOS noted:"; wc -l < "$tmp/asked.txt"; cut -c1-330 "$tmp/asked.txt" | head -60
 look "Don’t Allow"                       # it should work without
-limit 60 open "$app"; sleep 4            # its window in front, as when a person clicks it
+limit 30 osascript -e 'tell application "Finder" to close every window'
+limit 60 open "$app"; sleep 4
+hand windows
+hand front DeskMemory                    # as when a person clicks its window
 picture sign-in
 hand click "Use without an account" front gone || failed+=("Use without an account")
 hand find "Record locally only" front wait=45
@@ -386,6 +355,81 @@ limit 60 open "$app"
 python "$tools/drive_intel.py" first "$tmp"
 picture next-again
 look
+
+title "Who asks about local networks"
+cat > "$tmp/calls.c" <<'C'
+#include <arpa/inet.h>
+#include <dns_sd.h>
+#include <execinfo.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define SWAP(theirs) __attribute__((used)) static struct { const void *a, *b; } swap_##theirs \
+    __attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&my_##theirs, (const void *)(unsigned long)&theirs };
+static void say(int trace, const char *fmt, ...) {
+    char line[700];
+    va_list args;
+    int n = snprintf(line, sizeof line, "[%d] ", getpid());
+    va_start(args, fmt);
+    n += vsnprintf(line + n, sizeof line - n - 1, fmt, args);
+    va_end(args);
+    if (n > (int)sizeof line - 2) n = sizeof line - 2;
+    line[n++] = '\n';
+    int fd = open("/tmp/calls.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd < 0) return;
+    write(fd, line, n);
+    if (trace) { void *at[24]; backtrace_symbols_fd(at, backtrace(at, 24), fd); }
+    close(fd);
+}
+static const char *shown(const struct sockaddr *a, socklen_t len, char *text, size_t size) {
+    char port[16] = "";
+    text[0] = 0;
+    if (!a) return "(nowhere)";
+    if (a->sa_family != AF_INET && a->sa_family != AF_INET6) return a->sa_family == AF_UNIX ? a->sa_data : "(other)";
+    getnameinfo(a, len, text, size - 8, port, sizeof port, NI_NUMERICHOST | NI_NUMERICSERV);
+    strlcat(text, " ", size); strlcat(text, port, size);
+    return text;
+}
+static int is_local(const char *name) { size_t n = name ? strlen(name) : 0; return n > 6 && (!strcasecmp(name + n - 6, ".local") || !strcasecmp(name + n - 7, ".local.")); }
+static int my_getaddrinfo(const char *host, const char *port, const struct addrinfo *hints, struct addrinfo **out) {
+    int r = getaddrinfo(host, port, hints, out);
+    char text[128];
+    say(is_local(host), "getaddrinfo %s %s -> %d %s", host ? host : "(none)", port ? port : "", r, !r && out && *out ? shown((*out)->ai_addr, (*out)->ai_addrlen, text, sizeof text) : "");
+    return r;
+}
+SWAP(getaddrinfo)
+static struct hostent *my_gethostbyname(const char *host) { struct hostent *h = gethostbyname(host); say(is_local(host), "gethostbyname %s -> %s", host, h ? h->h_name : "nothing"); return h; }
+SWAP(gethostbyname)
+static struct hostent *my_gethostbyaddr(const void *a, socklen_t len, int family) {
+    char text[64] = "";
+    inet_ntop(family, a, text, sizeof text);
+    struct hostent *h = gethostbyaddr(a, len, family);
+    say(1, "gethostbyaddr %s -> %s", text, h ? h->h_name : "nothing");
+    if (h) for (char **x = h->h_aliases; *x; x++) say(0, "    also called %s", *x);
+    return h;
+}
+SWAP(gethostbyaddr)
+static int my_connect(int fd, const struct sockaddr *a, socklen_t len) { char text[128]; int r = connect(fd, a, len); say(0, "connect %s -> %d", shown(a, len, text, sizeof text), r); return r; }
+SWAP(connect)
+static ssize_t my_sendto(int fd, const void *b, size_t n, int flags, const struct sockaddr *a, socklen_t len) { char text[128]; if (a) say(1, "sendto %s", shown(a, len, text, sizeof text)); return sendto(fd, b, n, flags, a, len); }
+SWAP(sendto)
+static DNSServiceErrorType my_DNSServiceGetAddrInfo(DNSServiceRef *ref, DNSServiceFlags f, uint32_t i, DNSServiceProtocol p, const char *host, DNSServiceGetAddrInfoReply cb, void *c) { say(is_local(host), "DNSServiceGetAddrInfo %s", host); return DNSServiceGetAddrInfo(ref, f, i, p, host, cb, c); }
+SWAP(DNSServiceGetAddrInfo)
+static DNSServiceErrorType my_DNSServiceQueryRecord(DNSServiceRef *ref, DNSServiceFlags f, uint32_t i, const char *name, uint16_t type, uint16_t cl, DNSServiceQueryRecordReply cb, void *c) { say(1, "DNSServiceQueryRecord %s type %d", name, type); return DNSServiceQueryRecord(ref, f, i, name, type, cl, cb, c); }
+SWAP(DNSServiceQueryRecord)
+C
+clang -arch x86_64 -dynamiclib -o "$tmp/calls.dylib" "$tmp/calls.c" 2>&1 | head -20
+python "$tools/drive_intel.py" quit "$tmp"
+rm -f /tmp/calls.txt
+DYLD_INSERT_LIBRARIES="$tmp/calls.dylib" "$app/Contents/MacOS/DeskMemory" > "$tmp/direct.txt" 2>&1 &
+sleep 45
+cut -c1-220 /tmp/calls.txt | head -150
+head -20 "$tmp/direct.txt"
+python "$tools/drive_intel.py" quit "$tmp"
 
 title "Result"
 if [[ ${#failed[@]} == 0 ]]; then echo "ALL FINE"; else printf 'FAILED: %s\n' "${failed[@]}"; fi
