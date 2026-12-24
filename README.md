@@ -138,9 +138,9 @@ Installed copies update themselves from the app (Settings → What's new).
 |---|---|---|---|
 | Recording, search, timeline, to-dos, screenshots, clipboard | ✓ | ✓ | ✓ |
 | AI chat, daily summaries, weekly reports | | ✓ | ✓ |
-| Credits each month | | 9,000 | 60,000 |
+| Credits each month | | 9,000 | 7, 15 or 40 times Pro |
 | Claude Opus 5.6 | | | ✓ |
-| Price | $0 | $16.99/month ($8.99 first month) | $100/month |
+| Price | $0 | $16.99/month ($8.99 first month) | $100, $200 or $500/month |
 
 After 10 minutes of total use, new users can claim **1,000 free Credits** in the
 app while signed in. Time before sign-in counts too. The gift includes AI summaries,
