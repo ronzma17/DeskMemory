@@ -2373,6 +2373,27 @@
   @keyframes blink { 50% { opacity: 0; } }
   .caret.over { position: absolute; margin-top: .3em; }               /* takes no room: the words around it stay put */
   .fadein { animation: fadeIn .3s ease-out; }
+  /* the AI lets you choose: its question and the options, at the end of the answer */
+  .pick { white-space:normal; overflow-wrap:anywhere }
+  [id^=ans] + .pick { margin-top:18px }
+  .pick > b { display:block; font-weight:750; line-height:1.5 }
+  .pick > small { display:block; margin-top:11px; color:var(--muted); font-size:12.5px }
+  .pick button { display:flex; align-items:flex-start; gap:11px; width:100%; margin-top:9px; padding:10px 12px; text-align:left;
+    font:inherit; color:var(--ink); background:var(--panel); border:1.5px solid var(--edge); border-radius:8px;
+    box-shadow:2px 2px 0 var(--hard); cursor:pointer; transition:transform .06s, box-shadow .06s }
+  .pick button:enabled:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--accent) 8%,var(--panel)); border-color:var(--accent) }
+  .pick button:enabled:active { transform:translate(2px,2px); box-shadow:none }
+  .pick button > i { flex:none; display:grid; place-items:center; width:22px; height:22px; margin-top:1px; border-radius:6px;
+    background:color-mix(in srgb,var(--accent) 13%,var(--panel)); color:var(--accent); font-style:normal; font-size:12.5px; font-weight:750 }
+  .pick button > span { flex:1; min-width:0 }
+  .pick button b { font-weight:700; line-height:1.55 }
+  .pick button em { display:inline-block; padding:1px 7px; border-radius:5px; vertical-align:1px; white-space:nowrap;
+    background:color-mix(in srgb,var(--accent) 13%,var(--panel)); color:var(--accent); font-style:normal; font-size:11.5px; font-weight:700 }
+  .pick button small { display:block; margin-top:1px; color:var(--muted); font-size:13px; line-height:1.5 }
+  .pick button:disabled { cursor:default; box-shadow:none; border-color:var(--line) }
+  .pick button:disabled:not(.on) { opacity:.6 }
+  .pick button.on { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 8%,var(--panel)) }
+  .pick button.on > i { background:var(--accent); color:var(--panel) }
 
   /* ---- projects: their list, and one project around its chats ---- */
   .pjico { --pc:#bb8aff; flex:none; width:44px; height:44px; display:grid; place-items:center; border:1.5px solid var(--edge); border-radius:11px;
@@ -7386,9 +7407,25 @@ function picOr(x, w, cls, big, scene = big ? 2 : 1) {
   return previewState(10, cls, !big);
 }
 const clean = (s) => String(s || "").replace(/\[[^\]]*#\d+[^\]]*\]/g, "").replace(/[*`#>]/g, "").trim();
+// What the AI lets you choose from is also part of its answer's text, for everything that shows only text
+// (deskmemory/choices.py). Here the end of the answer has buttons instead.
+function leadOf(x) {
+  const at = x.choices ? x.answer.lastIndexOf(`**${x.choices.question}**`) : -1;
+  return at < 0 ? x.answer : x.answer.slice(0, at).trimEnd();
+}
+function pickHtml(x, k) {
+  // What came after it settles it, unless that never reached the AI: then you can choose again.
+  const next = thread.slice(k + 1).find(y => !y.from && !y.sum && (!y.error || y.paused)), said = next && firstAsked(next).trim();
+  return `<section class="pick" aria-label="${esc(x.choices.question)}"><b>${esc(x.choices.question)}</b>
+    ${x.choices.options.map((o, i) => {
+      const mine = said === o.label || said === String(i + 1);
+      return `<button type="button" data-pick="${i}"${next ? " disabled" : ""}${mine ? ' class="on" aria-pressed="true"' : ""}><i>${mine ? "✓" : i + 1}</i><span><b>${
+        esc(o.label)}</b>${o.recommended ? `&nbsp; <em>${localPrice("Recommended", "推荐", "推薦")}</em>` : ""}${o.note ? `<small>${esc(o.note)}</small>` : ""}</span></button>`;
+    }).join("")}${next ? "" : `<small>${localPrice("Or type your own answer.", "也可以直接打字回答。", "也可以直接打字回答。")}</small>`}</section>`;
+}
 function answerHtml(r) {
   if (r.online) return esc(r.answer).replace(/\n/g,"<br>");
-  return richText(r.answer, html => html.replace(/\[([^\]]*#\d+[^\]]*)\]/g,      // not the #39 of an escaped quote
+  return richText(leadOf(r), html => html.replace(/\[([^\]]*#\d+[^\]]*)\]/g,      // not the #39 of an escaped quote
     (m, inner) => "[" + inner.replace(/(&?)#(\d+)/g, (n, amp, id) => amp ? n : `<a data-id="${id}">#${id}</a>`) + "]"));
 }
 // Ordinary answers can hold code and tables. Code is shown and copied exactly as written.
@@ -7792,7 +7829,8 @@ function turnHtml(x, k) {
   if (x.stopped && !x.answer) return mine + `<div class="bot" data-k="${k}"><div class="drewOn">${drewOn(x)}</div>
       <div class="meta">${chatStopped()}${points}</div><div class="memNoted" role="status">${memNoted(x)}</div></div>`;
   return mine + `<div class="bot" data-k="${k}">
-      <div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>${teamHtml(x)}
+      ${x.choices ? `<div class="answer">${leadOf(x) && `<div id="ans${k}">${answerHtml(x)}</div>`}${pickHtml(x, k)}</div>`
+        : `<div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>`}${teamHtml(x)}
       <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
@@ -7939,6 +7977,8 @@ function wireComposer(box) {
   $("chatScroll").onclick = (e) => {
     if (e.target.closest(".askNow")) hurry();
     const go = e.target.closest("[data-go]"); if (go) projSend(go.dataset.go, { chats: go.dataset.chats.split(" ") }).catch(showErr);
+    const pick = e.target.closest("[data-pick]"), x = pick && thread[pick.closest(".bot").dataset.k];
+    if (x) ask(x.choices.options[pick.dataset.pick].label, true).catch(showErr);      // what you are typing stays
   };
   button.onclick = (e) => {
     if (button.dataset.does !== "stop") return;
@@ -8048,8 +8088,8 @@ const inView = el => {
 function typeOut(k) {
   const el = $("ans" + k), x = thread[k]; if (!el || !x || !x.answer) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const after = el.parentNode.querySelector(".after"); if (after) after.style.display = "none";
-  const full = x.answer, step = Math.max(2, Math.ceil(full.length / 150));
+  const after = [...el.closest(".bot").querySelectorAll(".pick, .after")]; after.forEach(a => a.style.display = "none");
+  const full = leadOf(x), step = Math.max(2, Math.ceil(full.length / 150));
   let n = 0; clearInterval(typing);
   el.innerHTML = `<span class="caret"></span>`;
   typing = setInterval(() => {
@@ -8061,7 +8101,7 @@ function typeOut(k) {
       clearInterval(typing); typing = null;
       el.innerHTML = answerHtml(x);
       el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
-      if (after) { after.style.display = ""; after.classList.add("fadein"); }
+      after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
     }
   }, 16);
 }
@@ -8410,7 +8450,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (!q || document.body.classList.contains("locked")) return;
   online = !autoWeb() && !fromQuick && online && !declinesWeb(q);
   if (online && !checkWebQuery(q, fromTop)) return;
-  if (fromTop || fromQuick) leaveProject();
+  if (fromTop) leaveProject();
   if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread, project = projId();    // this chat, even if you open another one
   const web = autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off", model = chatModel();
@@ -21257,7 +21297,7 @@ const mini = (() => {
         if (noNet()) return;
         // Quick Search has no Online switch. Keep inferred web requests editable in Ask.
         if (!autoWeb() && wantsWeb(term)) { paintWebButtons(); $("q").focus(); return; }
-        newChat(); setPage("chats"); return await ask(term, true);
+        leaveProject(); newChat(); setPage("chats"); return await ask(term, true);
       }
       wideNext = true; setPage(null);
       await search(term, item?.kind === "note" ? x.key : null, data);

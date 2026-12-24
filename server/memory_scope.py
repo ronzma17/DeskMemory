@@ -268,6 +268,25 @@ LONG_CHAT_TOOLS = [
          "part": {"type": "integer", "description": "optional: which part of a long exchange, 1 = start"}}}},
 ]
 
+# What only the user can decide, the AI asks with a few options to choose from. That ends its answer: the app shows
+# them as buttons below it (deskmemory/choices.py), and what the user picks or types is the next message.
+ASK_TOOL = "ask_user"
+ASK_TOOLS = [
+    {"name": ASK_TOOL,
+     "description": "Let the user choose between 2 to 4 ways to go on. The app shows them as buttons below what you "
+                    "wrote in this reply. That ends the reply, and the label of what they pick is their next message. "
+                    "So call it last and by itself, once you have looked everything up. In the user's language.",
+     "parameters": {"type": "object", "properties": {
+         "question": {"type": "string", "description": "one short question"},
+         "options": {"type": "array", "description": "2 to 4 that really differ", "items": {
+             "type": "object", "properties": {
+                 "label": {"type": "string", "description": "the option in a few words that make sense by themselves"},
+                 "note": {"type": "string", "description": "what the user gets with it, in one short sentence"},
+                 "recommended": {"type": "boolean", "description": "true for the one you would take"}},
+             "required": ["label", "note"]}}},
+         "required": ["question", "options"]}},
+]
+
 # A chat can be part of a project (deskmemory/projects.py). What the user wrote for all chats of it and for this
 # one goes along with each question, below the app's own instructions. Long files are read on their computer.
 PROJECT_TOOL = "read_project_files"
@@ -335,9 +354,10 @@ to other chats of the project.
 - Do all of it in one answer. Where something is left open, take what makes most sense and say so in a few words.
 - Begin with the result, in two or three sentences that make sense by themselves: they are what the user sees in the
   main chat. The details come below them.
-- Ask only when you can't finish without a decision or a fact that only the user has. Then begin with that one
-  question and why it matters, give what you have so far below it, and write {ASKS} alone on the last line. The app
-  hides that line and tells the user that this chat waits for them."""}
+- Nobody waits in front of this chat, so ask less than elsewhere: only when you can't finish without a decision or a
+  fact that only the user has. Use {ASK_TOOL} for that, with what you have so far as the text of that reply. When there
+  are no options to offer, begin with the one question and why it matters, give what you have so far below it, and
+  write {ASKS} alone on the last line. The app hides that line. Either way it tells the user that this chat waits for them."""}
 _BEGIN = "They begin when your answer is done."
 _ASK_FIRST = "The app asks the user whether to start them, so say what you suggest, not that it has begun."
 _PROJECT_MOST = {"name": 80, "goal": 300, "rules": 16_000, "chat": 16_000}           # characters
@@ -496,6 +516,19 @@ before it. Go on from it as if you remembered it yourself, without mentioning a 
 the exact words matter and are not in it, call search_this_chat before you say you don't know.
 """
 
+_ASSISTANT_CHOICES = """
+Choices: when there are several good ways to go on and only the user can say which one suits them, ask with
+ask_user. Do it on your own, they needn't tell you to: for a plan, something to buy, a longer text that could
+take different directions, or a task for which several people, files or records come into question.
+- First do what doesn't depend on the answer: look things up, compare, work out the options. What the user needs
+  to know to decide goes into the text of the same reply. The options appear below it, so don't list them again.
+- Ask one question, the one that changes the result most. For the rest take what is most likely and say so.
+- Don't ask what this chat, the memories or a quick search can tell you, about small things, or whether to go on.
+  When one good answer covers it all, give that answer.
+- When the user has chosen, do it, without asking for a confirmation. When they leave it to you, take what you
+  would recommend.
+"""
+
 _ASSISTANT_FORGETS = """
 You cannot keep anything for later chats in this reply. If the user asks you to remember something, say
 that it holds for this chat, and that they can add it in Settings > General > AI memory to keep it.
@@ -522,17 +555,19 @@ learned from (off by default). Each of these has an undo or a switch. Not on iPh
 """ + PRODUCT_FACTS
 
 
-def assistant_system(today, *, records=True, web=0, pages=False, memory=None, chats=False, long=False):
+def assistant_system(today, *, records=True, web=0, pages=False, memory=None, chats=False, long=False, choices=False):
     """Instructions for the assistant policy. `records`: local tools or results are in play.
     `web`: how many searches one question may have. None: no tools in this round, so say nothing about it.
     `pages`: may it read web pages, too?
     `memory`: does it have what the user wants remembered? None: the app doesn't know about that.
-    `chats`: may it search earlier chats? `long`: the app keeps summaries of long chats."""
+    `chats`: may it search earlier chats? `long`: the app keeps summaries of long chats.
+    `choices`: can it let the user choose?"""
     text = _ASSISTANT + (_ASSISTANT_RECORDS if records else "\n\nNo search of the user's computer is "
                          "available for this reply. Never claim to have searched it.\n- Today is {today}.\n")
     online = "" if web is None else _ASSISTANT_WEB + (_ASSISTANT_PAGES if pages else "") if web else _ASSISTANT_OFFLINE
     kept = "" if memory is None else _ASSISTANT_MEMORY if memory else _ASSISTANT_FORGETS
     return (text + online + kept + (_ASSISTANT_CHATS if chats else "") + (_ASSISTANT_LONG if long else "")
+            + (_ASSISTANT_CHOICES if choices else "")
             + _ASSISTANT_HELP).replace("{today}", today).replace("{lookups}", str(web))
 
 

@@ -79,7 +79,6 @@ def test_three_chats_and_what_all_of_it_costs(team, plan, model, most):
     assert read_again(entry) < 4500
     entry = next(x for x in team.say("第5题：好", chat=team.main, web="auto")["log"] if x["tools"])
     assert not entry["dropped"] and read_again(entry) < 1500
-    print(plan, points, sum(points))
 
 
 def test_a_chat_asks_and_goes_on_with_the_answer(team):

@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 from server import memory_scope as scope
 from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 
+from . import choices
 from .addresses import Addresses
 from .crypto import _protect, _unprotect
 from .live import Cut, Live
@@ -429,6 +430,7 @@ class Answer:
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
     window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
     stopped: bool = False                                  # by the user, so the text may end in the middle or be empty
+    choices: dict = field(default_factory=dict)            # what it lets the user choose from (choices.read)
 
 
 INTERRUPTED = {"error": "the user interrupted this. See what they added"}
@@ -688,6 +690,7 @@ class Asker:
         self.addresses = Addresses()        # the web pages that came up in this chat
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
+        self.may_ask = False                # may it end its answer with a few options for the user to choose from?
         self.records = True                 # may it search this computer?
         self.project: dict | None = None    # of a chat in a project: what goes along with it (projects.brief)
         self.orders = None                  # team.Orders: what its main chat wants from the others. None: not in a project
@@ -986,6 +989,8 @@ class Asker:
         self.on_did(ans.did)
 
     def _tool_output(self, tool, args, ans, alternatives):
+        if tool == scope.ASK_TOOL:
+            return _tool_json({"error": choices.WRONG})
         if tool in scope.MEMORY_NAMES:
             self.on_stage(tool)
             args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
@@ -1135,7 +1140,7 @@ class Asker:
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
         system = (scope.assistant_system(today, records=self.records, web=web, memory=bool(self.notebook), chats=self.past_chats,
-                                         long=bool(earlier))
+                                         long=bool(earlier), choices=self.may_ask)
                   if self.assistant else SYSTEM.format(today=today))
         project = "\n\n".join(scope.project_parts(self.project)) if self.project else ""
         if project and not isinstance(self.provider, RelayProvider):       # our server adds it itself
@@ -1196,6 +1201,7 @@ class Asker:
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off", records=self.records, project=self.project, effort=self.effort,
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
+            may_ask=self.may_ask,
             orders=self.orders.state if self.orders else None,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
@@ -1220,6 +1226,7 @@ class Asker:
             self.provider.timeout = SIGN_OF_LIFE if isinstance(self.provider, RelayProvider) else LONG_WAIT
         # Continued later: go on with the memories it was asked with, if memory is still on.
         self.past_chats = self.past_chats and state.get("past_chats") is True
+        self.may_ask = self.assistant and self.may_ask and state.get("may_ask") is True
         if self.notebook and state.get("notebook"):
             self.notebook.resume(state["notebook"])
         else:
@@ -1232,7 +1239,7 @@ class Asker:
         tools = ((self.tools if self.records else [])
                  + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else []) if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
-                 + (scope.LONG_CHAT_TOOLS if long else [])
+                 + (scope.LONG_CHAT_TOOLS if long else []) + (scope.ASK_TOOLS if self.may_ask else [])
                  + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else [])
                  + (scope.TEAM_TOOLS if self.orders else []))
         self.waited = 0.0
@@ -1313,7 +1320,10 @@ class Asker:
                 reply.setdefault("role", "model")
                 contents.append(reply)
             calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
-            if not calls:
+            # A question to the user is the end of the answer, if it stands alone and can be shown.
+            asked = (choices.read(calls[0].get("args"), self.addresses.real)
+                     if self.may_ask and [c.get("name") for c in calls] == [scope.ASK_TOOL] else None)
+            if not calls or asked:
                 turn = scope.inspect_turn(contents, assistant=self.assistant)
                 # Without records or attachments the reply has no private text to mask, and
                 # masking would damage ordinary code (`password = input(...)`).
@@ -1321,12 +1331,19 @@ class Asker:
                     s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
                 if general:
                     ans.memory["general"] = True
-                text = "".join(p.get("text", "") for p in (raw if general else reply).get("parts", [])
-                               if not p.get("thought")).strip()
+                said = (raw if general else reply).get("parts", [])
+                text = "".join(p.get("text", "") for p in said if not p.get("thought")).strip()
                 if self.assistant:
                     text = text.partition(ACTIVITY_NOTE)[0].rstrip()
                 if self.notebook:
                     text, ans.used = self.notebook.finish(text, prompt)
+                if asked:
+                    args, = (p["functionCall"]["args"] for p in said if "functionCall" in p)
+                    if self.notebook and not ans.used:
+                        ans.used = self.notebook.finish(json.dumps(args, ensure_ascii=False), prompt)[1]
+                    ans.choices = choices.read(args, self.addresses.real) or asked
+                    ans.memory["asked"] = scope.ASK_TOOL           # later it sees only the text, and should ask this way again
+                    text = f"{text}\n\n{choices.words(ans.choices, self.lang)}".strip()
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
                     ans.text = self.addresses.real(_known_citations(ans.text, contents))

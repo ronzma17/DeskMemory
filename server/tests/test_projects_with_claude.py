@@ -92,7 +92,7 @@ def test_what_is_remembered_in_a_project(world):  # noqa: F811
 
 def test_what_a_question_in_a_project_costs(world):  # noqa: F811
     """With instructions of 600 characters. The stand-in for Claude answers with 500 tokens."""
-    for plan, model, most in (("max", OPUS, 60), ("pro", SONNET, 30)):
+    for plan, model, most in (("max", OPUS, 66), ("pro", SONNET, 33)):
         world.plan(plan)
         world.clock.now += 2 * 86400                    # nothing is in the cache any more
         plain = [world.say(f"第{i}题", chat=plan) for i in (1, 2)]

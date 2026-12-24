@@ -5219,13 +5219,14 @@ def _features(plan):
     """What this server offers the app for this plan. Older servers send nothing.
     stop: /v1/stop ends an answer, and the user may add something to a question that is being answered.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
-    past_chats: it may search the earlier chats. projects: a chat may bring the instructions of its project and
-    say how long the AI thinks. RELAY_PROJECTS=0 turns that off. team: the main chat of a project may give work to
-    others. RELAY_TEAM=0 turns only that off."""
+    choices: it may end an answer with a few options for the user to choose from.
+    projects: a chat may bring the instructions of its project and say how long the AI thinks. RELAY_PROJECTS=0 turns
+    that off. team: the main chat of a project may give work to others. RELAY_TEAM=0 turns only that off.
+    past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
     projects = env("RELAY_PROJECTS", "1") != "0"
-    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory"]
+    return (["assistant", "stop"] + (["auto_web"] if _claude_search() else []) + ["memory", "choices"]
             + (["projects"] if projects else []) + (["team"] if projects and env("RELAY_TEAM", "1") != "0" else [])
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
@@ -5235,6 +5236,7 @@ def _assistant_tools(features):
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
             + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS
+            + (scope.ASK_TOOLS if "choices" in features else [])
             + (scope.PROJECT_TOOLS if "projects" in features else []) + (scope.TEAM_TOOLS if "team" in features else []))
 
 
@@ -5295,9 +5297,9 @@ def _usable_web_answer(data, question):
 
 
 def _visible(data):
-    """The text of an answer without tool calls, else nothing."""
+    """The text of an answer without tool calls, else nothing. A question to the user is part of an answer."""
     parts = (((data.get("candidates") or [{}])[0] or {}).get("content") or {}).get("parts") or []
-    if any("functionCall" in p for p in parts):
+    if any("functionCall" in p and p["functionCall"].get("name") != scope.ASK_TOOL for p in parts):
         return ""
     return "".join(p.get("text") or "" for p in parts if not p.get("thought")).strip()
 
@@ -5366,7 +5368,7 @@ def _memory_request(upstream, tz, features=(), lookups=0, project=None):
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.ASK_TOOLS + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5398,7 +5400,8 @@ def _memory_request(upstream, tz, features=(), lookups=0, project=None):
         system = scope.assistant_system(today, records=records, web=web, memory=memory,
                                         pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
-                                        long=bool(tools) and scope.THIS_CHAT_TOOL in names)
+                                        long=bool(tools) and scope.THIS_CHAT_TOOL in names,
+                                        choices=bool(tools) and scope.ASK_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     if project is not None:
         if "projects" not in features:
@@ -5459,8 +5462,9 @@ def _filter_reply(data, turn, tools, diagnostics=None):
         allowed = {t["name"] for group in tools or [] for t in group.get("functionDeclarations", [])}
         if any(not isinstance(c, dict) or str(c.get("name")) not in allowed for c in calls):
             return _plain_response(scope.redirect(turn.question))
-        # A tool round is not a final answer. Keep opaque provider signatures.
-        kept = [p for p in parts if "functionCall" in p or "thoughtSignature" in p]
+        # A tool round is not a final answer, unless it asks the user. Keep opaque provider signatures.
+        asks = all(c["name"] == scope.ASK_TOOL for c in calls)
+        kept = [p for p in parts if "functionCall" in p or "thoughtSignature" in p or asks and not p.get("thought")]
         result = dict(candidates[0], content=dict(content, parts=kept))
         return dict(data, candidates=[result])
     text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
