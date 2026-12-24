@@ -172,6 +172,11 @@ def _name(conn: str, ref: str) -> str:
     return "m" + hashlib.sha256(f"{conn} {ref}".encode()).hexdigest()[:6]
 
 
+def _short(app) -> str:
+    """"QQ Mail", "QQ邮箱" and "qq" are the same one. "Email" is all of them."""
+    return re.sub(r"e?mails?|inbox|邮[箱件]|郵[箱件]|信箱", "", re.sub(r"[\W_]", "", str(app or "").lower()))
+
+
 def _clock(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M") if ts > 86400 else ""
 
@@ -278,10 +283,10 @@ class Lookup:
 
     def _where(self, args: dict) -> list[str]:
         """The connections that a search is for."""
-        app = re.sub(r"\W|mail", "", str(args.get("app") or "").lower())
+        app = _short(args.get("app"))
         only_mail = args.get("from") or args.get("unread") is True or not str(args.get("query") or "").strip()       # Notion has none of that
         return [id for id, x in self.rows.items() if (x["source"] in MAIL or not only_mail)
-                and (not app or app in (x["source"], re.sub(r"\W|mail", "", scope.APPS[x["source"]].lower())))]
+                and (not app or app in (x["source"], _short(scope.APPS[x["source"]])))]
 
     def search(self, args: dict, mask=str) -> dict:
         """The answer to the AI's search. mask: what every text goes through before the AI gets it."""

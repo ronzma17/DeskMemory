@@ -25,7 +25,7 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):                                                                    # noqa: N802
         here = self.server.notion.site
-        if self.path == "/mcp/.well-known/oauth-protected-resource":
+        if self.path == "/.well-known/oauth-protected-resource":
             return self.reply(200, {"resource": f"{here}/mcp", "authorization_servers": [here]})
         if self.path == "/.well-known/oauth-authorization-server":
             return self.reply(200, {f"{x}_endpoint": f"{here}/{path}" for x, path in (

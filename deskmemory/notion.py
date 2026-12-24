@@ -30,7 +30,7 @@ class Notion(accounts.Open):
 
     def addresses(self) -> dict:
         try:
-            at = accounts.ask(f"{HERE}/mcp/.well-known/oauth-protected-resource")["authorization_servers"][0]
+            at = accounts.ask(f"{HERE}/.well-known/oauth-protected-resource")["authorization_servers"][0]
         except (urllib.error.HTTPError, ValueError, KeyError, IndexError, TypeError):
             at = HERE
         return accounts.ask(at.rstrip("/") + "/.well-known/oauth-authorization-server")
@@ -44,7 +44,8 @@ class Notion(accounts.Open):
         try:
             if at := self.addresses().get("revocation_endpoint"):
                 urllib.request.urlopen(urllib.request.Request(at, urllib.parse.urlencode({
-                    "token": login["refresh"] or login["access"], "client_id": login["client"]}).encode()), timeout=15).close()
+                    "token": login["refresh"] or login["access"], "client_id": login["client"]}).encode(),
+                    {"User-Agent": f"DeskMemory/{__version__}"}), timeout=15).close()
         except (OSError, ValueError, KeyError):
             pass
 
@@ -134,7 +135,7 @@ class Pages:
     def search(self, words: str) -> dict:
         """{"found": how many, "items": [...], the best first}"""
         if not words:
-            return {"found": 0, "items": []}               # it has no list of the latest pages
+            return {"found": 0, "items": []}
         rows = []
         for x in self._tool("notion-search", {"query": words, "query_type": "internal"}).get("results") or []:
             url = str(x.get("url") or "")
