@@ -36,7 +36,7 @@ def box(monkeypatch, kind, folders=None, address="mia@example.com", **more):
 
 
 def titles(found):
-    return [m["title"] for m in found["mails"]]
+    return [m["title"] for m in found["items"]]
 
 
 def test_the_gmail_way(monkeypatch):
@@ -45,7 +45,7 @@ def test_the_gmail_way(monkeypatch):
                                             "[Gmail]/All Mail": ("\\All \\HasNoChildren", mails), "[Gmail]/Trash": ("\\Trash", [])})
     found = mb.search("合同")
     assert found["found"] == 2 and titles(found) == ["Re: 合同第二版", "合同第二版"]
-    first = found["mails"][1]
+    first = found["items"][1]
     assert first["from"] == "林清 <linqing@example.com>" and first["unread"] and first["text"].startswith("合同改好了")
     assert first["url"] == f"https://mail.google.com/mail/?authuser=mia%40example.com#all/{mails[3].thread:x}"
     assert titles(mb.search("合同", sender="林清")) == ["合同第二版"]
@@ -73,14 +73,14 @@ def test_the_others(monkeypatch, kind):
     # Only one of these servers finds the word in the text of a mail.
     assert titles(found) == (["合同第二版", "Kitchen"] if kind == "icloud" else ["合同第二版"])
     assert "latest" not in found                                     # all the mails were looked through
-    assert found["mails"][0]["text"].startswith("合同改好了") and "url" not in found["mails"][0]
+    assert found["items"][0]["text"].startswith("合同改好了") and "url" not in found["items"][0]
     assert titles(mb.search("房租")) == ["房租", "一月的房租"]
     assert titles(mb.search("房租", sender="陈先生")) == ["一月的房租"]
     assert titles(mb.search(sender="me")) == ["房租"]
     assert titles(mb.search(unread=True)) == ["合同第二版", "Your appointment"]
     assert titles(mb.search(since=NOW - 10 * DAY, until=NOW - 2 * DAY)) == ["Your appointment", "Kitchen", "Insurance certificate"]
     assert titles(mb.search("certificate appointment")) == ["Your appointment", "Insurance certificate"]
-    assert mb.search("nothing like it") == {"found": 0, "mails": []}
+    assert mb.search("nothing like it") == {"found": 0, "items": []}
     assert not any(c.startswith(f"EXAMINE {x}") for c in server.said for x in (BIN, JUNK))
     assert server.logins == 1
     mb.close()
@@ -91,7 +91,7 @@ def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
     server, mb = box(monkeypatch, "163", {"INBOX": ("", many)})
     found = mb.search("offer")
     assert found["found"] == mailbox.LATEST == found["latest"] and titles(found)[0] == "Offer 899"
-    assert mb.search("Offer 7")["mails"] == [] or "latest" in mb.search("Offer 7")
+    assert mb.search("Offer 7")["items"] == [] or "latest" in mb.search("Offer 7")
     mb.close()
 
 
@@ -106,7 +106,7 @@ def test_a_slow_search_for_words_does_not_lose_the_rest(monkeypatch):
 
 def test_reading_a_mail(monkeypatch):
     server, mb = box(monkeypatch, "icloud", users={"mia": "secret-key"})
-    by_title = {m["title"]: m["ref"] for m in mb.search(since=NOW - 60 * DAY)["mails"]}
+    by_title = {m["title"]: m["ref"] for m in mb.search(since=NOW - 60 * DAY)["items"]}
     m = mb.read(by_title["Insurance certificate"])
     assert m["files"] == ["certificate.pdf", "保险单.pdf"] and m["text"] == "Hi Mia, the certificate is attached." and not m["cut"]
     m = mb.read(by_title["Your appointment"])
