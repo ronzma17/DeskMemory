@@ -54,7 +54,7 @@ python -m PyInstaller --clean --onedir --windowed --name DeskMemory ${identity:+
     --hidden-import keyring.backends.macOS --hidden-import pystray._darwin \
     --hidden-import server.memory_scope \
     --hidden-import PIL.WebPImagePlugin --hidden-import PIL.AvifImagePlugin \
-    --hidden-import webview.platforms.cocoa --hidden-import PyObjCTools.AppHelper \
+    --hidden-import EventKit --hidden-import webview.platforms.cocoa --hidden-import PyObjCTools.AppHelper \
     --collect-data opencc --collect-data webview "$PWD/packaging/launcher.py"
 app="$work/dist/DeskMemory.app"
 python - "$app/Contents/Info.plist" <<'PY'
@@ -67,12 +67,14 @@ version=__version__.split("-")[0]
 info.update(LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
             CFBundleShortVersionString=version, CFBundleVersion=version,
             NSScreenCaptureUsageDescription="Save and search screen history on this Mac.",
-            NSDownloadsFolderUsageDescription="Save screenshots you choose to download.")
+            NSDownloadsFolderUsageDescription="Save screenshots you choose to download.",
+            NSRemindersFullAccessUsageDescription="Copy your open reminders into DeskMemory and keep the copy up to date. Your reminders are not changed.",
+            NSCalendarsFullAccessUsageDescription="Show your calendar in DeskMemory and keep it up to date. Your calendar is not changed.")
 p.write_bytes(plistlib.dumps(info))
 PY
 # PyInstaller signs nested binaries first. Reseal the outer bundle after plist edits.
 if [[ "$mode" == --release ]]; then
-    codesign --force --options runtime --timestamp --sign "$identity" "$app"
+    codesign --force --options runtime --timestamp --entitlements "$PWD/packaging/macos/entitlements.plist" --sign "$identity" "$app"
     codesign --verify --deep --strict "$app"
     # Staple the app itself too. The in-app updater copies it out of the DMG.
     ditto -c -k --keepParent "$app" "$work/submit.zip"
@@ -108,7 +110,7 @@ CHECK
     echo "Notarized disk image and checksum ready in $out"
     exit 0
 fi
-codesign --force --sign - "$app"
+codesign --force --sign - --entitlements "$PWD/packaging/macos/entitlements.plist" "$app"
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"
 if [[ "$mode" == --pair-test ]]; then

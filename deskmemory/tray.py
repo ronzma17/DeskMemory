@@ -423,6 +423,86 @@ def pause_text(paused: bool, lang: str, key: str) -> tuple[str, str]:
     return body.format(key), title
 
 
+# 12-23: what the icon says when you point at it (English, Simplified, Traditional), in the
+# words the app's pages already use. The long names are the recorder's own status, see recorder.py.
+WINDOW_SKIPPED = ("Skips screenshots and OCR while this window is in front",
+                  "这个窗口在前台时，跳过截图和文字识别", "這個視窗在前景時，略過截圖和文字辨識")
+HOVER_SAY = {
+    "colon": (": ", "：", "："),
+    "off": ("Recording off", "录制未开启", "錄製未開啟"),
+    "paused": ("Paused", "已暂停", "已暫停"),
+    "recording": ("Recording", "正在录制", "正在錄製"),
+    "kept": ("{0} kept since it started", "本次启动以来存了 {0} 屏", "本次啟動以來存了 {0} 屏"),
+    "safe": ("Safe mode", "安全模式", "安全模式"),
+    "recording, slower: on battery": (
+        "Battery power detected. Taking fewer screenshots",
+        "检测到电脑正在用电池，已减少截图次数", "偵測到電腦正在使用電池，已減少截圖次數"),
+    "recording, slower: battery low": (
+        "Battery at 20% or less. Taking fewer screenshots",
+        "检测到电量只剩 20% 或更少，已减少截图次数", "偵測到電量只剩 20% 或更少，已減少截圖次數"),
+    "recording, slower: something is full screen": (
+        "Full-screen app detected. Taking fewer screenshots",
+        "检测到有应用全屏显示，已减少截图次数", "偵測到有應用程式全螢幕顯示，已減少截圖次數"),
+    "recording, slower: high CPU usage": (
+        "High CPU usage detected. Taking fewer screenshots",
+        "检测到电脑 CPU 占用较高，已减少截图次数", "偵測到電腦 CPU 使用率偏高，已減少截圖次數"),
+    "recording, slower: slower response detected": (
+        "Slower response detected. Taking fewer screenshots",
+        "检测到响应变慢，已减少截图次数", "偵測到反應變慢，已減少截圖次數"),
+    "not capturing": ("Screenshots paused", "已暂停截图", "已暫停截圖"),     # any reason not listed below
+    "not capturing: high CPU usage": (
+        "High CPU usage detected. Screenshots paused",
+        "检测到电脑 CPU 占用过高，已暂停截图", "偵測到電腦 CPU 使用率過高，已暫停截圖"),
+    "not capturing: the disk is almost full": (
+        "Your drive is almost full. Screenshots paused",
+        "检测到磁盘快满了，已暂停截图", "偵測到磁碟快滿了，已暫停截圖"),
+    "not capturing: a game is in front": (
+        "Screenshots pause when a game is detected", "识别到游戏时会暂停截图", "識別到遊戲時會暫停截圖"),
+    "not capturing: something is full screen": (
+        "No recording in full screen; resumes automatically on exit",
+        "全屏期间不记录，退出全屏后自动恢复", "全螢幕期間不記錄，退出全螢幕後自動恢復"),
+    "not capturing: storage cleanup": ("Cleaning up…", "正在清理…", "正在清理…"),
+    "not capturing: allow Screen Recording in System Settings, then reopen DeskMemory if needed": (     # Mac
+        "Allow screen recording to start recording", "需要屏幕录制权限才能开始记录", "需要螢幕錄製權限才能開始記錄"),
+    "not capturing: private browser window": (
+        "InPrivate and Incognito windows aren't recorded",
+        "不录制 InPrivate、无痕等隐私窗口", "不錄製 InPrivate、無痕等隱私視窗"),
+    "not capturing: password manager": ("Skips password managers", "不录密码管理器", "不錄密碼管理器"),
+    "not capturing: excluded window": WINDOW_SKIPPED,
+    "not capturing: DeskMemory's own window": WINDOW_SKIPPED,
+    "not capturing: browser title unavailable": WINDOW_SKIPPED,
+    "not capturing: app identity unavailable": WINDOW_SKIPPED,
+}
+
+
+def hover_text(name: str, settings, control, enabled: bool, failed: bool) -> str:
+    """What the icon says when you point at it: "DeskMemory: Recording · 12 kept since it started"."""
+    lang, status = settings.ui_lang, control.status
+
+    def say(key: str) -> str:
+        en, hans, hant = HOVER_SAY[key]
+        return {"zh-Hans": hans, "zh-Hant": hant}.get(lang, en)
+
+    if failed:
+        return STOPPED.get(lang, STOPPED["en"])[0]
+    kept = say("kept").format(f"{control.kept:,}")
+    if not enabled:
+        parts = [say("off")]
+    elif control.paused.is_set():
+        parts = [say("paused"), kept]
+    elif status.startswith("not capturing"):
+        parts = [say(status if status in HOVER_SAY else "not capturing"), kept]
+    elif status.startswith("recording"):
+        parts = [say("recording"), kept]
+        if status != "recording" and status in HOVER_SAY:
+            parts.append(say(status))         # why it takes fewer
+    else:
+        parts = []                            # just started: only the name
+    if settings.safe_mode:
+        parts.append(say("safe"))
+    return name + (say("colon") + " · ".join(parts) if parts else "")
+
+
 def remind_text(due: list[dict], lang: str) -> tuple[str, str]:
     """(message, title) for the corner notice: the first one or two, then "+ n more"."""
     title, more = REMIND.get(lang, REMIND["en"])
@@ -631,14 +711,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         return load_settings(cfg.data_dir).safe_mode
 
     shown: list = [None, 0]  # the state the icon shows now, and at what size
-    in_menu: list = [None]   # (safe mode, paused) as the right-click menu last showed them
+    in_menu: list = [None]   # (safe mode, recording on, paused, language) as the right-click menu last showed them
 
     def refresh(icon) -> None:
-        safe = safe_now()
+        settings = load_settings(cfg.data_dir)
+        safe = settings.safe_mode
         # Windows builds the menu once and keeps it: the tick next to "Safe mode" (and
-        # "Pause" / "Resume") didn't follow a change made in the app (12-09). Rebuild it when
-        # either changed, from anywhere: the app, this menu, or `safe on` in a terminal.
-        now = (safe, control.paused.is_set())
+        # "Pause" / "Resume") didn't follow a change made in the app (12-09), nor did its
+        # language, nor recording turned off during a pause (12-23). Rebuild it when any of
+        # them changed, from anywhere: the app, this menu, or `safe on` in a terminal.
+        now = (safe, gate.enabled, control.paused.is_set(), settings.ui_lang)
         if now != in_menu[0]:
             in_menu[0] = now
             try:
@@ -653,10 +735,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         elif brainicon_size() != shown[1]:      # scaling changed in Settings: redraw at the new size
             shown[1] = brainicon_size()
             show_state(icon, None, st)
-        mode = "safe mode" if safe else "normal mode"
-        title = (name + ": " + (error[0] if error else
-                 f"{control.status} ({mode}), {control.kept} kept this session"))
-        icon.title = title[:120]  # Windows allows at most 127 characters here
+        title = hover_text(name, settings, control, gate.enabled, bool(error))
+        icon.title = title[:127]  # the most Windows allows here
 
     # -- menu actions (pystray calls them with (icon, item)) --
     def toggle_pause(icon, item) -> None:
@@ -702,6 +782,12 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         def consent_changed(self):
             gate.refresh()
             refresh(icon)
+
+        def language_changed(self):
+            try:
+                refresh(icon)     # the menu in the new language now, not at the next look
+            except Exception:
+                pass              # the language is saved either way
 
         def pause(self, on: bool, *, reason: str = "manual") -> None:
             if gate.pause(on, reason=reason):
@@ -830,23 +916,21 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     def pause_label(item):
         if not gate.enabled:
             return tool_label("Recording off · Open DeskMemory", "录制未开启 · 打开 DeskMemory", "錄製未開啟 · 開啟 DeskMemory")(item)
-        if sys.platform != "darwin":
-            return "Resume recording" if control.paused.is_set() else "Pause recording"
         if control.paused.is_set():
             return tool_label("Resume recording", "继续录制", "繼續錄製")(item)
         return tool_label("Pause recording", "暂停录制", "暫停錄製")(item)
 
     menu = pystray.Menu(
-        pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name) if sys.platform == "darwin" else "Open " + name, open_ui, default=True),  # = left-click
-        pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋") if sys.platform == "darwin" else "Quick Search", lambda icon, item: show_mode("mini")),
+        pystray.MenuItem(tool_label("Open " + name, "打开 " + name, "開啟 " + name), open_ui, default=True),  # = left-click
+        pystray.MenuItem(tool_label("Quick Search", "快速搜索", "快速搜尋"), lambda icon, item: show_mode("mini")),
         pystray.MenuItem(pause_label, toggle_pause),
-        pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式") if sys.platform == "darwin" else "Safe mode", toggle_safe, checked=lambda item: safe_now()),
+        pystray.MenuItem(tool_label("Safe mode", "安全模式", "安全模式"), toggle_safe, checked=lambda item: safe_now()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(tool_label("iPhone Transfer", "iPhone 快传", "iPhone 快傳"), lambda icon, item: show_mode("phone")),
         *([pystray.MenuItem(tool_label("Take a screenshot", "截图", "截圖"), snip_now),
            pystray.MenuItem(tool_label("Clipboard", "剪贴板", "剪貼簿"), open_clips)] if sys.platform in ("win32", "darwin") else []),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name) if sys.platform == "darwin" else "Quit " + name, quit_),
+        pystray.MenuItem(tool_label("Quit " + name, "退出 " + name, "結束 " + name), quit_),
     )
     from .tray_menu import icon_class
     icon = icon_class(pystray.Icon)(name, make_icon("paused", brainicon_size()), name, menu)
@@ -870,7 +954,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     def reminders() -> None:
         """12-10: a to-do with a date (and time) pops up in the corner when its time comes,
         once (a new time, e.g. "remind me in 1 hour", pops up again)."""
-        from . import diary
+        from . import diary, outside
         from .store import Store
         st = None
         while not control.stop.wait(REMIND_SEC):
@@ -880,7 +964,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 if busy_now():           # a presentation, a full-screen video, a meeting: later
                     continue
                 with st.lock:
-                    due = diary.due_now(st)
+                    due = [o for o in diary.due_now(st) if not outside.told_there(st, o)]
                     if not control.paused.is_set() and not safe_now():    # "when…": only from what's being recorded
                         due += [{**o, "when_hit": True} for o in diary.when_check(st)]
                     else:

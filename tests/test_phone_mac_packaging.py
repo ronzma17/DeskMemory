@@ -87,7 +87,7 @@ def test_pair_build_runs_without_developer_credentials(mac_build, args):
     assert result.returncode == 0, (result.stderr, log)
     assert "--runtime-hook " + str(work / "packaging/macos/pairtest_runtime.py") in log
     assert "--codesign-identity" not in log and "security " not in log
-    assert "codesign --force --sign - " in log
+    assert "codesign --force --sign - --entitlements " in log
     assert "codesign --verify --deep --strict" in log
     assert "xcrun " not in log and "hdiutil " not in log and "ditto -c" not in log
     assert "DeskMemory-PairTest" in result.stdout

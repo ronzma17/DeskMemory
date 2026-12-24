@@ -75,7 +75,7 @@
 
 以下英文说明可填入审核备注。另在 App Store Connect 的登录信息栏提供专用审核账号。真实配对需要支持 iPhone 同步的桌面版，切勿提交个人账号、配对码或私人记录。
 
-> On first launch, tap “Got it” if prompted. In Transfer, tap “Explore with sample data.” No pairing or sign-in is required for this walkthrough. Preview “Power bill.jpg” or “Study notes.txt.” Open Messages, the second tab, to try a local sample message. In Search & Ask, search for “87.40” and open “November power bill.” In Ask AI, choose “What did I work on today?” and send it. Sample answers run locally. Open Library to browse the sample records. To leave, tap the gear in Library and select “Exit demo.”
+> On first launch, tap “Got it” if prompted. In Transfer, tap “Explore with sample data.” No pairing or sign-in is required for this walkthrough. Preview “Power bill.jpg” or “Study notes.txt.” Open Messages, the second tab, to try a local sample message. In Search & Ask, search for “87.40” and open “November power bill.” In Ask AI, choose “What did I work on today?” and send it. Sample answers run locally. Open Library to browse the sample records. In Settings, “Reminders and calendar” shows how they are sent to the computer. The demo uses sample data and doesn’t ask for access. To leave, tap the gear in Library and select “Exit demo.”
 >
 > Live transfers require a paired computer and Google Drive. You can sign in separately under Settings → DeskMemory account without pairing. The Delete account option appears here after sign-in. It requires a code sent to the account email and a final confirmation. Removing an offline copy only clears data on this iPhone.
 
@@ -136,6 +136,18 @@
 - 两端只交换加密的待办列表和待确认操作，独立于定期的记录副本。手机收到电脑确认后才清除已送达的操作。重新扫码时使用同一台电脑的原配对可恢复授权。有未同步的更改时，请勿删除手机离线副本。
 - 电脑每次最多提供 100 条可同步待办（总计不超过 2 MiB），优先包含今天、逾期和近期变动的项目，未确认的新增项目仍保留在手机上。不同字段的改动可以合并，同一字段以电脑最后处理的修改为准。已删除的项目不会被迟到的编辑或重复发送的新增操作恢复。
 
+## 导入提醒事项和日历
+
+更新电脑和 iPhone 两端。配对后，手机会自动打开 **带到电脑上**。点 **一键导入**，系统询问时允许访问，这台 iPhone 上的提醒事项和日历就会传到电脑，在电脑的「待办」里查看。以后可以从 **设置 → 提醒事项和日历** 进入。在电脑的导入窗口里点 iPhone 旁的「导入」，手机下次打开时也会显示这个页面。
+
+- 提醒事项导入全部未完成的，包括备注、日期、时间、优先级和常见的重复规则。日历导入过去 1 年到未来 1 年的日程，已取消、已拒绝和没有名称的除外。iPhone 里添加的 iCloud、Google、Outlook 等账号都包括在内。标签、旗标、图片和「提醒事项」里填的网址不会导入，因为苹果不让其他应用读取。
+- 只从 iPhone 传到电脑，原来的内容不会改动。每次打开并解锁 DeskMemory 时检查一次，有变化才上传。在提醒事项里完成的，电脑上也会打勾。手机退到后台后不更新。
+- 电脑上的 DeskMemory 运行并解锁后才能收到。手机显示「等电脑收到」时可以关掉页面，电脑下次打开后自动接收。
+- 只允许访问其中一项时，就只导入那一项。可以在 iPhone 的 **设置 → DeskMemory** 里更改。
+- 在手机或电脑上点「停止更新」，已经导入的内容会保留。在电脑上点「撤销」会删除导入的内容，你改过的待办会留下。
+- Mac 和 iPhone 都导入了同一条提醒或日程时，只保留一份。
+- 一次最多上传 2 MiB（压缩后）。日程太多时，优先保留离今天最近的。
+
 ## 在外面能做什么
 
 | 功能 | 电脑关机、手机断网 | 联网后 |
@@ -156,6 +168,7 @@
 - 同步记录使用独立随机密钥和 AES-GCM 加密。密钥保存在手机本机钥匙串。**不要转发配对二维码**。能同时获得二维码和副本的人可以读取记录。
 - 文件和文件名在上传前加密，大小和传输时间可能可见。电脑端发往 iPhone 的临时云端副本由仍在运行且已连接的电脑清理，满 7 天后进入清理范围。手机发来的云端文件在电脑保存成功后删除。停止同步不会自动清除云端已有数据。电脑发送队列在本机保存临时原件，上传确认或手动停止同步后清理。接收文件夹保留原件，请自行管理。
 - 电脑删除的记录会在下一次成功导出和手机刷新后从当前副本消失。停止同步、退出登录或断开连接不会远程擦除旧副本。需要清除时，电脑点「停止同步」，iPhone 进入「设置 → DeskMemory 账号 → 删除离线副本」并确认。按需清理云盘上的副本、历史版本与收发文件。
+- 提醒事项和日历只在你点「一键导入」并在系统里允许后才读取。内容在手机上用配对密钥加密，经你自己的 Google Drive 传到电脑。DeskMemory 在手机上只记数量、时间和一个用来判断有没有变化的校验值。停止更新后，云端的当前文件会换成不含内容的标记。
 - 手机长期离线时，电脑无法撤回它已有的内容。不要把含隐私记录的手机交给不受信任的人。
 
 ## 开发者测试
@@ -222,7 +235,7 @@ cd "$HOME/DeskMemory-DriveTest" && open ios/DeskMemory.xcodeproj
 - 在确认候选版本包含现有运营后台、管理员权益和账单逻辑后，从干净的 `server/` 目录部署带标签的零流量版本。用标签地址访问 `GET /v1/login/google/status`，确认 `desktop` 和 `iphone` 都为 `true`。404 表示该版本没有这个检查接口。该接口只反映配置，不代替 Google 授权和真机验收。
 - 核对候选版 `/admin` 可打开、未登录的 `/v1/me` 仍返回 401。正式地址上线后，再用同一 Google 账号分别登录电脑端和 iPhone，确认用量一致、原 Google Drive 连接可用。不要把 Google 登录令牌、配对码或服务器配置发到聊天中。
 
-**下载二维码**　上架前，电脑首次打开 iPhone 页仅显示介绍。确认 App Store 页面公开可用后，将 `deskmemory/phone_sync.py` 的 `APP_STORE_ID` 设为商店数字 ID 再构建桌面端。介绍中的下载码只会指向 App Store，可用系统相机扫描。应用内扫码按钮仅用于电脑配对。
+**下载二维码**　上架前，电脑首次打开 iPhone 页仅显示介绍。确认 App Store 页面公开可用后，将 `deskmemory/phone_sync.py` 的 `APP_STORE_ID` 设为商店数字 ID 再构建桌面端。介绍中的下载码只会指向 App Store，可用系统相机扫描。导入窗口里的 iPhone 也从这时起对所有人显示，在这之前只有连接过 iPhone 的电脑会显示。应用内扫码按钮仅用于电脑配对。
 
 若 Google 项目仍处于 Testing 状态，请确认登录邮箱已列入测试用户。电脑和手机使用属于同一个 Google Cloud 项目的两个 OAuth 客户端。切换账号前先等发送队列清空，停止同步会清除本机未上传的临时副本。
 

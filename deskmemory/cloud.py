@@ -81,8 +81,8 @@ def finish_unpack(data_dir: Path, master: bytes, r: dict, token: str | None = No
 USER_CHANGED = "user_changed_at"   # 12-10: set by triggers in store.py / uploads.py
 
 NOTICE = """Convenient mode - please read:
-  * Your data is backed up every day to a hidden DeskMemory folder in YOUR Google
-    Drive (a few hundred MB, encrypted; uses your Drive space).
+  * Your data is backed up every 30 minutes to a hidden DeskMemory folder in YOUR
+    Google Drive (a few hundred MB, encrypted; uses your Drive space).
   * The key that opens it is kept by the DeskMemory server, encrypted with
     Google Cloud KMS and tied to your Google account.
   * So on a new PC you just sign in and everything comes back - no recovery code.
@@ -594,11 +594,10 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             if gentle:
                 packs.tidy(store, data_dir, token, dev, now, upload_kw=kw, progress=progress, check=check)
         db_size = Path(db_path).stat().st_size if Path(db_path).exists() else 0
-        every = getattr(s, "cloud_every_min", 0) * 60 or EVERY
         with store.lock:
             last_db = float(store.get_meta(LAST_DB) or 0)
             resuming = bool(_pending(store, data_dir, now))
-        if gentle and not merged and not resuming and last_db and now - last_db < db_every(db_size, every):
+        if gentle and not merged and not resuming and last_db and now - last_db < db_every(db_size, EVERY):
             with store.lock:                          # the database goes up later: only the pictures now
                 store.set_meta(LAST_CLOUD, str(now))
                 store.set_meta(FULL_AT, "")
@@ -687,8 +686,6 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             writer.finish()
     with store.lock:
         _drop_pending(store, data_dir)
-        if drive.LINE["rate"]:
-            store.set_meta(LINE_RATE, str(int(drive.LINE["rate"])))
     if progress:
         progress("tidy", 0, 0)
     kept = account_backups(token)
@@ -718,15 +715,13 @@ def _cloud_backup(store, data_dir: Path, db_path: Path, s, now, full: bool, prog
             "removed": removed}
 
 
-LINE_RATE = "net_up_rate"       # 12-11: bytes/s this PC last uploaded at (Settings suggests from it)
 FULL_AT = "cloud_full_at"       # 12-09: when Google last said the Drive is full
 FULL_WAIT = 86400               # then try again a day later, not every hour
 
 
 def cloud_due(store, s, now: float) -> bool:
     last = float(store.get_meta(LAST_CLOUD) or 0)
-    every = getattr(s, "cloud_every_min", 0) * 60 or EVERY      # 12-10: 3 h, 1 h or 30 min (Settings)
-    if s.cloud_mode != "convenient" or now - last < every:
+    if s.cloud_mode != "convenient" or not s.cloud_auto or now - last < EVERY:
         return False
     if now - float(store.get_meta(FULL_AT) or 0) < FULL_WAIT:
         return False

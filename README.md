@@ -50,13 +50,12 @@ the app. Only remember the gist? Ask AI in plain words.
 
 - **Recording is your choice.** On first launch, choose recording with automatic
   AI summaries and to-dos, local recording only, or keep recording off. Updates
-  preserve your choice. Change it in Settings → Privacy. Closing the window leaves the tray
-  running. Use Pause or Quit to stop recording. Running
-  `python -m deskmemory record` starts a session directly.
+  preserve your choice. If you kept it off, you can turn it on in Settings → General.
+  Closing the window leaves the tray running. Use Pause or Quit to stop recording.
+  Running `python -m deskmemory record` starts a session directly.
 - **What's recorded.** Screenshots, recognized text, app names and window titles
   may include open documents. File activity includes paths, times and sizes.
   The desktop app reads temporary copies of supported browser history databases.
-  Importing earlier visits and downloads is a separate action.
 - **Exclusions.** Site rules filter browser history and downloads. Folder and
   filename rules filter file activity and download destinations. These rules
   still allow screenshots of open content. Pause recording or exclude the app
@@ -83,12 +82,12 @@ the app. Only remember the gist? Ask AI in plain words.
   first-year target is an estimate. Older versions may lack support for
   layered pictures or incremental screenshots.
   [See the retention and testing notes](docs/SMART_STORAGE.md).
-- **Background AI.** With your permission and an eligible plan or gift,
+- **Automatic AI summaries and tasks.** Choose **Record and organize with AI**
+  during setup or turn it on in **Settings → General**. With an eligible plan or gift,
   DeskMemory sends relevant record text to the model provider to generate
-  daily summaries, weekly reports and to-dos. You can change this in Settings →
-  General → Automatic AI summaries and tasks or Settings → Privacy →
-  Background AI access. Spending Credits on suggested questions requires
-  a separate opt-in in Settings → General.
+  daily summaries, weekly reports and to-dos. You can turn it off in
+  **Settings → General**. Spending Credits on suggested questions requires
+  a separate opt-in there.
 - **Optional online features.** Ask and Chats work independently of background
   AI access. A regular AI question can share its text, recent messages,
   relevant records and selected attachment text with the model provider.

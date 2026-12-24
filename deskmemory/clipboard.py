@@ -38,6 +38,16 @@ def classify(text):
     return "text"
 
 
+def own_clips_question(q):
+    """Is this about something the user copied? "How do I copy a folder?" and "ad copy" are not,
+    and an ordinary question must not send clipboard records along."""
+    past = re.search(r"刚|剛|昨[天日]|上[周週次]|之前|\b(?:just|last|recently|i) copied\b|\bdid i copy\b", q, re.I)
+    if not past and re.search(r"怎么|怎麼|怎样|怎樣|如何|快捷键|快速鍵|\b(?:how|shortcut|write|draft)\b", q, re.I):
+        return False
+    return bool(re.search(r"剪[贴貼切]板|剪貼簿|(?:复制|複製|拷贝)(?:过|過|了|的|到)|\bclipboard\b|\bcopied\b", q, re.I)
+                or past and re.search(r"复制|複製|拷贝|\bcopy\b", q, re.I))
+
+
 class History:
     # Number keys must use the same slots as the unfiltered panel, including pins.
     _ORDER = "pin=0,pin,ts DESC,id DESC"

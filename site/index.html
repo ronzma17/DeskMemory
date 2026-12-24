@@ -8,7 +8,7 @@
 <meta property="og:title" content="DeskMemory · Search what you saw on your PC">
 <meta property="og:description" content="DeskMemory remembers what you saw on your PC. Search a word to see the email, page, or document as it appeared on your screen. Only remember the gist? Ask AI.">
 <meta property="og:image" content="img/apple-touch-icon.png">
-<link rel="icon" type="image/png" href="img/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -77,21 +77,6 @@
   <div>
     <h2 id="recallTitle" data-t="recallTitle"></h2>
     <p><span data-t="recallBody"></span> <span data-t="recallExample"></span></p>
-  </div>
-</section>
-
-<section class="wrap online" aria-labelledby="onlineTitle">
-  <div class="online-panel">
-    <div>
-      <h2 id="onlineTitle" data-t="onlineTitle"></h2>
-      <p data-t="onlineText"></p>
-      <a href="#online-cost" data-t="onlineLink"></a>
-    </div>
-    <div class="online-preview">
-      <b lang="en"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg> Online</b>
-      <p data-t="onlineQuestion"></p>
-      <small data-t="onlineReview"></small>
-    </div>
   </div>
 </section>
 
@@ -238,11 +223,6 @@
 <script>
 const T = {
   "en": {
-    "onlineTitle": "Look up what’s changed",
-    "onlineText": "Turn on Online in Ask or Chat. When you press Send, Gemini searches the web using your question. Open the sources to check the answer.",
-    "onlineQuestion": "Is the Louvre open this Sunday?",
-    "onlineReview": "You can edit your question before sending.",
-    "onlineLink": "How Online uses Credits",
     "faq13q": "How much does an Online search cost?",
     "faq13a": "On desktop 1.0.2 and later, a sourced answer costs 20 Credits per distinct search query in the final result, including AI use. One question can trigger several queries. Two cost 40 Credits. Without usable sources, you pay only for AI use. Earlier versions use the price shown in the app. Local keyword searches stay free.",
     "faq14q": "What happens if I run out of Credits?",
@@ -419,11 +399,6 @@ const T = {
     "sourceGuide": "Run from source ↗"
   },
   "zhs": {
-    "onlineTitle": "想知道最新情况？",
-    "onlineText": "在「问 AI」或「对话」中开启 Online，点击「发送」，Gemini 就会用你输入的问题联网搜索。点开来源就能核对答案。",
-    "onlineQuestion": "卢浮宫这个周日开放吗？",
-    "onlineReview": "发送前可以直接修改问题。",
-    "onlineLink": "了解联网扣点规则",
     "faq13q": "联网搜索一次要多少点？",
     "faq13a": "桌面版 1.0.2 起，回答有可用来源时，按最终结果中的不同搜索词计费，每个 20 点，已含 AI 用量。一个问题可能触发多次搜索，两个不同的搜索词共 40 点。没有可用来源时只扣 AI 用量。更早版本按应用内显示的价格计费。本地关键词搜索始终免费。",
     "faq14q": "点数不够了怎么办？",
@@ -630,11 +605,6 @@ const T = {
     "faq11a": "關鍵字搜尋在本機執行。Google Drive 備份可包含加密截圖，選用 iPhone 同步也可能傳送加密的截圖預覽。雲端 AI 會處理相關文字。若不想讓某個網頁出現在截圖中，請暫停錄製或排除該瀏覽器。",
     "faq12q": "DeskMemory 免費嗎？能在 Mac 上使用嗎？",
     "faq12a": "本機記錄、關鍵字搜尋和 iPhone 檔案互傳都免費。問 AI 和聊天使用點數。Windows、macOS 和 iPhone 的供應情況請見下載區。",
-    "onlineTitle": "想知道最新消息？",
-    "onlineText": "在「問 AI」或「對話」中開啟 Online，點選「傳送」，Gemini 就會用你輸入的問題連網搜尋。點開來源就能核對答案。",
-    "onlineQuestion": "羅浮宮這個星期天有開嗎？",
-    "onlineReview": "傳送前可以直接修改問題。",
-    "onlineLink": "瞭解連網搜尋如何計費",
     "faq13q": "連網搜尋一次要多少點？",
     "faq13a": "桌面版 1.0.2 起，回答有可用來源時，依最終結果中的不同搜尋詞計費，每個 20 點，已含 AI 用量。一個問題可能觸發多次搜尋，兩個不同的搜尋詞共 40 點。沒有可用來源時只扣 AI 用量。更早版本依應用程式內顯示的價格計費。本機關鍵字搜尋一律免費。",
     "faq14q": "點數不足怎麼辦？",
@@ -995,11 +965,12 @@ el('tryIt').onclick = () => {
     if (n >= chars.length) { clearInterval(typing); typing = 1; setTimeout(finish, 250); }
   }, Math.max(22, Math.min(55, 900 / chars.length)));
 };
+// Keep existing links to the Online pricing FAQ working.
 function showOnlinePricing() {
-  document.getElementById('online-cost').parentElement.open = true;
+  if (location.hash === '#online-cost') el('online-cost').parentElement.open = true;
 }
-document.querySelector('a[href="#online-cost"]').addEventListener('click', showOnlinePricing);
-if (location.hash === '#online-cost') showOnlinePricing();
+window.addEventListener('hashchange', showOnlinePricing);
+showOnlinePricing();
 let yearlyPricing = false;
 function renderPricing(lang) {
   const picker = el("planPicker");
@@ -1036,6 +1007,40 @@ DM.start(T, (strings, lang) => {
 el('ghLink').href = C.github;
 el('helpLink').href = C.github + '/issues';
 el('mailLink').href = 'mailto:' + C.support;
+
+// Track what is being read, even when the URL still names an earlier section.
+function trackNavigation() {
+  const header = document.querySelector('header');
+  const targets = [...header.querySelectorAll('nav a, .btn-dark')]
+    .filter(link => link.hash)
+    .map(link => ({ link, section: el(link.hash.slice(1)).closest('section') }));
+  let current, pending = false;
+  function update() {
+    pending = false;
+    const top = header.offsetHeight;
+    const line = top + Math.min(240, (innerHeight - top) / 3);
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const next = targets.find(({ section }) => {
+      if (atEnd) return section.id === 'faq';
+      const rect = section.getBoundingClientRect();
+      return rect.top <= line && rect.bottom > line;
+    })?.link;
+    if (current === next) return;
+    current?.removeAttribute('aria-current');
+    next?.setAttribute('aria-current', 'location');
+    current = next;
+  }
+  function schedule() {
+    if (!pending) requestAnimationFrame(update);
+    pending = true;
+  }
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('resize', schedule);
+  addEventListener('pageshow', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
+  update();
+}
+trackNavigation();
 </script>
 </body>
 </html>

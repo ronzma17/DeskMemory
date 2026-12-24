@@ -38,11 +38,3 @@ def no_windows_opened(monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", popen)
     return opened
-
-
-@pytest.fixture(autouse=True)
-def counted_like_a_release(monkeypatch):
-    """A test version (1.0.7-beta.1) keeps its error counts to itself: the relay only takes numbers
-    like 1.0.7. The tests of the counts shouldn't fail because they run on a test version."""
-    from deskmemory import diagnostics
-    monkeypatch.setattr(diagnostics, "__version__", diagnostics.__version__.split("-")[0])

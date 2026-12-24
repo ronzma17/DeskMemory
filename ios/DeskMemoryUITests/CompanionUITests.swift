@@ -13,7 +13,7 @@ private extension XCUIElement {
 final class CompanionUITests: XCTestCase {
     @MainActor
     private func launchDemo(language: String = "en", account: Bool = false, computer: String? = nil,
-                            maxPlan: Bool = false, editableTodos: Bool = false) -> XCUIApplication {
+                            maxPlan: Bool = false, editableTodos: Bool = false, importing: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         let locale = language == "en" ? "en_US" : "zh_CN"
@@ -23,6 +23,7 @@ final class CompanionUITests: XCTestCase {
         if maxPlan { app.launchEnvironment["DM_UI_MAX_PLAN"] = "1" }
         if editableTodos { app.launchEnvironment["DM_UI_SAMPLE_TODOS"] = "1" }
         if let computer { app.launchEnvironment["DM_UI_DESKTOP_SIGNAL"] = computer }
+        if let importing { app.launchEnvironment["DM_UI_IMPORT"] = importing }
         app.launch()
         let demo = app.buttons["welcome.demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 15))
@@ -729,6 +730,47 @@ final class CompanionUITests: XCTestCase {
         security.tap()
         XCTAssertTrue(app.switches.matching(identifier: "security.immediate").firstMatch.waitForExistence(timeout: 5))
         snapshot("en-security")
+    }
+
+    @MainActor
+    func testRemindersAndCalendarGoToTheComputerWithOneTap() {
+        // The first two taps run into something, the third one works
+        let app = launchDemo(language: "zh-Hans", importing: "denied,offline,slow")
+        openSettings(app)
+        let row = app.descendants(matching: .any).matching(identifier: "settings.import").firstMatch
+        XCTAssertTrue(row.appears(within: 5))
+        row.tap()
+        let start = app.buttons["import.start"], title = app.staticTexts["import.title"], close = app.buttons["import.close"]
+        XCTAssertTrue(start.appears(within: 5))
+        XCTAssertEqual(title.label, "带到电脑上")
+        snapshot("zh-Hans-import")
+        start.tap()
+        XCTAssertTrue(app.buttons["import.settings"].appears(within: 5))
+        snapshot("zh-Hans-import-denied")
+        app.buttons["import.later"].tap()
+        XCTAssertTrue(row.appears(within: 5))
+        row.tap()
+        XCTAssertTrue(start.appears(within: 5))
+        start.tap()
+        XCTAssertTrue(app.staticTexts["import.error"].waitForExistence(timeout: 8))
+        snapshot("zh-Hans-import-offline")
+        start.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertEqual(title.label, "等电脑收到")
+        snapshot("zh-Hans-import-waiting")
+        let stop = app.buttons["import.stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 12))
+        XCTAssertEqual(title.label, "已经在电脑上了")
+        snapshot("zh-Hans-import-done")
+        close.tap()
+        XCTAssertTrue(row.appears(within: 5))
+        XCTAssertEqual(row.value as? String, "自动更新中")
+        snapshot("zh-Hans-import-settings")
+        row.tap()
+        stop.tap()
+        XCTAssertTrue(start.appears(within: 5))
+        XCTAssertTrue(app.staticTexts["已停止更新，导入的内容会保留。"].exists)
+        snapshot("zh-Hans-import-stopped")
     }
 
     @MainActor

@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from deskmemory import crash, diagnostics as diag
+from deskmemory import __version__, crash, diagnostics as diag
 
 
 def test_consent_required_and_no_backfill(tmp_path, monkeypatch):
@@ -48,7 +48,7 @@ def test_only_counters_leave_device(tmp_path, monkeypatch):
     monkeypatch.setattr(diag.urllib.request, "build_opener", lambda *_: Opener())
     diag.flush(tmp_path)
     diag.flush(tmp_path)
-    assert calls == [dict(module="web", site="", code="invalid", version=diag.__version__, count=2,
+    assert calls == [dict(module="web", site="", code="invalid", version=__version__, count=2,
                           os=calls[0]["os"])]
     assert secret.encode() not in (tmp_path / diag.FILE).read_bytes()
 

@@ -213,6 +213,7 @@ for (const [state, title] of [["unavailable","ncViewer"],["paused","ncPaused"],[
   assert.match(newcomerCard(recent, state, false), /ncSearch/);
   assert.doesNotMatch(newcomerCard(recent, state, false), /meter/);
 }
+assert.match(newcomerCard(empty, "off", false), /id="ncRecord"/);
 assert.match(newcomerCard(empty, "enabled", false), /ncWaiting/);
 assert.doesNotMatch(newcomerCard(empty, "enabled", false), /meter|ncSearch/);
 assert.match(newcomerCard(recent, "enabled", false), /width:30%/);

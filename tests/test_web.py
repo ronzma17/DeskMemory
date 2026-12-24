@@ -1,5 +1,6 @@
 import io
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -352,6 +353,30 @@ def test_a_question_is_kept_the_moment_it_is_sent(tmp_path, monkeypatch):
     assert "interrupted" in api.chat_get("c1")["turns"][-1]["error"]
 
 
+def test_a_question_may_take_many_minutes(tmp_path, monkeypatch):
+    """Only an answer that nobody is working on any more was interrupted."""
+    from deskmemory import __main__ as cli
+    from deskmemory.ask import Answer
+    api = Api(Store(tmp_path / "screenmemory.db", threads=True), tmp_path)
+    monkeypatch.setattr(Api, "PENDING_MAX", -1)                          # every wait is a long one
+    api._save_turn("c1", "old", {"q": "old", "ts": time.time() - 5, "pending": True, "_request": "of an app that was closed"})
+    during = {}
+
+    class FakeAsker:
+        auto = None
+        provider = type("P", (), {"model": "lite", "spent": 1})()
+
+        def ask(self, q, history=None):
+            during.update(turns=api.chat_get("c1")["turns"], busy=api.chat_list()["chats"][0]["busy"])
+            return Answer(text="here it is", model="lite")
+    monkeypatch.setattr(cli, "make_asker", lambda *a, **k: (FakeAsker(), ""))
+    api.ask("a hard one", "c1")
+    old, new = during["turns"]
+    assert "interrupted" in old["error"] and new.get("pending") and during["busy"]
+    assert not api.chat_list()["chats"][0]["busy"] and api.chat_get("c1")["turns"][1]["answer"] == "here it is"
+    api.store.close()
+
+
 def test_a_cleaned_up_screenshot_shows_a_nearby_picture_of_the_same_window(data):
     """12-11: clean-up removed b's picture (text only). It's shown with the closest picture still
     kept of the same window (a, a minute before); c (another window, nothing near) gets none."""
@@ -402,6 +427,17 @@ def test_diary_choice_is_separate_sorted_and_plan_bound(data, monkeypatch):
     assert api.set_settings({"diary_model": ""})["diary_model"] == ""
     assert api._diary_provider("week")[0].diary_task == "week"
     assert api.set_settings({"diary_model": "sonnet"})["diary_model"] == "sonnet"
+    # The server moves a model on to a newer version: choices stay, the newer one is shown and asked.
+    info.update(newer_models={"sonnet": "sonnet-2"}, auto_model="haiku", assistant_model="sonnet-2")
+    me = api._me_real()
+    assert [(m["id"], m.get("name")) for m in me["models"]] == [("haiku", None), ("sonnet", "sonnet-2"), ("opus", None)]
+    assert me["auto_model"] == "sonnet-2" and me.get("chat") is None
+    assert api._diary_provider()[0].model == "sonnet-2" and api._settings().diary_model == "sonnet"
+    seen.clear()
+    api.ask("hello", "chat1", "sonnet")
+    assert seen == ["sonnet-2"]
+    for key in ("newer_models", "assistant_model"):
+        del info[key]
     info.update(plan="welcome", auto_model="haiku")
     assert api.me()["auto_model"] == "haiku"
     assert [m["id"] for m in api.me()["models"] if not m["locked"]] == ["haiku", "sonnet"]

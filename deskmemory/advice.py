@@ -1,6 +1,6 @@
 """What suits this computer (12-11): Settings marks the choice that fits it ("Suits your PC"),
-from what the PC has (memory, cores, free disk) and how fast it last uploaded. Only where it
-differs from the usual default; the user still decides.
+from what the PC has (memory, cores, free disk). Only where it differs from the usual default;
+the user still decides.
 """
 from __future__ import annotations
 
@@ -9,14 +9,12 @@ from pathlib import Path
 GB = 1000 ** 3
 SMALL_RAM = 4.5 * GB        # "4 GB" laptops report a bit under 4 GiB = 4.3e9
 FEW_CORES = 2
-SLOW_UP = 512 * 1024        # bytes/s (~4 Mbit/s): upload every 3 hours
-MEDIUM_UP = 2 * 1024 * 1024  # (~16 Mbit/s): every hour
 
 
-def facts(data_dir: Path, store=None) -> dict:
-    """{ram, cores, free, disk, up_rate}; 0 where it can't be told."""
+def facts(data_dir: Path) -> dict:
+    """{ram, cores, free, disk}; 0 where it can't be told."""
     import shutil
-    out = {"ram": 0, "cores": 0, "free": 0, "disk": 0, "up_rate": 0}
+    out = {"ram": 0, "cores": 0, "free": 0, "disk": 0}
     try:
         import psutil
         out["ram"] = int(psutil.virtual_memory().total)
@@ -28,12 +26,6 @@ def facts(data_dir: Path, store=None) -> dict:
         out["free"], out["disk"] = int(du.free), int(du.total)
     except OSError:
         pass
-    if store is not None:
-        from .cloud import LINE_RATE
-        try:
-            out["up_rate"] = int(float(store.get_meta(LINE_RATE) or 0))
-        except ValueError:
-            pass
     return out
 
 
@@ -53,11 +45,6 @@ def suggest(f: dict) -> dict:
     days = recommended_every(free if free or f.get("disk") else None)
     if days in (1, 3):
         out["every"] = {"value": days, "why": ["free", f"{free / GB:.0f} GB"]}
-    up = f.get("up_rate") or 0
-    if up and up < SLOW_UP:
-        out["cloud_every_min"] = {"value": 180, "why": ["up", f"{up * 8 / 1e6:.1f} Mbit/s"]}
-    elif up and up < MEDIUM_UP:
-        out["cloud_every_min"] = {"value": 60, "why": ["up", f"{up * 8 / 1e6:.0f} Mbit/s"]}
     return out
 
 
@@ -74,10 +61,9 @@ def tell(store, data_dir: Path, s, now: float | None = None, after: float = 0) -
         told = set(json.loads(store.get_meta(TOLD) or "[]"))
     except ValueError:
         told = set()
-    tips = suggest(facts(data_dir, store))
-    cur = {"capture_every": getattr(s, "capture_every", 5),
-           "cloud_every_min": getattr(s, "cloud_every_min", 30) if getattr(s, "cloud_mode", "off") == "convenient" else None}
-    defaults = {"capture_every": 5, "cloud_every_min": 30}
+    tips = suggest(facts(data_dir))
+    cur = {"capture_every": getattr(s, "capture_every", 5)}
+    defaults = {"capture_every": 5}
     said = []
     for k, d in defaults.items():
         tip = tips.get(k)

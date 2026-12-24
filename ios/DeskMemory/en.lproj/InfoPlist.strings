@@ -1,4 +1,6 @@
 "NSCameraUsageDescription" = "Scan a DeskMemory pairing code or take a photo to attach to a chat.";
 "NSMicrophoneUsageDescription" = "Dictate a message in DeskMemory. You can edit it before sending.";
 "NSSpeechRecognitionUsageDescription" = "Turn speech into a draft using on-device recognition. DeskMemory does not upload your audio.";
+"NSRemindersFullAccessUsageDescription" = "Copy your open reminders to your paired computer. DeskMemory never changes the originals.";
+"NSCalendarsFullAccessUsageDescription" = "Copy your calendar to your paired computer. DeskMemory never changes the originals.";
 "NSFaceIDUsageDescription" = "Unlock DeskMemory to view your computer’s private records.";

@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from deskmemory import __main__ as cli
-from deskmemory import crypto, osopen, privacy, retention
+from deskmemory import cloud, crypto, osopen, privacy, retention
 from deskmemory.config import Config
 from deskmemory.store import Store
 
@@ -131,3 +131,20 @@ def test_sign_in_needs_no_address(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "google_login", lambda cfg, url, **kw: asked.append(url) or True)
     assert cli.main(["login"]) == 0 and cli.main(["ai", "login"]) == 0 and cli.main(["login", "http://127.0.0.1:8080"]) == 0
     assert asked == [cli.DEFAULT_RELAY, cli.DEFAULT_RELAY, "http://127.0.0.1:8080"]
+
+
+def test_cloud_says_how_often_it_backs_up(cfg, capsys):
+    every = f"every {cloud.EVERY // 60} minutes"
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert every in " ".join(capsys.readouterr().out.split()) and every in cloud.NOTICE
+    store = Store(cfg.db_path)
+    try:
+        for auto, said in ((True, f"Drive backup {every}"), (False, "automatic Drive backup off")):
+            settings = privacy.load_settings(cfg.data_dir)
+            settings.cloud_mode, settings.cloud_auto = "convenient", auto
+            privacy.save_settings(cfg.data_dir, settings)
+            assert cli.cloud_cmd(cfg, store, None) == 0
+            assert f"Mode: CONVENIENT (key on server, {said})" in capsys.readouterr().out
+    finally:
+        store.close()

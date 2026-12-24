@@ -610,6 +610,10 @@ class DriveBox(ReceiptInbox):
         """Return the authenticated phone revision. The caller commits its marker."""
         return self._read_channel(self.prefix + "tw", previous, active)
 
+    def read_import(self, previous, active):
+        """The reminders and calendars of the phone (phone_import.py)."""
+        return self._read_channel(self.prefix + "iw", previous, active)
+
     def read_messages(self, previous, active):
         return self._read_channel(self.prefix + "mp", previous, active)
 

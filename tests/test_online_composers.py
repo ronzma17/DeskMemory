@@ -63,6 +63,28 @@ def open_composers(browser, api):
     assert not errors
 
 
+@pytest.mark.parametrize(("lang", "screenshots", "training"), [
+    ("en", "No screenshots", "never used to train AI"),
+    ("zh-Hans", "没有截图", "不会用来训练 AI"),
+    ("zh-Hant", "沒有截圖", "不會用來訓練 AI"),
+])
+def test_both_boxes_say_what_a_question_sends(open_composers, lang, screenshots, training):
+    page = open_composers()
+    page.evaluate("lang => { LANG = lang; applyLang(); }", lang)
+    for box in ("#tools .askSharing", "#cForm .askSharing"):
+        hint = page.locator(box)
+        for words in ("Claude", "Gemini", screenshots, training):
+            playwright.expect(hint).to_contain_text(words)
+    # With your own Google key Claude is not involved, and Google may train on what a free key sends.
+    page.evaluate("() => { me = {...me, own_key:true}; fillModels(); }")
+    for box in ("#tools .askSharing", "#cForm .askSharing"):
+        hint = page.locator(box)
+        for words in ("Gemini", screenshots):
+            playwright.expect(hint).to_contain_text(words)
+        for words in ("Claude", training):
+            playwright.expect(hint).not_to_contain_text(words)
+
+
 @pytest.mark.parametrize(("field", "tools"), [("#q", "#tools"), ("#cIn", "#cForm")])
 def test_online_validation_stays_in_the_composer(open_composers, field, tools):
     page = open_composers()

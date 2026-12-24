@@ -29,6 +29,7 @@ struct TodoState: Codable {
         let items: [Record]
         let lists: [TodoList]?
         let more: Bool?
+        let outside: ImportAnswer?
     }
 
     struct Operation: Codable {
@@ -60,6 +61,8 @@ struct TodoState: Codable {
     // accepts metadata edits. Older encrypted queues decode both as nil.
     private(set) var lists: [TodoList]?
     private(set) var more: Bool?
+    // How far this computer got with importing Reminders and Calendar. nil = it can't (PhoneImport.swift).
+    private(set) var outside: ImportAnswer?
 
     init() {}
 
@@ -158,6 +161,7 @@ struct TodoState: Codable {
         next.base = feed.items
         next.lists = feed.lists
         next.more = feed.more
+        next.outside = feed.outside
         return next
     }
 
