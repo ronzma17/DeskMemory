@@ -4,7 +4,7 @@ hand.py windows                                     what is on the screen, front
 hand.py find  "TEXT|OTHER" [front] [last] [wait=S]  is that text there? front: only in the window in front
 hand.py click "TEXT|OTHER" [front] [last] [wait=S] [gone]   gone: click again if the text stays
 hand.py switch TEXT                                 the switch at the end of that row in System Settings
-hand.py asks                                        does macOS ask for the password?
+hand.py asks [S]                                    does macOS ask for the password, within S seconds (15)?
 hand.py fill keys|field USER PASSWORD                fills them in there, by typing or directly
 hand.py confirm                                     OK: does the question go away?
 hand.py escape
@@ -193,12 +193,14 @@ def main(what, wanted="", *options):
         time.sleep(2)
         print("now:", element(x, y))
     elif what == "asks":
-        end = time.time() + 15
-        while time.time() < end:
+        end = time.time() + float(wanted or 15)
+        while True:
             asked = asking()
             if asked:
                 print("asks for the password:", *asked)
                 return True
+            if time.time() > end:
+                break
             time.sleep(.5)
         print("nobody asks for a password")
         return False

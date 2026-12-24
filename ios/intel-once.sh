@@ -28,24 +28,26 @@ password="maple$RANDOM"      # this Mac is thrown away after the run
 # This Mac's own password isn't known, and System Settings doesn't take a second administrator's (runs 4 and 5). Those windows
 # have been seen. Now their questions are let through in the policy of this throwaway Mac, to see what comes after them.
 letin() {
-    echo "$1 was: $(security authorizationdb read "$1" 2>/dev/null | plutil -convert json -o - - 2>/dev/null | head -c 300)"
+    echo "$1 was: $(security authorizationdb read "$1" 2>/dev/null | plutil -convert json -o - - 2>/dev/null | head -c 900)"
     sudo security authorizationdb write "$1" allow 2>&1 | tail -1
     echo "$1" >> "$tmp/letin.txt"
 }
 signin() {    # if macOS still asks for a password: 0 when its question is let through from now on, so do it again
     hand asks || return 1
     picture "password-$1"
-    hand escape
+    hand click "=Cancel" front gone wait=6
     sleep 2
-    grep -E "^20[0-9]{2}-" "$tmp/authd.txt" | tail -25 | cut -c1-420
+    if hand asks 1; then echo "Cancel didn't close it"; sudo killall coreautha SecurityAgent; sleep 3; fi
+    grep -E "^20[0-9]{2}-" "$tmp/authd.txt" | tail -40 | cut -c1-300
     local right many=0
-    for right in $( { grep -oE "right '[^']+'" "$tmp/authd.txt" | cut -d"'" -f2; grep -oE '[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+' "$tmp/authd.txt" | grep -Fx -f "$tmp/rights.txt"; } | sort -u | grep -Fxv -f "$tmp/letin.txt"); do
+    for right in $( { grep -oE "right '[^']+'" "$tmp/authd.txt" | cut -d"'" -f2; grep -oE '[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+' "$tmp/authd.txt" | grep -Fx -f "$tmp/rights.txt"; } | sort -u | grep -v '^config\.' | grep -Fxv -f "$tmp/letin.txt"); do
         letin "$right"; many=$((many + 1))
     done
     echo "let through: $many"
     [[ $many -gt 0 ]]
 }
 flip() {      # the switch of DeskMemory in System Settings
+    limit 20 osascript -e 'tell application "System Settings" to activate'; sleep 1
     hand switch DeskMemory; sleep 2
     if signin "$1"; then hand switch DeskMemory; sleep 2; signin "$1-again"; fi
     sleep 3
@@ -113,6 +115,13 @@ check "signature" codesign --verify --deep --strict "$tmp/unpacked/DeskMemory.ap
 codesign -dv --verbose=4 "$tmp/unpacked/DeskMemory.app" 2>&1 | grep -E "Identifier|Format|Signature|CodeDirectory|TeamIdentifier"
 du -sh "$tmp/unpacked/DeskMemory.app"
 
+(
+    for name in MapleLookup MaplePage; do
+        nice python -m PyInstaller --onedir --windowed --name "$name" --osx-bundle-identifier "com.example.$(tr '[:upper:]' '[:lower:]' <<< "$name")" \
+            --distpath "$tmp/tiny" --workpath "$tmp/tiny-build" --specpath "$tmp" "$tools/who_asks.py"
+    done
+) > "$tmp/tiny.log" 2>&1 &
+
 title "Can the mouse click here?"
 python -m pip install -q --only-binary=:all: pyobjc-framework-ApplicationServices     # after the build, only for hand.py
 limit 60 osascript -e 'display dialog "May I click here?" buttons {"Harbor"} giving up after 40' > "$tmp/dialog.txt" 2>&1 &
@@ -124,10 +133,10 @@ wait $question; cat "$tmp/dialog.txt"
 grep -q "returned:Harbor" "$tmp/dialog.txt" || { echo "Not with the mouse: System Events clicks instead"; export CLICK=osascript; }
 security create-keychain -p "$password" friend.keychain && security set-keychain-settings friend.keychain && security unlock-keychain -p "$password" friend.keychain
 security list-keychains -d user -s friend.keychain login.keychain; security default-keychain -s friend.keychain; security default-keychain
-sudo log stream --style compact --info --debug --predicate 'process == "authd"' > "$tmp/authd.txt" 2>&1 &
+sudo log stream --style compact --info --debug --predicate 'process == "authd" AND eventMessage CONTAINS "right"' > "$tmp/authd.txt" 2>&1 &
 sudo sqlite3 /var/db/auth.db "SELECT name FROM rules WHERE type = 1 ORDER BY name" > "$tmp/rights.txt"
 echo "$(wc -l < "$tmp/rights.txt") rights:" $(cat "$tmp/rights.txt") | cut -c1-6000
-for right in system.preferences system.preferences.security com.apple.tcc.util.admin; do letin "$right"; done
+for right in com.apple.security.assessment.update system.preferences system.preferences.security com.apple.tcc.util.admin; do letin "$right"; done     # run 6 found the first
 
 title "Opening it like a downloaded file"
 friend="$HOME/friend"
@@ -219,7 +228,7 @@ xattr -p com.apple.quarantine "$app"
 if ! running; then
     failed+=("opened by the person")
     echo "It has to be let through by hand"
-    killall CoreServicesUIAgent 2>/dev/null
+    sudo killall coreautha CoreServicesUIAgent 2>/dev/null; sleep 3
     xattr -dr com.apple.quarantine "$app"
     limit 60 open "$app"
 fi
@@ -337,9 +346,8 @@ python "$tools/drive_intel.py" quit "$tmp"
 title "The next login: only in the menu bar, then a double-click on the app"
 agent="$HOME/Library/LaunchAgents/com.mydeskmemory.deskmemory.plist"
 plutil -p "$agent"
-launchctl bootstrap "gui/$(id -u)" "$agent"; sleep 10; echo "-- after the login"; opened; picture login
-limit 60 open "$app"; sleep 12; echo "-- double-clicked"; opened; picture login-double-click
-sleep 25; echo "-- half a minute later"; opened
+launchctl bootstrap "gui/$(id -u)" "$agent"; sleep 45; echo "-- after the login"; opened; picture login
+limit 60 open "$app"; sleep 15; echo "-- double-clicked"; opened; picture login-double-click
 python "$tools/drive_intel.py" quit "$tmp"
 launchctl bootout "gui/$(id -u)" "$agent"
 
@@ -383,6 +391,18 @@ limit 60 open "$app"
 python "$tools/drive_intel.py" first "$tmp"
 picture next-again
 look
+
+title "Which part of its start asks about local networks"
+tail -3 "$tmp/tiny.log"; ls "$tmp/tiny"
+limit 20 osascript -e 'tell application "System Events" to click (first button of window 1 of process "UserNotificationCenter" whose name is "Don’t Allow")' 2>/dev/null
+for name in MapleLookup MaplePage; do
+    [[ -d "$tmp/tiny/$name.app" ]] || { echo "$name was not made"; continue; }
+    limit 60 open "$tmp/tiny/$name.app"; sleep 15
+    hand windows
+    picture "$name"
+    look "Don’t Allow"
+    pkill -f "$name.app/Contents/MacOS"; sleep 3
+done
 
 title "Result"
 if [[ ${#failed[@]} == 0 ]]; then echo "ALL FINE"; else printf 'FAILED: %s\n' "${failed[@]}"; fi
