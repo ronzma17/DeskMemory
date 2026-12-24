@@ -2359,6 +2359,7 @@
   .caret { display: inline-block; width: 8px; height: 1.05em; background: var(--ink); vertical-align: -2px; margin-left: 2px;
            animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
+  .caret.over { position: absolute; margin-top: .3em; }               /* takes no room: the words around it stay put */
   .fadein { animation: fadeIn .3s ease-out; }
 
   /* ---- our own window frame (12-08): no Windows title bar; the top bar is the title bar ---- */
@@ -7933,6 +7934,39 @@ function refreshPaused(result) {
   toast(localPrice("Try again in " + n + "s. No extra run used.", n + " 秒后可再更新，本次未扣次数。", n + " 秒後可再更新，本次未扣次數。"));
   return true;
 }
+// A summary that was just written comes out bit by bit, like an answer in a chat (typeOut). It is complete by then,
+// so this stays quick: 2.5 s at most. The words to come already have their places: nothing moves as they appear.
+const typedFrom = {};           // "day 2026-12-24" -> when it began: a page drawn again meanwhile goes on from there
+function typeSummary(box, key) {
+  if (!(key in typedFrom)) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { delete typedFrom[key]; return; }
+  const began = typedFrom[key] ||= performance.now(), parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let length = 0;
+  while (walk.nextNode()) {
+    const shown = walk.currentNode, text = shown.data;
+    parts.push({ shown, text, from: length, rest: document.createElement("span") }); length += text.length;
+  }
+  const pace = Math.max(1 / 16, length / 2500), caret = document.createElement("span");      // characters in a millisecond
+  caret.className = "caret over";
+  for (const { shown, text, rest } of parts) {
+    rest.style.visibility = "hidden"; rest.textContent = text;
+    shown.data = ""; shown.after(rest);
+  }
+  const draw = () => {
+    if (!box.isConnected) return;
+    const n = 1 + Math.floor((performance.now() - began) * pace);
+    while (parts.length && n > parts[0].from) {
+      const { shown, text, from, rest } = parts[0];
+      const k = n - from + text.slice(n - from).search(/[\s\u3000-\u9fff\uff00-\uffef]|$/);     // never half a word
+      shown.data = text.slice(0, k); rest.textContent = text.slice(k); rest.before(caret);
+      if (k < text.length) break;
+      rest.remove(); parts.shift();
+    }
+    if (parts.length) requestAnimationFrame(draw);
+    else { caret.remove(); delete typedFrom[key]; }
+  };
+  draw();
+}
 async function showToday(d, again = false) {
   let r = await api(`/api/today${d ? "?d=" + d : ""}`);
   // just switched the PC on: today is still empty, so open on the last day you worked;
@@ -7968,6 +8002,7 @@ async function showToday(d, again = false) {
       else if (k) toast(summaryFailure(w.error, 33), 33);
       return;
     }
+    typedFrom["day " + f.day] = 0;
     showToday(f.day);
   }
 }
@@ -8067,7 +8102,7 @@ function renderToday(r, writing) {
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
   const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
   todayR = r;
-  const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? md(esc(s.summary))
+  const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? `<span id="tSum">${md(esc(s.summary))}</span>`
     : f.activities.length ? `<div>${localSummary(f)}</div>${r.signin ? signLine("dayNeedSignin", "tSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>`
       : typeof failedDay[f.day] === "string" ? `<div class="lockline"><span>${esc(netWait(failedDay[f.day]))}</span></div>`
       : failedDay[f.day] ? `<div class="lockline"><span>${esc(sceneText(33))}</span><button class="linkbtn" id="tRetry">${t("retry")}</button></div>` : ""}` : "";
@@ -8099,6 +8134,7 @@ function renderToday(r, writing) {
         ${r.signin ? signLine("loopsSignin", "lSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
   ["tSignin", "lSignin"].forEach(id => { if ($(id)) $(id).onclick = openSignIn; });
   if ($("macScrGo")) $("macScrGo").onclick = () => api("/api/system/open", { what: "mac_screen" }).catch(() => null);
+  if ($("tSum")) typeSummary($("tSum"), "day " + f.day);
   drawRank(r);
   document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.onclick = () => {
     if (todayRank === b.dataset.rank) return;
@@ -12260,6 +12296,7 @@ async function showWeek(d, rewrite = false) {
       else if (k) toast(summaryFailure(r.error, 34), 34);
       return;
     }
+    typedFrom["week " + w.monday] = 0;
     showWeek(w.monday);
   }
 }
@@ -12316,7 +12353,7 @@ function renderWeek(w, writing) {
     : failedWeek[w.monday] ? t("draftFailed") : t("draftReady");
   const report = writing ? `${loading(t("writingWeek"))}`
     : rep && rep.text ? esc(rep.text)
-    : rep ? `<b>${t("done")}</b>\n${rep.done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${rep.next.length ? `\n\n<b>${t("next")}</b>\n${rep.next.map(x => "· " + esc(x)).join("\n")}` : ""}`
+    : rep ? `<span id="wSum"><b>${t("done")}</b>\n${rep.done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${rep.next.length ? `\n\n<b>${t("next")}</b>\n${rep.next.map(x => "· " + esc(x)).join("\n")}` : ""}</span>`
     : `<span class="meta">${noDraft}</span>`;
   const shift = (n) => { const x = new Date(w.monday + "T00:00:00"); x.setDate(x.getDate() + n); return iso(x); };
   mainFor("week").innerHTML = `<div class="head"><div><div class="meta">${t("weekOf", w.monday, mins(w.active_s))}</div><h1>${t("weekTitle")}<span class="dmWeek">${monthDay(w.monday)} – ${monthDay(shift(6))}</span></h1></div>
@@ -12336,6 +12373,7 @@ function renderWeek(w, writing) {
           ${!rep && !writing && worked && w.can_write && (w.active_s || 0) >= WEEK_MIN_S && typeof failedWeek[w.monday] !== "string" && !diaryFull()
             ? `<div class="row"><button class="btn dark" id="wWrite">${failedWeek[w.monday] ? t("retry") : t("writeWeek")}</button></div>` : ""}`}</aside>`}</div>`;
   paintActivityIcons($("wkChart")?.parentElement);
+  if ($("wSum")) typeSummary($("wSum"), "week " + w.monday);
   document.querySelectorAll(".blk[data-id]").forEach(el => el.onclick = () => el.dataset.id && openShot(el.dataset.id));
   if ($("wPro")) $("wPro").onclick = needPro;
   if ($("wSignin")) $("wSignin").onclick = openSignIn;
