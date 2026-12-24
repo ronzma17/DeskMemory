@@ -75,14 +75,14 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 200
     sent = r.test.calls[-1][1]
     assert scope.WEB_TOOL in str(sent["tools"]) and "Public web: call" in str(sent["systemInstruction"])
-    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "auto_web", "memory", "projects"]
+    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "auto_web", "memory", "projects", "team"]
     offline = dict(body, tools=[{"functionDeclarations": scope.TOOLS}], assistant=True)
     for request, words in ((offline, True), (dict(body, tools=[], assistant=True), False)):
         assert c.post("/v1/step", json=request).status_code == 200
         system = str(r.test.calls[-1][1]["systemInstruction"])
         assert ("cannot look things up online" in system) is words and "Public web: call" not in system
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "memory", "projects"]
+    assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "memory", "projects", "team"]
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 200       # left out, not refused
     assert scope.WEB_TOOL not in str(r.test.calls[-1][1]["tools"])
 

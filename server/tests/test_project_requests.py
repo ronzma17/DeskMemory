@@ -2,7 +2,7 @@
 import pytest
 
 from server import anthropic, memory_scope as scope
-from server.tests.test_assistant import msg, paid  # noqa: F401
+from server.tests.test_assistant import USER, msg, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
 
 FAIR = {"name": "秋季展会", "goal": "11 月的展位按时搭好", "rules": "先说结论。\n金额写人民币。", "chat": "只比价格和交期。",
@@ -128,3 +128,82 @@ def test_its_length_counts_when_credits_are_set_aside(paid, monkeypatch):  # noq
     for project in (None, {"name": "旅行", "rules": "只坐火车，" * 3000}):
         assert step(c, project=project).status_code == 200
     assert held[1] - held[0] >= 10             # Haiku: 15,000 characters are about 0.01 to 0.02 dollars
+
+
+# ---- the main chat gives work to other chats
+FULL = scope.TOOLS + scope.PROJECT_TOOLS + scope.TEAM_TOOLS
+
+
+def test_the_main_chat_and_those_that_work_for_it(paid):  # noqa: F811
+    r, c = paid
+    assert step(c, tools=FULL, project={**FAIR, "role": "main"}).status_code == 200
+    main, tools = system(r), r.test.calls[-1][1]["tools"]
+    assert "This is the main chat" in main[2] and "They begin when your answer is done." in main[2] and "{" not in main[2]
+    assert main[2].index("main chat") < main[2].index("<this_chat>") and scope.START_TOOL in str(tools)
+    assert step(c, tools=FULL, project={**FAIR, "role": "main", "ask_first": True}).status_code == 200
+    assert "asks the user whether to start them" in system(r)[2] and "They begin when" not in system(r)[2]
+    assert step(c, tools=FULL, project={**FAIR, "role": "part", "chat": ""}).status_code == 200
+    part = system(r)
+    assert "one part of a bigger job" in part[2] and "alone on the last line" in part[2] and scope.ASKS in part[2]
+    # What a new chat has in common with the main one comes first, word for word: it is in the AI service's cache.
+    assert part[:2] == main[:2] and r.test.calls[-1][1]["tools"] == tools
+    for role in ("boss", 1, ["main"]):
+        assert step(c, project={**FAIR, "role": role}).status_code == 400
+    assert step(c, tools=FULL, project=None).status_code == 200      # these tools belong to projects
+    assert not scope.TEAM_NAMES & {t["name"] for t in r.test.calls[-1][1]["tools"][0]["functionDeclarations"]}
+
+
+def test_that_can_be_turned_off_by_itself(paid, monkeypatch):  # noqa: F811
+    r, c = paid
+    me = c.get("/v1/me").json()
+    assert "team" in me["features"] and me["team"] == {"at_once": 3}
+    r.usage.set_account(USER, {"plan": "max", "why": "paid", "until": r.time.time() + 9e6})
+    assert c.get("/v1/me").json()["team"] == {"at_once": 5}
+    for name in ("RELAY_TEAM", "RELAY_PROJECTS"):
+        monkeypatch.setenv(name, "0")
+        me = c.get("/v1/me").json()
+        assert "team" not in me["features"] and "team" not in me and ("projects" in me["features"]) == (name == "RELAY_TEAM")
+        if name == "RELAY_TEAM":               # the main chat goes on as one like the others
+            assert step(c, tools=FULL, project={**FAIR, "role": "main"}).status_code == 200
+            assert "main chat" not in str(system(r)) and scope.START_TOOL not in str(r.test.calls[-1][1]["tools"])
+
+
+def test_the_chats_at_work_leave_the_user_their_places(paid):  # noqa: F811
+    r, c = paid
+    held = lambda i, **more: r.usage.lease(USER, f"{i}{more}", ("m", 9000, 50), **more)
+    for i in range(3):
+        held(i, team=3)
+    with pytest.raises(r.HTTPException) as busy:
+        held(3, team=3)
+    assert busy.value.status_code == 503
+    held(0), held(1)
+    with pytest.raises(r.HTTPException):
+        held(2)
+    for i in range(r.WEB_AT_ONCE + 9):         # each of them may look several things up
+        held(i, web=True, team=3)
+    with pytest.raises(r.HTTPException):
+        held("more", web=True, team=3)
+    with pytest.raises(r.HTTPException):       # and all of them together never hold more than there is
+        r.usage.lease(USER, "last", ("m", 1000, 50), team=5)
+
+
+def test_only_a_chat_at_work_takes_such_a_place(paid, monkeypatch):  # noqa: F811
+    r, c = paid
+    seen, lease = [], r.usage.lease
+
+    def watch(user, ticket, reservation=None, **more):
+        if reservation:
+            seen.append(more["team"])
+        return lease(user, ticket, reservation, **more)
+    monkeypatch.setattr(r.usage, "lease", watch)
+    part = {**FAIR, "role": "part"}
+    for body in ({"project": part, "team": True}, {"project": part}, {"team": 7}):
+        assert step(c, keep_alive=True, **body).status_code == 200
+    assert seen == [3, 0, 0]
+
+
+def test_what_other_chats_said_is_not_the_question():
+    turn = scope.inspect_turn([msg("user", "哪家好？"), msg("model", "木石。"), msg(
+        "user", "那就它吧", scope.TEAM + '\n- k3x9 "比价": done', scope.REPORTS + "\n比价：选木石展示，42,000 元。")], assistant=True)
+    assert turn.question == "那就它吧" and turn.previous == "哪家好？" and turn.evidence == ["比价：选木石展示，42,000 元。"]
+    assert not scope.inspect_turn([msg("user", "写首诗", scope.TEAM + "\n- k3x9")], assistant=True).supplied
