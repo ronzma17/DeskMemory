@@ -546,7 +546,7 @@
   .lkerr.ok { color: var(--muted); }
   .lkforgot { font-size: 13px; }
   #lock .lkforgot { margin-top: 4px; }
-  #nChats { position: relative; }
+  #nChats, #nProjects { position: relative; }
   #nWeek { position: relative; }
   #nWeek.hasnew::after { content: ""; position: absolute; left: 22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #E0533D;
     box-shadow: 0 0 0 2px var(--bg, #F6F3EC); animation: wkdot 1.6s ease-in-out 3; }
@@ -2360,6 +2360,94 @@
   @keyframes blink { 50% { opacity: 0; } }
   .fadein { animation: fadeIn .3s ease-out; }
 
+  /* ---- projects: their list, and one project around its chats ---- */
+  .pjico { --pc:#bb8aff; flex:none; width:44px; height:44px; display:grid; place-items:center; border:1.5px solid var(--edge); border-radius:11px;
+    background:color-mix(in srgb,var(--pc) 42%,var(--panel)); color:var(--ink); }
+  .pjico svg { width:23px; height:23px; display:block; }
+  .pjico.s { width:32px; height:32px; border-radius:8px; } .pjico.s svg { width:17px; height:17px; }
+  .pjlead { margin-top:4px; }
+  .pjgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:16px; }
+  .pjgrid + .chgrp { margin-top:22px; } .pjlist > .chgrp { margin:0 2px 10px; font-size:13px; } .pjlist > .chgrp:not(:first-child) { margin-top:22px; }
+  .pjcard { position:relative; display:flex; flex-direction:column; gap:12px; padding:16px 16px 13px; transition:transform .12s,box-shadow .12s; }
+  .pjcard:hover { transform:translate(-1px,-1px); box-shadow:4px 4px 0 var(--hard); }
+  .pjopen { display:flex; align-items:flex-start; gap:12px; width:100%; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+  .pjopen::after { content:""; position:absolute; inset:0; border-radius:inherit; }
+  .pjopen > span { min-width:0; flex:1; } .pjopen b { display:block; padding-right:26px; font-size:16px; line-height:1.35; }
+  .pjopen small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:2px; color:var(--muted); text-wrap:pretty; font-size:13px; line-height:1.45; }
+  .pjcard > .chmore { position:absolute; z-index:1; top:10px; right:8px; } .pjcard > .grip { position:absolute; z-index:1; right:10px; bottom:9px; }
+  .pjcard.dropb { box-shadow:-4px 0 0 var(--ink); } .pjcard.dropa { box-shadow:4px 0 0 var(--ink); } .pjcard.dragging { opacity:.45; }
+  .pjpills { display:flex; flex-wrap:wrap; gap:5px; } .pjpills:empty { display:none; } .pjpills .foundKind { margin:0; }
+  .pjcard > .small { margin-top:auto; padding-right:26px; }
+  .pjcard.off { background:color-mix(in srgb,var(--panel) 60%,var(--bg)); }
+
+  .chatpage.inproj { grid-template-rows:auto minmax(0,1fr); row-gap:12px; }
+  .pjhead { grid-column:1 / -1; display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; min-width:0; }
+  .pjhead .backbtn { margin:0; flex:none; }
+  .pjname { flex:1 1 150px; min-width:0; } .pjname b { display:block; font-size:17px; line-height:1.25; } .pjname small { display:block; color:var(--muted); font-size:12.5px; }
+  .pjhead .seg button { gap:5px; padding-inline:12px; } .pjhead .seg i { font-style:normal; font-weight:600; opacity:.6; }
+  .pjhead .btn svg { width:15px; height:15px; margin-right:5px; vertical-align:-2.5px; }
+  .pjstop { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:8px 12px; border:1.5px dashed var(--edge); border-radius:10px; font-size:13.5px; }
+  .pjstop span { flex:1; } .chatpage.inproj:has(> .pjstop) { grid-template-rows:auto auto minmax(0,1fr); }
+  .chatlist .chgrp .n { font-weight:600; opacity:.65; } .chatlist .chgrp > i { width:8px; height:8px; border-radius:50%; background:var(--fk); }
+  .chi.pjmain { border-color:color-mix(in srgb,var(--edge) 35%,transparent); background:color-mix(in srgb,var(--panel) 55%,transparent); margin-bottom:4px; }
+  .chi.pjmain.on { border-color:var(--edge); background:var(--panel); }
+  .cht span .foundKind { color:color-mix(in srgb,var(--fk) 62%,var(--ink)); font-size:11px; line-height:17px; padding:0 6px; margin-right:5px; }
+  .pjbar { flex:none; display:flex; align-items:center; gap:10px; max-width:860px; padding:0 2px 8px; border-bottom:1px solid var(--line); margin-bottom:6px; min-width:0; }
+  .pjbar > b { flex:0 1 auto; min-width:60px; font-size:15px; }
+  .pjtags { flex:1; min-width:0; display:flex; gap:5px; overflow:hidden; flex-wrap:wrap; max-height:22px; }
+  .pjtags i { flex:none; font-style:normal; font-size:12px; line-height:19px; padding:0 8px; border:1px solid color-mix(in srgb,#786af6 45%,transparent); border-radius:99px;
+    background:color-mix(in srgb,#786af6 12%,var(--panel)); color:color-mix(in srgb,#786af6 62%,var(--ink)); font-weight:600; white-space:nowrap; }
+  .pjtags small { color:var(--muted); font-size:12.5px; line-height:21px; }
+  .pjbar .btn { flex:none; white-space:nowrap; } .pjbar .btn svg { width:14px; height:14px; margin-right:5px; vertical-align:-2px; }
+
+  .pjteam { margin-top:12px; border:1.5px solid var(--edge); border-radius:10px; background:var(--panel); overflow:hidden; }
+  .pjteam > button { display:flex; align-items:center; gap:10px; width:100%; padding:9px 12px; border:0; border-top:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+  .pjteam > button:first-of-type { border-top:0; } .pjteam > button:hover { background:color-mix(in srgb,var(--ink) 5%,transparent); }
+  .pjteam b { flex:1; min-width:0; font-weight:600; } .pjteam .foundKind { margin:0; min-width:72px; text-align:center; } .pjteam svg { color:var(--muted); flex:none; }
+  .pjreport { border-left:3px solid var(--fk); padding:1px 0 1px 12px; margin:14px 0; }
+  .pjreport > .meta { display:flex; align-items:center; gap:8px; margin-bottom:3px; font-size:13px; }
+
+  .pjbody { grid-column:1 / -1; min-height:0; overflow-y:auto; padding:2px 6px 16px 2px; }
+  .pjtop { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px; } .pjtop > .meta { flex:1 1 260px; }
+  .pjrow { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1.5px solid var(--edge); border-radius:10px; background:var(--panel); margin-bottom:8px; }
+  .pjrow .pjtext { flex:1; min-width:0; } .pjrow .pjtext b { display:block; font-size:14.5px; font-weight:600; } .pjrow .pjtext small { color:var(--muted); font-size:12.5px; }
+  .pjrow > .row { flex:none; gap:6px; } .pjrow .opt { border:0; padding:0; flex:none; width:auto; } .pjrow.off .pjtext { opacity:.55; }
+  .pjnote { width:34px; height:34px; display:grid; place-items:center; border-radius:8px; background:color-mix(in srgb,#ffb946 26%,var(--panel)); }
+
+  #modalBody:has(.pjbox) { width:min(620px,100%); max-width:620px; }
+  .pjbox h1 { display:flex; align-items:center; gap:10px; }
+  .pjbox h2 { font-size:15px; margin:20px 0 2px; } .pjbox h2 + .meta { margin:0 0 2px; }
+  .pjbox .fld { display:block; margin:14px 0 0; font-weight:650; font-size:14px; } .pjbox .fld small { display:block; margin:1px 0 0; color:var(--muted); font-weight:400; font-size:12.5px; line-height:1.5; }
+  .pjbox .inp { margin-top:6px; font-weight:400; } .pjbox textarea.inp { height:auto; min-height:92px; padding:9px 12px; line-height:1.55; resize:vertical; }
+  .pjbox textarea.inp.tall { min-height:260px; }
+  .pjcount { text-align:right; font-weight:400; font-size:12px; color:var(--muted); margin-top:3px; }
+  .pjline { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 14px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14.5px; }
+  .pjline small { display:block; color:var(--muted); font-size:12.5px; line-height:1.5; } .pjline > span { flex:1 1 180px; min-width:0; }
+  .pjline .seg, .pjline .sortb, .pjline .btn { flex:none; }
+  .pjbox .own { display:inline-block; margin-left:8px; padding:0 7px; border-radius:99px; font-size:11.5px; line-height:18px; font-weight:650; white-space:nowrap;
+    background:color-mix(in srgb,#786af6 16%,var(--panel)); color:color-mix(in srgb,#786af6 66%,var(--ink)); }
+  .pjtabs { margin:10px 0 4px; flex-wrap:wrap; } .pjtabs button { flex:1; justify-content:center; white-space:nowrap; }
+  .pjidline { display:flex; align-items:flex-end; gap:10px; } .pjidline .fld { flex:1; min-width:0; }
+  .pjicobtn { border:0; padding:0; background:none; cursor:pointer; border-radius:11px; } .pjicobtn .pjico { width:42px; height:42px; } .pjicobtn:hover .pjico { filter:brightness(.96); }
+  .pjuse { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 14px; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .pjuse i { grid-column:1 / -1; height:7px; border-radius:4px; background:var(--line); overflow:hidden; } .pjuse i::before { content:""; display:block; height:100%; width:var(--w); min-width:3px; border-radius:4px; background:#786af6; }
+  .pjuse span:last-of-type { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .pjpicked { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:7px; font-weight:400; }
+  .pjfoot { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:16px; } .pjfoot .btn:first-child:not(:last-child) { margin-right:auto; }
+  .pjicons { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; } .pjicons button, .pjcolors button { border:1.5px solid transparent; border-radius:8px; background:none; color:var(--ink); cursor:pointer; padding:0; }
+  .pjicons button { height:36px; display:grid; place-items:center; } .pjicons svg { width:20px; height:20px; } .pjicons button:hover { background:var(--line); } .pjicons button.on { border-color:var(--edge); background:var(--bg); }
+  .pjcolors { display:grid; grid-template-columns:repeat(8,1fr); gap:6px; } .pjcolors button { height:26px; border-radius:99px; background:var(--pc); border-color:var(--edge); } .pjcolors button.on { outline:2px solid var(--ink); outline-offset:2px; }
+  .pjpick { display:flex; align-items:center; gap:12px; width:100%; padding:9px 11px; margin-top:8px; border:1.5px solid var(--edge); border-radius:10px; background:var(--panel); color:var(--ink); font:inherit; font-weight:600; text-align:left; cursor:pointer; }
+  .pjpick:hover { background:color-mix(in srgb,var(--ink) 5%,var(--panel)); }
+  .pjdays { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:8px; }
+  .pjwhen { font-variant-numeric:tabular-nums; }
+  @container content (max-width: 760px) { .pjbar .pjtags { display:none; } .pjbar > b { flex:1; } }
+  @container content (max-width: 530px) {
+    .chatpage.inproj { grid-template-rows:auto clamp(44px,15cqh,76px) minmax(0,1fr); }
+    .chatpage.inproj:has(> .pjbody) { grid-template-rows:auto minmax(0,1fr); }
+    .pjhead { gap:6px; } .pjname small, .pjhead .btn span, .pjhead .backbtn span { display:none; } .pjhead .btn svg { margin:0; } .pjname { flex-basis:70px; }
+  }
+
   /* ---- our own window frame (12-08): no Windows title bar; the top bar is the title bar ---- */
   #winctl, #dragbar, .rz { display: none; }
   body.framed #winctl { display: flex; position: fixed; top: 0; right: 0; z-index: 90; }
@@ -3331,7 +3419,7 @@
   }
   @container chatShell (max-width: 620px) or (max-height: 375px) {
     .wrap:has(.chatpage) nav.side { grid-area:1 / 1 / 2 / -1; width:100%; max-width:none; padding:4px 10px 0; }
-    nav.side #mainNav { display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:2px; }
+    nav.side #mainNav { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:2px; }
     nav.side #mainNav button { justify-content:center; padding:5px 0; min-width:0; }
     nav.side #mainNav button > :not(svg) { display:none; }
     #main:has(> .chatpage) { grid-column:1 / -1; padding:8px 12px 10px; }
@@ -3825,6 +3913,9 @@ applyTheme(document.documentElement.dataset.theme);
     <button id="nChats">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
       <span data-t="chats"></span><i class="tier pro" aria-hidden="true">PRO</i><span class="nbusy" aria-hidden="true"><i class="dots"></i></span></button>
+    <button id="nProjects">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7M3 12.5h18"/></svg>
+      <span data-t="pjNav"></span><i class="tier pro" aria-hidden="true">PRO</i></button>
    </div>
    <div class="adminbox" id="adminBox" hidden></div>
     <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span data-t="back"></span></button>
@@ -5362,6 +5453,411 @@ const MEMORY_TEXT = {
   },
 };
 for (const [lang, words] of Object.entries(MEMORY_TEXT)) Object.assign(I18N[lang], words);
+const PROJECT_TEXT = {
+  en: {
+    pjNav: "Projects",
+    pjLead: "Chats, files and instructions for one thing, in one place. Every chat in a project follows them.",
+    pjNew: "New project",
+    pjActive: "Active",
+    pjArchived: "Archived",
+    pjEmpty: "No projects yet.<br>Something you keep coming back to, like a trip, a client or a report, can have one.",
+    pjNoArchived: "No archived projects.",
+    pjFiles: "Files",
+    pjTasks: "Scheduled",
+    pjRules: "Instructions",
+    pjSettings: "Project settings",
+    pjChatSettings: "Chat settings",
+    pjOpen: "Open",
+    pjMain: "Main chat",
+    pjMainSub: "Hands out the work and sums up",
+    pjMainHello: "Say what you want to get done.<br>The main chat hands it out to other chats and brings the results together here.",
+    pjChatHello: "This chat knows the project’s instructions and files.",
+    pjAsk: "Needs your reply",
+    pjNewAns: "New results",
+    pjBusy: "Working",
+    pjOther: "Others",
+    pjDone: "Done",
+    pjMarkDone: "Mark as done",
+    pjReopen: "Reopen",
+    pjFollows: "Same as the project",
+    pjTagWeb: "May go online",
+    pjTagNoWeb: "Stays offline",
+    pjTagRecords: "Looks in your records",
+    pjTagNoRecords: "Not your records",
+    pjTagMemory: "Uses AI memory",
+    pjTagNoMemory: "No AI memory",
+    pjTagRules: "Instructions of its own",
+    pjTagDepth: "Thinking: {0}",
+    pjcNote: "Only for this chat. What you don’t change here follows the project.",
+    pjName: "Name",
+    pjcRules: "Instructions for this chat (optional)",
+    pjcRulesNote: "On top of the project’s instructions. Where the two differ, these count.",
+    pjcRulesPh: "e.g. Compare price and delivery date only. Put the result in a table.",
+    pjHow: "How it answers",
+    pjMainModel: "Model of the main chat",
+    pjSameModel: "Same as the others",
+    pjDepth: "Thinking",
+    pjDepthNote: "Deeper takes longer and uses more Credits.",
+    pjLow: "Quick",
+    pjMedium: "Medium",
+    pjHigh: "Deep",
+    pj_web: "Go online when it has to",
+    pj_records: "Look in this computer’s records",
+    pj_memory: "Use AI memory",
+    pjOwnTag: "Set for this chat",
+    pjReset: "Same as the project again",
+    pjsBasic: "General",
+    pjsRules: "Instructions",
+    pjsMemory: "Memory",
+    pjsUsage: "Usage",
+    pjsMore: "More",
+    pjNamePh: "e.g. Autumn trade show",
+    pjGoal: "Goal (optional)",
+    pjGoalPh: "e.g. Stand ready by November, for 60,000 at most",
+    pjAnswers: "How the chats answer",
+    pjAnswersNote: "Every chat without settings of its own answers like this.",
+    pjAskFirst: "Ask me before opening new chats",
+    pjAskFirstNote: "When this is off, the main chat opens them right away. Each one uses Credits like a question of your own.",
+    pjSumUp: "Sum up when all of them are done",
+    pjSumUpNote: "The main chat reads the results and writes one complete answer. It costs about as much as one question.",
+    pjResume: "Go on when Credits are back",
+    pjResumeNote: "Chats that stopped because the Credits ran out go on by themselves.",
+    pjRulesNote: "What every chat in this project should know and stick to. It goes along with each question.",
+    pjRulesPh: "e.g. We’re a small company making outdoor lamps, with a stand at the Shanghai fair in November. Conclusion first, amounts in yuan. Keep e-mails to suppliers a little formal.",
+    pjOwn: "Keep what it learns here in this project",
+    pjOwnNote: "When this is off, it goes into your AI memory and helps in all chats.",
+    pjMemEmpty: "Nothing yet. Tell a chat to remember something, or add it here.",
+    pjMemPh: "One sentence, like: Ah Qing answers for the samples",
+    pjUsed: "{0} Credits this month",
+    pjNoUse: "No Credits used this month.",
+    pjNotify: "Notifications",
+    pjNotifyNote: "“When I’m needed” means a chat waits for your reply, something went wrong, or the Credits ran out.",
+    pjNotifyAll: "Every result",
+    pjNotifyNeed: "When I’m needed",
+    pjNotifyOff: "Off",
+    pjPause: "Pause",
+    pjPauseT: "Pause the project",
+    pjPauseNote: "Stops what is running. Nothing new starts until you continue.",
+    pjPaused: "This project is paused. Nothing runs by itself.",
+    pjGoOn: "Continue",
+    pjArchive: "Archive",
+    pjArchiveT: "Archive the project",
+    pjArchiveNote: "Takes it out of the list. Chats and files stay.",
+    pjUnarchive: "Put back",
+    pjDelete: "Delete",
+    pjDeleteT: "Delete the project",
+    pjDeleteNote: "Its instructions, file list and scheduled tasks are deleted. You choose what happens to its chats.",
+    pjDelAsk: "Delete “{0}”?",
+    pjDelBody: "Its instructions, file list and scheduled tasks will be deleted. This can’t be undone.\nWhat should happen to its chats?",
+    pjDelKeep: "Move them to Chats",
+    pjDelAll: "Delete them, too",
+    pjFilesNote: "Every chat in this project can use these. The AI reads only the parts it needs.",
+    pjAddFile: "Add files",
+    pjAddNote: "Write a note",
+    pjNoteName: "Title",
+    pjNoteText: "What the chats should know",
+    pjNoFiles: "Nothing here yet.<br>Add a quote, a plan or a note, so you don’t have to explain it again in every chat.",
+    pjNote: "Note",
+    pjTasksNote: "DeskMemory has to be running, in the tray is enough. If it isn’t, the task runs once the next time you open it.",
+    pjAddTask: "New scheduled task",
+    pjEditTask: "Scheduled task",
+    pjTaskWhat: "What should it do?",
+    pjTaskPh: "e.g. Put what got done this week on one page, and list what is still open.",
+    pjTaskWhen: "When?",
+    pjEvDay: "Every day",
+    pjEvWorkday: "Workdays",
+    pjEvWeek: "Every week",
+    pjEvMonth: "Every month",
+    pjTaskWhere: "Where?",
+    pjTaskNew: "A new chat each time",
+    pjTaskMain: "In the main chat",
+    pjNext: "Next: {0}",
+    pjTaskOff: "Off",
+    pjNoTasks: "No scheduled tasks yet.<br>Something you ask for again and again, like a weekly summary, can run by itself.",
+    pjNewRules: "Instructions (optional)",
+    pjCreate: "Create",
+    pjIcon: "Icon and color",
+    pjMove: "Move to a project",
+    pjOut: "Take out of the project",
+    pjMoved: "Moved to “{0}”",
+    pjMovedOut: "Moved to Chats",
+    pjNoOther: "There is no other project yet.",
+    pjReported: "“{0}” is done",
+    pjAsks: "“{0}” needs your reply",
+    pjReply: "Reply",
+    pjEdit: "Edit",
+    pjNewFiles: "Files (optional)",
+  },
+  "zh-Hans": {
+    pjNav: "项目",
+    pjLead: "把一件事的对话、资料和指令放在一起，里面的每个对话都会照着来。",
+    pjNew: "新建项目",
+    pjActive: "使用中",
+    pjArchived: "已归档",
+    pjEmpty: "还没有项目。<br>有件事要反复聊，比如一次旅行、一个客户、一份报告，就给它建一个。",
+    pjNoArchived: "没有已归档的项目。",
+    pjFiles: "资料",
+    pjTasks: "定时",
+    pjRules: "项目指令",
+    pjSettings: "项目设置",
+    pjChatSettings: "对话设置",
+    pjOpen: "打开",
+    pjMain: "主对话",
+    pjMainSub: "安排事情，汇总结果",
+    pjMainHello: "说说想做成什么事。<br>主对话会分给几个对话去做，再把结果汇总到这里。",
+    pjChatHello: "这个对话知道项目的指令和资料。",
+    pjAsk: "等你回复",
+    pjNewAns: "有新结果",
+    pjBusy: "进行中",
+    pjOther: "其他",
+    pjDone: "已完成",
+    pjMarkDone: "标为已完成",
+    pjReopen: "重新打开",
+    pjFollows: "跟项目设置一样",
+    pjTagWeb: "可以上网",
+    pjTagNoWeb: "不上网",
+    pjTagRecords: "查电脑记录",
+    pjTagNoRecords: "不查电脑记录",
+    pjTagMemory: "参考 AI 记忆",
+    pjTagNoMemory: "不用 AI 记忆",
+    pjTagRules: "有自己的指令",
+    pjTagDepth: "思考：{0}",
+    pjcNote: "只改这一个对话。没改的，跟着项目设置走。",
+    pjName: "名称",
+    pjcRules: "这个对话的指令（可选）",
+    pjcRulesNote: "在项目指令之外再加的要求。两边说法不一样时，以这里为准。",
+    pjcRulesPh: "比如：只比价格和交期，结果做成表格。",
+    pjHow: "怎么回答",
+    pjMainModel: "主对话的模型",
+    pjSameModel: "跟其他对话一样",
+    pjDepth: "思考深度",
+    pjDepthNote: "越深想得越久，也更费点数。",
+    pjLow: "浅",
+    pjMedium: "中",
+    pjHigh: "深",
+    pj_web: "需要时上网查",
+    pj_records: "查这台电脑上的记录",
+    pj_memory: "参考 AI 记忆",
+    pjOwnTag: "单独设置",
+    pjReset: "恢复成项目的设置",
+    pjsBasic: "基本",
+    pjsRules: "指令",
+    pjsMemory: "记忆",
+    pjsUsage: "用量",
+    pjsMore: "更多",
+    pjNamePh: "比如：秋季展会",
+    pjGoal: "目标（可选）",
+    pjGoalPh: "比如：11 月的展位按时搭好，预算不超过 6 万",
+    pjAnswers: "里面的对话怎么回答",
+    pjAnswersNote: "没有单独设置的对话，都按这里来。",
+    pjAskFirst: "开新对话前先问我",
+    pjAskFirstNote: "不开的话，主对话会直接去开。每个对话都像你自己提问一样扣点。",
+    pjSumUp: "都做完后自动汇总",
+    pjSumUpNote: "主对话会读一遍结果，写成一个完整的答复，大约是一次提问的点数。",
+    pjResume: "点数恢复后自动继续",
+    pjResumeNote: "因为点数用完停下的对话，会自己接着做。",
+    pjRulesNote: "这个项目里每个对话都要知道、都要遵守的事。每次提问都会带上。",
+    pjRulesPh: "比如：我们是做户外灯具的小公司，11 月参加上海的展会。先说结论，金额写人民币。给供应商的邮件语气正式一点。",
+    pjOwn: "在这里记住的事，只在这个项目里用",
+    pjOwnNote: "关掉的话，会记进 AI 记忆，所有对话都能用。",
+    pjMemEmpty: "还没有内容。可以在对话里说「记住……」，也可以在这里添加。",
+    pjMemPh: "一句话，比如：样品的事找阿青",
+    pjUsed: "本月用了 {0} 点",
+    pjNoUse: "本月还没有用点数。",
+    pjNotify: "通知",
+    pjNotifyNote: "「需要我时」是指：有对话等你回复、出了错，或者点数用完了。",
+    pjNotifyAll: "有结果就通知",
+    pjNotifyNeed: "需要我时",
+    pjNotifyOff: "不通知",
+    pjPause: "暂停",
+    pjPauseT: "暂停项目",
+    pjPauseNote: "停下正在做的事，点继续之前不会再开始新的。",
+    pjPaused: "项目已暂停，不会自动做事。",
+    pjGoOn: "继续",
+    pjArchive: "归档",
+    pjArchiveT: "归档项目",
+    pjArchiveNote: "从列表里收起来，对话和资料都留着。",
+    pjUnarchive: "移回列表",
+    pjDelete: "删除",
+    pjDeleteT: "删除项目",
+    pjDeleteNote: "项目的指令、资料清单和定时任务会删掉，里面的对话由你决定去留。",
+    pjDelAsk: "删除「{0}」？",
+    pjDelBody: "项目的指令、资料清单和定时任务会删掉，不能恢复。\n里面的对话怎么处理？",
+    pjDelKeep: "移回「对话」",
+    pjDelAll: "对话也删掉",
+    pjFilesNote: "项目里的每个对话都能用。AI 只读用得上的部分。",
+    pjAddFile: "添加文件",
+    pjAddNote: "写一条笔记",
+    pjNoteName: "标题",
+    pjNoteText: "对话要知道的内容",
+    pjNoFiles: "还没有资料。<br>把报价单、方案或者一条笔记放进来，就不用在每个对话里重讲一遍。",
+    pjNote: "笔记",
+    pjTasksNote: "到点时 DeskMemory 要开着，在托盘里也行。没开的话，下次打开会补做一次。",
+    pjAddTask: "新建定时任务",
+    pjEditTask: "定时任务",
+    pjTaskWhat: "要做什么",
+    pjTaskPh: "比如：把这周做完的事整理成一页，列出还没定的。",
+    pjTaskWhen: "什么时候",
+    pjEvDay: "每天",
+    pjEvWorkday: "工作日",
+    pjEvWeek: "每周",
+    pjEvMonth: "每月",
+    pjTaskWhere: "在哪里做",
+    pjTaskNew: "每次开一个新对话",
+    pjTaskMain: "在主对话里",
+    pjNext: "下次 {0}",
+    pjTaskOff: "已关闭",
+    pjNoTasks: "还没有定时任务。<br>要反复做的事，比如每周汇总一次，可以让它到点自己做。",
+    pjNewRules: "项目指令（可选）",
+    pjCreate: "创建",
+    pjIcon: "图标和颜色",
+    pjMove: "移到项目",
+    pjOut: "移出项目",
+    pjMoved: "已移到「{0}」",
+    pjMovedOut: "已移回「对话」",
+    pjNoOther: "还没有别的项目。",
+    pjReported: "「{0}」做完了",
+    pjAsks: "「{0}」在等你回复",
+    pjReply: "去回复",
+    pjEdit: "编辑",
+    pjNewFiles: "资料（可选）",
+  },
+  "zh-Hant": {
+    pjNav: "專案",
+    pjLead: "把一件事的對話、資料和指令放在一起，裡面的每個對話都會照著來。",
+    pjNew: "新增專案",
+    pjActive: "使用中",
+    pjArchived: "已封存",
+    pjEmpty: "還沒有專案。<br>有件事要反覆聊，例如一次旅行、一個客戶、一份報告，就幫它建一個。",
+    pjNoArchived: "沒有已封存的專案。",
+    pjFiles: "資料",
+    pjTasks: "排程",
+    pjRules: "專案指令",
+    pjSettings: "專案設定",
+    pjChatSettings: "對話設定",
+    pjOpen: "開啟",
+    pjMain: "主對話",
+    pjMainSub: "安排事情，彙整結果",
+    pjMainHello: "說說想做成什麼事。<br>主對話會分給幾個對話去做，再把結果彙整到這裡。",
+    pjChatHello: "這個對話知道專案的指令和資料。",
+    pjAsk: "等你回覆",
+    pjNewAns: "有新結果",
+    pjBusy: "進行中",
+    pjOther: "其他",
+    pjDone: "已完成",
+    pjMarkDone: "標為已完成",
+    pjReopen: "重新開啟",
+    pjFollows: "跟專案設定一樣",
+    pjTagWeb: "可以上網",
+    pjTagNoWeb: "不上網",
+    pjTagRecords: "查電腦記錄",
+    pjTagNoRecords: "不查電腦記錄",
+    pjTagMemory: "參考 AI 記憶",
+    pjTagNoMemory: "不用 AI 記憶",
+    pjTagRules: "有自己的指令",
+    pjTagDepth: "思考：{0}",
+    pjcNote: "只改這一個對話。沒改的，跟著專案設定走。",
+    pjName: "名稱",
+    pjcRules: "這個對話的指令（選填）",
+    pjcRulesNote: "在專案指令之外再加的要求。兩邊說法不一樣時，以這裡為準。",
+    pjcRulesPh: "例如：只比價格和交期，結果做成表格。",
+    pjHow: "怎麼回答",
+    pjMainModel: "主對話的模型",
+    pjSameModel: "跟其他對話一樣",
+    pjDepth: "思考深度",
+    pjDepthNote: "越深想得越久，也更花點數。",
+    pjLow: "淺",
+    pjMedium: "中",
+    pjHigh: "深",
+    pj_web: "需要時上網查",
+    pj_records: "查這台電腦上的記錄",
+    pj_memory: "參考 AI 記憶",
+    pjOwnTag: "單獨設定",
+    pjReset: "恢復成專案的設定",
+    pjsBasic: "基本",
+    pjsRules: "指令",
+    pjsMemory: "記憶",
+    pjsUsage: "用量",
+    pjsMore: "更多",
+    pjNamePh: "例如：秋季展覽",
+    pjGoal: "目標（選填）",
+    pjGoalPh: "例如：11 月的攤位準時搭好，預算不超過 6 萬",
+    pjAnswers: "裡面的對話怎麼回答",
+    pjAnswersNote: "沒有單獨設定的對話，都按這裡來。",
+    pjAskFirst: "開新對話前先問我",
+    pjAskFirstNote: "不開的話，主對話會直接去開。每個對話都像你自己提問一樣扣點。",
+    pjSumUp: "都做完後自動彙整",
+    pjSumUpNote: "主對話會讀一遍結果，寫成一個完整的答覆，大約是一次提問的點數。",
+    pjResume: "點數恢復後自動繼續",
+    pjResumeNote: "因為點數用完停下的對話，會自己接著做。",
+    pjRulesNote: "這個專案裡每個對話都要知道、都要遵守的事。每次提問都會帶上。",
+    pjRulesPh: "例如：我們是做戶外燈具的小公司，11 月參加上海的展覽。先說結論，金額寫人民幣。給供應商的郵件語氣正式一點。",
+    pjOwn: "在這裡記住的事，只在這個專案裡用",
+    pjOwnNote: "關掉的話，會記進 AI 記憶，所有對話都能用。",
+    pjMemEmpty: "還沒有內容。可以在對話裡說「記住……」，也可以在這裡新增。",
+    pjMemPh: "一句話，例如：樣品的事找阿青",
+    pjUsed: "本月用了 {0} 點",
+    pjNoUse: "本月還沒有用點數。",
+    pjNotify: "通知",
+    pjNotifyNote: "「需要我時」是指：有對話等你回覆、出了錯，或者點數用完了。",
+    pjNotifyAll: "有結果就通知",
+    pjNotifyNeed: "需要我時",
+    pjNotifyOff: "不通知",
+    pjPause: "暫停",
+    pjPauseT: "暫停專案",
+    pjPauseNote: "停下正在做的事，按繼續之前不會再開始新的。",
+    pjPaused: "專案已暫停，不會自動做事。",
+    pjGoOn: "繼續",
+    pjArchive: "封存",
+    pjArchiveT: "封存專案",
+    pjArchiveNote: "從清單裡收起來，對話和資料都留著。",
+    pjUnarchive: "移回清單",
+    pjDelete: "刪除",
+    pjDeleteT: "刪除專案",
+    pjDeleteNote: "專案的指令、資料清單和排程會刪掉，裡面的對話由你決定去留。",
+    pjDelAsk: "刪除「{0}」？",
+    pjDelBody: "專案的指令、資料清單和排程會刪掉，不能復原。\n裡面的對話怎麼處理？",
+    pjDelKeep: "移回「對話」",
+    pjDelAll: "對話也刪掉",
+    pjFilesNote: "專案裡的每個對話都能用。AI 只讀用得上的部分。",
+    pjAddFile: "新增檔案",
+    pjAddNote: "寫一則筆記",
+    pjNoteName: "標題",
+    pjNoteText: "對話要知道的內容",
+    pjNoFiles: "還沒有資料。<br>把報價單、方案或者一則筆記放進來，就不用在每個對話裡重講一遍。",
+    pjNote: "筆記",
+    pjTasksNote: "到點時 DeskMemory 要開著，在系統匣裡也行。沒開的話，下次開啟會補做一次。",
+    pjAddTask: "新增排程",
+    pjEditTask: "排程",
+    pjTaskWhat: "要做什麼",
+    pjTaskPh: "例如：把這週做完的事整理成一頁，列出還沒定的。",
+    pjTaskWhen: "什麼時候",
+    pjEvDay: "每天",
+    pjEvWorkday: "工作日",
+    pjEvWeek: "每週",
+    pjEvMonth: "每月",
+    pjTaskWhere: "在哪裡做",
+    pjTaskNew: "每次開一個新對話",
+    pjTaskMain: "在主對話裡",
+    pjNext: "下次 {0}",
+    pjTaskOff: "已關閉",
+    pjNoTasks: "還沒有排程。<br>要反覆做的事，例如每週彙整一次，可以讓它到點自己做。",
+    pjNewRules: "專案指令（選填）",
+    pjCreate: "建立",
+    pjIcon: "圖示和顏色",
+    pjMove: "移到專案",
+    pjOut: "移出專案",
+    pjMoved: "已移到「{0}」",
+    pjMovedOut: "已移回「對話」",
+    pjNoOther: "還沒有別的專案。",
+    pjReported: "「{0}」做完了",
+    pjAsks: "「{0}」在等你回覆",
+    pjReply: "去回覆",
+    pjEdit: "編輯",
+    pjNewFiles: "資料（選填）",
+  },
+};
+for (const [lang, words] of Object.entries(PROJECT_TEXT)) Object.assign(I18N[lang], words);
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
@@ -6505,7 +7001,8 @@ function setPage(p) {
     placing = true; $("main").innerHTML = `<div class="empty">${brainLoad()}<div class="thinking">${esc(t("loadingPage").replace(/(…|\.\.\.|……)$/, ""))}</div></div>`;
     setTimeout(() => { placing = false; });
   }, 250);
-  for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"], ["nPhone", "phone"], ["nChats", "chats"], ["nGallery", "gallery"], ["nFiles", "files"], ["nTodos", "todos"], ["nFavs", "favs"]]) $(id).classList.toggle("on", p === x);
+  for (const [id, x] of [["nToday", "today"], ["nWeek", "week"], ["nDay", "day"], ["nPhone", "phone"], ["nChats", "chats"], ["nProjects", "projects"], ["nGallery", "gallery"], ["nFiles", "files"], ["nTodos", "todos"], ["nFavs", "favs"]])
+    $(id).classList.toggle("on", (p === "chats" && pj ? "projects" : p) === x);
 }
 $("nToday").onclick = () => { setPage("today"); showToday(todayDay).catch(showErr); };
 $("nWeek").onclick = () => { setPage("week"); showWeek(weekDay).catch(showErr); };
@@ -6513,7 +7010,9 @@ $("nDay").onclick = () => { setPage("day"); tlShowing = tlView; showDay(currentD
 $("nPhone").onclick = () => phonePage.open();
 $("nChats").onclick = () => {
   if (blockAI({history:true})) return;
-  setPage("chats"); showChats(chatId && thread.length ? chatId : null).catch(showErr);
+  const id = pj ? lastIn[""] : chatId && thread.length ? chatId : null;
+  leaveProject();
+  setPage("chats"); showChats(id || null).catch(showErr);
 };
 $("nGallery").onclick = () => { setPage("gallery"); showGallery(gal.day).catch(showErr); };
 $("nFiles").onclick = () => { setPage("files"); showFiles(filesData && filesData.day).catch(showErr); };
@@ -6680,7 +7179,7 @@ function paintWebButtons() {
     if (!button) continue;
     const label = auto ? localPrice("Web", "联网", "聯網") : "Online";
     button.querySelector(".webLabel").textContent = label;
-    button.setAttribute("aria-pressed", String(auto ? webOn() : online));
+    button.setAttribute("aria-pressed", String(auto ? id === "cWeb" ? chatWeb() : webOn() : online));
     button.setAttribute("aria-label", auto ? label : "Online · " + t("webSearch"));
     button.title = auto ? webAbout() : sharing + " " + price;
     const hint = webHint(id === "webBtn");
@@ -6693,6 +7192,7 @@ function paintWebButtons() {
 // Servers that let the AI search by itself: the button says whether it may go online when it has to.
 const autoWeb = () => !!me?.signed_in && Array.isArray(me.features) && me.features.includes("auto_web");
 const webOn = () => pref("webMode", "auto") !== "off";
+const chatWeb = () => chatAnswers()?.web ?? webOn();
 function webAbout() {
   if (!webOn()) return localPrice(
     "Web is off. The AI answers from your own records and what it already knows.\nClick to turn it on.",
@@ -6756,7 +7256,15 @@ async function showChats(id) {
   if (!Array.isArray(l?.chats)) return failed();
   if (!l.chats.length && blockAI()) { $("nToday").click(); return; }
   chatList = l.chats;
-  if (id && id !== chatId) {
+  const there = id && l.chats.find(c => c.id === id);
+  if (there && (there.project || "") !== projId()) {
+    const found = await enterProject(there.project || "");
+    if (stale()) return;
+    if (!found) return failed();
+    setPage("chats");
+  }
+  if (id && id !== chatId && pj && !there) { chatId = id; thread = []; }          // nothing has been said in it yet
+  else if (id && id !== chatId) {
     const c = await api(`/api/chat?id=${encodeURIComponent(id)}`).catch(() => null);
     if (stale()) return;
     if (!Array.isArray(c?.turns)) return failed();
@@ -6769,6 +7277,7 @@ async function showChats(id) {
     if (c) thread = c.turns;
   }
   delete unseen[chatId]; markChatsNav();
+  if (there?.state === "new") { there.state = ""; projSend("seen", { chat: id }); }
   renderChat();
   if (l.naming) watchTitles(chatId);
 }
@@ -7095,6 +7604,7 @@ function paintLine() {
   chatDrawn.turns = chatHtml();
 }
 function turnHtml(x, k) {
+  if (x.from) return reportHtml(x, k);
   const asked = myWords({ q: firstAsked(x), att: x.att });
   if (x.pending) return asked + inHand(x) + `<div class="bot">${chatWait(x.ts)}</div>` + inLine(x);
   const mine = asked + (x.added || []).map(y => myWords(y, " more")).join("");
@@ -7116,7 +7626,7 @@ function turnHtml(x, k) {
   if (x.stopped && !x.answer) return mine + `<div class="bot" data-k="${k}"><div class="drewOn">${drewOn(x)}</div>
       <div class="meta">${chatStopped()}${points}</div><div class="memNoted" role="status">${memNoted(x)}</div></div>`;
   return mine + `<div class="bot" data-k="${k}">
-      <div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>
+      <div class="answer" id="ans${k}">${answerHtml(x) || t("noAnswer")}</div>${teamHtml(x)}
       <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
@@ -7156,24 +7666,25 @@ const chatHtml = () => thread.map(turnHtml).join("");
 function renderChat(typed, still) {
   const main = mainFor("chats");
   hideAskTip();
+  if (pj && projTab !== "chats") return drawProjTab(main);
   if (ctxOpen?.dataset.for === "chatUsage") closeCtx();
   const needSignIn = me && !me.signed_in && !me.own_key;
-  const firstOther = chatList.findIndex(c => !c.pinned);
-  const list = chatList.slice(0, chatsShown).map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
+  const own = chatList.filter(c => !c.project), firstOther = own.findIndex(c => !c.pinned);
+  const list = own.slice(0, chatsShown).map((c, i) => `${i === 0 && c.pinned ? `<div class="chgrp" title="${t("chDragHint")}">${cxIcon("📌")}${t("chPinned")}</div>` : ""}${i === firstOther && firstOther > 0 ? `<div class="chgrp">${t("chRecent")}</div>` : ""}<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${c.pinned ? " pinned" : ""}" data-id="${esc(c.id)}"${c.pinned ? " data-sortable" : ""}><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${c.pinned ? `<span class="pin" aria-hidden="true">${cxIcon("📌")}</span>` : ""}${esc(c.title || "…")}</b><span>${asking[c.id] || c.busy ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated)}</span></button>
       <button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${c.pinned ? grip() : ""}</div>`).join("");
-  const chats = `${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}
-        ${chatList.length > chatsShown ? `<button type="button" class="sbtn" id="chOlder">${t("chOlder")}</button>` : ""}`;
+  const chats = pj ? projChats() : `${list || `<div class="small" style="padding:10px 4px">${t("noChats")}</div>`}
+        ${own.length > chatsShown ? `<button type="button" class="sbtn" id="chOlder">${t("chOlder")}</button>` : ""}`;
   const hint = thread.length ? t("followUp") : phText("ask", phI);
-  const turns = chatHtml() || `<div class="empty">${statusArt(26)}${t("askHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`;
+  const turns = chatHtml() || `<div class="empty">${statusArt(26)}${t(!pj ? "askHello" : chatId === pj.project.main ? "pjMainHello" : "pjChatHello")}${needSignIn ? `<br><br><button class="btn dark" id="chatSignIn">${t("signIn")}</button>` : ""}</div>`;
   // You may be typing while the AI works, also with a Chinese input method: in the same chat the message box
   // stays as it is, and so does everything else that hasn't changed.
-  const key = LANG + " " + chatId, stays = $("cForm")?.dataset.for === key, drawn = stays ? chatDrawn : {};
+  const key = [LANG, projId(), chatId].join(" "), stays = $("cForm")?.dataset.for === key, drawn = stays ? chatDrawn : {};
   const listTop = document.querySelector(".chatlist .chis")?.scrollTop || 0;
-  if (!stays) main.innerHTML = `<div class="chatpage">
+  if (!stays) main.innerHTML = `<div class="chatpage${pj ? " inproj" : ""}">${pj ? '<div class="pjhead"></div>' : ""}
     <aside class="chatlist"><button class="btn dark" id="cNew" style="width:100%">+ ${t("newChat")}</button>
       <div class="chis"></div></aside>
-    <section class="chatmain">
+    <section class="chatmain">${pj ? '<div class="pjbar"></div>' : ""}
       <div class="chat" id="chatScroll"></div>
       <form class="composer" id="cForm" data-for="${esc(key)}">
         <div class="crow"><textarea id="cIn" rows="1" placeholder="${esc(hint)}"></textarea>
@@ -7186,6 +7697,12 @@ function renderChat(typed, still) {
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
   else revealMain();
+  if (pj) {
+    main.querySelector(".pjstop")?.remove();
+    const head = main.querySelector(".pjhead"), bar = main.querySelector(".pjbar");
+    head.innerHTML = projHead(); head.insertAdjacentHTML("afterend", projStop()); wireProjHead();
+    bar.innerHTML = projBar(); $("pjChatSet").onclick = () => chatSettings();
+  }
   const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop;
   if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
   if (fresh) sc.innerHTML = turns;
@@ -7196,14 +7713,14 @@ function renderChat(typed, still) {
   paintAskUsage($("chatUsage"), usageState(), usagePeriod);
   if ($("chatSignIn")) $("chatSignIn").onclick = openSignIn;
   // same model and attachment as the top bar: picking one here picks it there too
-  $("cWeb").onclick = toggleWebSearch;
+  $("cWeb").onclick = pj ? () => setChat({ web: !chatAnswers().web }) : toggleWebSearch;
   paintWebButtons();
   $("cAttach").onclick = () => $("file").click();
-  $("cModelBtn").onclick = () => modelMenu($("cModelBtn"));
+  $("cModelBtn").onclick = () => modelMenu($("cModelBtn"), pj && { now: chatAnswers().model || "auto", pick: id => setChat({ model: id === "auto" ? "" : id }) });
   paintModel();
   showAttached();
   $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); };
-  document.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
+  main.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { stopSpeaking(); showChats(b.dataset.open).catch(showErr); });
   wireChatDrag();
   if ($("chOlder")) $("chOlder").onclick = () => {
     const at = document.querySelector(".chis").scrollTop;
@@ -7293,8 +7810,8 @@ function putMore(wait, added) {
 async function addMore(q, now) {
   if (blockAI() || noNet()) return;
   const cid = chatId, mine = thread, att = attachment, more = { q, att: att?.name }, wait = thread.find(x => x.pending); if (!wait) return;
-  const body = { c: cid, text: q, attach: att || undefined, now, model: $("model").value || "auto",
-    web: autoWeb() && webOn() && !declinesWeb(q) ? "auto" : "off" };
+  const body = { c: cid, text: q, attach: att || undefined, now, model: chatAnswers()?.model || $("model").value || "auto",
+    web: autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off" };
   attachment = null; showAttached(); emptyComposer(cid, q);
   putMore(wait, [...wait.added || [], more]);
   if (now) wait.taken = wait.added.length;
@@ -7716,9 +8233,10 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (!q || document.body.classList.contains("locked")) return;
   online = !autoWeb() && !fromQuick && online && !declinesWeb(q);
   if (online && !checkWebQuery(q, fromTop)) return;
-  const web = autoWeb() && webOn() && !declinesWeb(q) ? "auto" : "off";
+  if (fromTop || fromQuick) leaveProject();
   if (fromTop) { newChat(); setPage("chats"); }
-  const cid = chatId, mine = thread;                        // this chat, even if you open another one
+  const cid = chatId, mine = thread, project = projId();    // this chat, even if you open another one
+  const web = autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off", model = chatAnswers()?.model || $("model").value || "auto";
   if (asking[cid]) return;
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
@@ -7742,13 +8260,13 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   }
   const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
   mine.push(wait);
-  if (!chatList.some(c => c.id === cid)) chatList.splice(chatList.filter(c => c.pinned).length, 0, { id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true });
+  if (!chatList.some(c => c.id === cid)) chatList.splice(chatList.filter(c => c.pinned).length, 0, { id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true, ...(project ? { project, state: "busy" } : {}) });
   markChatsNav();
   renderChat();
   watchTitles(cid);
   let turn;
   try {
-    const r = await api("/api/ask", { q, c: cid, online, web, interactive: true, model: $("model").value || "auto", attach: att || undefined });
+    const r = await api("/api/ask", { q, c: cid, online, web, interactive: true, model, attach: att || undefined, project: project || undefined });
     if (r.error === "gift_pending") {
       const index = mine.indexOf(wait);
       if (index >= 0) mine.splice(index, 1);
@@ -7787,6 +8305,7 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   const here = page === "chats" && chatId === cid;
   if (!here) unseen[cid] = true;                            // came while you were elsewhere: a dot on Chats
   markChatsNav();
+  if (here && pj) await projSend("seen", { chat: cid });
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
   // The next question went out by itself. You may still be reading the answer before it.
   const line = document.querySelector("#chatScroll .chatWait"), still = here && wait.byItself && !!line && !inView(line);
@@ -7811,6 +8330,465 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
     toast(localPrice(`Now using purchased Credits (${n} left).`,
       `现使用加购点数（剩余 ${n}）。`, `現使用加購點數（剩餘 ${n}）。`));
   }
+}
+
+// ---- projects: chats with one goal, and the instructions, files and settings they share (projects.py) -------
+// pj: the open one, as /api/project gives it: {project, set: {chat: what is set for it alone}, used, files, memories, tasks}
+let pj = null, projTab = "chats", projList = [], projArchived = false;
+const lastIn = {};                                       // the chat you had open, by project ("": in Chats)
+const projId = () => pj?.project.id || "";
+const PJ_COLORS = ["#bb8aff", "#ff819b", "#ffb946", "#ffe14d", "#58df9d", "#57d8df", "#6f8dff", "#b9b3c4"];
+const PJ_ICONS = {
+  folder: `<path d="M4 5h6l2 2h8v12H4z"/>`,
+  work: `<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8.5 7V5.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5V7M3 12.5h18"/>`,
+  person: `<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>`,
+  flag: `<path d="M5.5 21V4M5.5 4.5H18l-3 4 3 4H5.5"/>`,
+  chart: `<path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/>`,
+  book: `<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>`,
+  code: `<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>`,
+  home: `<path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4z"/>`,
+  place: `<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>`,
+  cart: `<path d="M3 4h3l2.4 11h9.8L21 7.5H7"/><circle cx="9.5" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>`,
+  heart: `<path d="M12 20S4 14.6 4 9a4.3 4.3 0 0 1 8-2.2A4.3 4.3 0 0 1 20 9c0 5.6-8 11-8 11z"/>`,
+  idea: `<path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>`,
+};
+const pjSvg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PJ_RULES = pjSvg(`<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3.5"/>`), PJ_TUNE = pjSvg(`<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`);
+const projIcon = (p, small = "") => `<i class="pjico${small}" style="--pc:${esc(p.color)}" aria-hidden="true">${pjSvg(PJ_ICONS[p.icon] || PJ_ICONS.folder)}</i>`;
+const PJ_STATE = { ask: ["pjAsk", "#e09a1f"], new: ["pjNewAns", "#4c74ff"], busy: ["pjBusy", "#22a06b"], "": ["pjOther", "#8b8794"], done: ["pjDone", "#8b8794"] };
+const pjPill = (state, words = t(PJ_STATE[state][0])) => `<span class="foundKind" style="--fk:${PJ_STATE[state][1]}">${words}</span>`;
+const pjSeg = (key, choices, now) => `<div class="seg rankseg" role="radiogroup" data-seg="${key}">${choices.map(([v, label]) =>
+  `<button type="button" role="radio" aria-checked="${v === now}" data-v="${esc(v)}" class="${v === now ? "on" : ""}">${esc(label)}</button>`).join("")}</div>`;
+// One change to a project or to what is in it. The page keeps what the app says is there now.
+async function projSend(op, more = {}, id = projId()) {
+  const r = await api("/api/projects", { op, id, ...more }).catch(failed);
+  if (!r?.projects) return null;
+  projList = r.projects;
+  if (r.open?.project && r.open.project.id === projId()) pj = r.open;
+  return r;
+}
+const projDraw = () => page === "projects" ? drawProjects() : page === "chats" && renderChat();
+
+// ---- all of them
+$("nProjects").onclick = () => { if (blockAI({ history: true })) return; leaveProject(); setPage("projects"); showProjects().catch(showErr); };
+async function showProjects() {
+  const r = await api("/api/projects").catch(() => null), main = mainFor("projects");
+  if (!Array.isArray(r?.projects)) return showLoadFailure(main, () => showProjects().catch(showErr), 36);
+  projList = r.projects;
+  drawProjects();
+}
+const pjDay = ts => { const day = iso(new Date(ts * 1000)); return day === iso(new Date()) ? fmt(ts, false) : day; };
+function projCounts(p) {
+  const n = (k, one, many, cn, tw = cn) => k ? [localPrice(k === 1 ? one : `${k} ${many}`, `${k} ${cn}`, `${k} ${tw}`)] : [];
+  return [...n(p.chats, "1 chat", "chats", "个对话", "個對話"), ...n(p.files, "1 file", "files", "份资料", "份資料"),
+    ...n(p.tasks, "1 scheduled task", "scheduled tasks", "个定时任务", "個排程"), pjDay(p.updated)].join(" · ");
+}
+const projPills = p => p.paused ? pjPill("done", localPrice("Paused", "已暂停", "已暫停")) : [["ask", localPrice("{0} waiting for you", "{0} 个等你回复", "{0} 個等你回覆")],
+  ["new", localPrice("{0} with new results", "{0} 个有新结果", "{0} 個有新結果")], ["busy", localPrice("{0} working", "{0} 个进行中", "{0} 個進行中")]]
+  .filter(([k]) => p.states[k]).map(([k, words]) => pjPill(k, words.replace("{0}", p.states[k]))).join("");
+function drawProjects() {
+  const main = mainFor("projects"), all = projList.filter(p => !!p.archived === projArchived), pinned = all.filter(p => p.pin && !p.archived);
+  const card = p => `<div class="card pjcard${p.paused || p.archived ? " off" : ""}" data-id="${p.id}"${p.pin && !p.archived ? " data-sortable" : ""}>
+      <button type="button" class="pjopen" data-project="${p.id}">${projIcon(p)}<span><b class="ellip">${esc(p.name)}</b><small>${esc(p.goal)}</small></span></button>
+      <div class="pjpills">${projPills(p)}</div><div class="small ellip">${projCounts(p)}</div>
+      <button type="button" class="ic chmore" data-pjmenu="${p.id}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>${p.pin && !p.archived ? grip() : ""}</div>`;
+  const grid = list => `<div class="pjgrid">${list.map(card).join("")}</div>`, rest = all.filter(p => !pinned.includes(p));
+  main.innerHTML = `<div class="head"><div><h1>${t("pjNav")}</h1><div class="meta pjlead">${t("pjLead")}</div></div>
+      <div class="row">${projList.some(p => p.archived) || projArchived ? pjSeg("shown", [["", t("pjActive")], ["1", t("pjArchived")]], projArchived ? "1" : "") : ""}
+        <button type="button" class="btn dark" id="pjNew">+ ${t("pjNew")}</button></div></div>
+    <div class="pjlist">${pinned.length ? `<div class="chgrp">${cxIcon("📌")}${t("chPinned")}</div>${grid(pinned)}${rest.length ? `<div class="chgrp">${t("pjOther")}</div>` : ""}` : ""}
+      ${rest.length ? grid(rest) : pinned.length ? "" : `<div class="empty">${statusArt(26)}${t(projArchived ? "pjNoArchived" : "pjEmpty")}</div>`}</div>`;
+  $("pjNew").onclick = () => projNew();
+  main.querySelectorAll("[data-seg] button").forEach(b => b.onclick = () => { projArchived = !!b.dataset.v; drawProjects(); });
+  main.querySelectorAll("[data-project]").forEach(b => b.onclick = () => openProject(b.dataset.project).catch(showErr));
+  main.querySelectorAll("[data-pjmenu]").forEach(b => b.onclick = e => { e.stopPropagation(); projMenu(e, b.dataset.pjmenu); });
+  main.querySelectorAll(".pjcard").forEach(c => c.oncontextmenu = e => projMenu(e, c.dataset.id));
+  wireProjDrag(main, pinned.map(p => p.id));
+}
+function wireProjDrag(main, ids) {
+  let held = null;
+  const clear = () => main.querySelectorAll(".dropb, .dropa").forEach(x => x.classList.remove("dropb", "dropa"));
+  const after = (e, el) => { const r = el.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; };
+  main.querySelectorAll(".pjcard[data-sortable]").forEach(c => {
+    c.ondragstart = e => { if (!c.draggable) return e.preventDefault(); held = c.dataset.id; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", held); };
+    c.ondragend = () => { held = null; c.classList.remove("dragging"); clear(); };
+    c.ondragover = e => { if (!held || held === c.dataset.id) return; e.preventDefault(); clear(); c.classList.add(after(e, c) ? "dropa" : "dropb"); };
+    c.ondrop = async e => {
+      if (!held || held === c.dataset.id) return; e.preventDefault();
+      const order = ids.filter(x => x !== held);
+      order.splice(order.indexOf(c.dataset.id) + (after(e, c) ? 1 : 0), 0, held);
+      if (await projSend("order", { ids: order }, "")) projDraw();
+    };
+  });
+}
+function projMenu(e, id) {
+  const p = projList.find(x => x.id === id); if (!p) return;
+  const set = (changes) => async () => { if (await projSend("set", { set: changes }, id)) projDraw(); };
+  ctxMenu(e, [{ icon: "↗", label: t("pjOpen"), act: () => openProject(id) },
+    !p.archived && { icon: "📌", label: t(p.pin ? "chUnpin" : "chPin"), act: set({ pin: p.pin ? 0 : 1 + Math.max(0, ...projList.map(x => x.pin)) }) },
+    { icon: "✎", label: t("pjSettings"), act: () => projSettings("basic", id) },
+    { icon: "📂", label: t(p.archived ? "pjUnarchive" : "pjArchive"), act: set({ archived: !p.archived }) },
+    "-", { icon: "🗑", label: t("pjDelete"), bad: true, act: () => projDelete(id) }]);
+}
+async function projDelete(id) {
+  const p = projList.find(x => x.id === id); if (!p) return;
+  const how = await choiceBox(t("pjDelAsk", p.name), t("pjDelBody"), [["all", t("pjDelAll"), "danger"], ["keep", t("pjDelKeep"), "dark"]]);
+  if (!how || !await projSend("remove", { chats: how === "all" }, id)) return;
+  if (projId() === id) { leaveProject(); setPage("projects"); }
+  if (page === "projects") drawProjects();
+}
+
+// ---- one of them: its chats, files and scheduled tasks
+function leaveProject() { if (pj) { lastIn[projId()] = chatId; pj = null; projTab = "chats"; newChat(); } else if (thread.length) lastIn[""] = chatId; }
+// Which project the chat page is in from now on. "": none, the ordinary chats
+async function enterProject(id) {
+  if (id === projId()) return true;
+  const r = id && await api(`/api/project?id=${encodeURIComponent(id)}`).catch(() => null);
+  if (id && !r?.project) return false;
+  leaveProject();
+  if (id) pj = r;
+  return true;
+}
+async function openProject(id, chat = "", tab = "chats") {
+  if (blockAI({ history: true })) return;
+  if (!await enterProject(id)) return toast(t("tryLater"));
+  projTab = tab;
+  setPage("chats");
+  await showChats(chat || lastIn[id] || pj.project.main);
+}
+// How a chat of the project answers: what is set for it, else what is set for the project.
+function chatAnswers(cid = chatId) {
+  if (!pj) return null;
+  const p = pj.project, own = pj.set[cid] || {}, now = {};
+  for (const k of ["model", "effort", "web", "records", "memory"]) now[k] = own[k] ?? p[k];
+  if (cid === p.main && own.model == null) now.model = p.main_model || p.model;
+  return now;
+}
+async function setChat(changes, cid = chatId) {
+  const base = { ...pj.project, ...(cid === pj.project.main && pj.project.main_model ? { model: pj.project.main_model } : {}) };
+  const set = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, k !== "rules" && v === base[k] ? null : v]));     // the same: it follows
+  pj.set[cid] = { ...pj.set[cid], ...set };
+  const r = await projSend("chat", { chat: cid, set });
+  if (page === "chats" && pj) renderChat();
+  return r;
+}
+const depthName = v => v ? t("pj" + v[0].toUpperCase() + v.slice(1)) : t("auto");
+const projChat = c => asking[c.id] ? "busy" : unseen[c.id] ? "new" : c.state || "";
+const chatName = (cid = chatId) => cid === pj?.project.main ? t("pjMain") : chatList.find(c => c.id === cid)?.title || t("newChat");
+function projHead() {
+  const p = pj.project, tab = (k, label, n) => `<button type="button" role="tab" aria-selected="${projTab === k}" data-v="${k}" class="${projTab === k ? "on" : ""}">${label}${n ? `<i>${n}</i>` : ""}</button>`;
+  return `<button type="button" class="backbtn" id="pjBack" aria-label="${t("pjNav")}">←<span>${t("pjNav")}</span></button>${projIcon(p, " s")}
+    <div class="pjname"><b class="ellip">${esc(p.name)}</b><small class="ellip" title="${esc(p.goal)}">${esc(p.goal)}</small></div>
+    <div class="seg rankseg" role="tablist" id="pjTabs">${tab("chats", t("chats"))}${tab("files", t("pjFiles"), pj.files.length)}${tab("tasks", t("pjTasks"), pj.tasks.filter(x => x.on).length)}</div>
+    <button type="button" class="btn sm" id="pjRules" title="${t("pjRules")}">${PJ_RULES}<span>${t("pjRules")}</span></button>
+    <button type="button" class="btn sm" id="pjSet" title="${t("pjSettings")}">${PJ_TUNE}<span>${t("pjSettings")}</span></button>`;
+}
+function wireProjHead() {
+  $("pjBack").onclick = () => $("nProjects").click();
+  $("pjRules").onclick = () => projSettings("rules");
+  $("pjSet").onclick = () => projSettings("basic");
+  $("pjTabs").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.v !== projTab) { projTab = b.dataset.v; stopSpeaking(); renderChat(); } };
+  if ($("pjGoOn")) $("pjGoOn").onclick = async () => { if (await projSend("set", { set: { paused: false } })) renderChat(); };
+}
+const projStop = () => pj.project.paused ? `<div class="pjstop"><span>${t("pjPaused")}</span><button type="button" class="btn sm dark" id="pjGoOn">${t("pjGoOn")}</button></div>` : "";
+// The list on the left: the main chat, then the others by what they need from you.
+function projChats() {
+  const p = pj.project, mine = chatList.filter(c => c.project === p.id && c.id !== p.main), main = chatList.find(c => c.id === p.main);
+  const row = (c, sub, cls = "") => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${cls}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
+      <b class="ellip">${esc(cls ? t("pjMain") : c.title || "…")}</b><span>${sub}</span></button>${cls ? "" : `<button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>`}</div>`;
+  const groups = ["ask", "new", "busy", "", "done"].map(k => [k, mine.filter(c => projChat(c) === k)]).filter(([, list]) => list.length);
+  return row({ id: p.main }, main && projChat(main) === "busy" ? `${t("answering")}<i class="dots"></i>` : t("pjMainSub"), " pjmain") +
+    groups.map(([k, list]) => (groups.length > 1 || k ? `<div class="chgrp">${["ask", "new", "busy"].includes(k) ? `<i style="--fk:${PJ_STATE[k][1]}"></i>` : ""}${t(PJ_STATE[k][0])}<span class="n">${list.length}</span></div>` : "") +
+      list.map(c => row(c, k === "busy" ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated))).join("")).join("");
+}
+// What is set for this chat alone, above it.
+function projBar() {
+  const own = pj.set[chatId] || {}, now = chatAnswers(), tags = [];
+  if (own.rules) tags.push(t("pjTagRules"));
+  if (own.model != null) tags.push(modelName(now.model || "auto"));
+  if (own.effort != null) tags.push(t("pjTagDepth", depthName(now.effort)));
+  for (const k of ["web", "records", "memory"]) if (own[k] != null) tags.push(t("pjTag" + (own[k] ? "" : "No") + k[0].toUpperCase() + k.slice(1)));
+  return `<b class="ellip" title="${esc(chatName())}">${esc(chatName())}</b><span class="pjtags">${tags.map(x => `<i>${esc(x)}</i>`).join("") || `<small>${t("pjFollows")}</small>`}</span>
+    <button type="button" class="btn sm" id="pjChatSet">${PJ_TUNE}${t("pjChatSettings")}</button>`;
+}
+// Under what the main chat said: the chats it has given the work to.
+const teamHtml = x => !x.team?.length ? "" : `<div class="pjteam">${x.team.map(id => chatList.find(c => c.id === id)).filter(Boolean).map(c =>
+  `<button type="button" data-open="${esc(c.id)}">${pjPill(projChat(c) || "done", projChat(c) ? undefined : t("pjDone"))}<b class="ellip">${esc(c.title)}</b>${cxIcon("•")}</button>`).join("")}</div>`;
+// What one of them came back with, or what it needs to know from you.
+const reportHtml = (x, k) => `<div class="bot" data-k="${k}"><div class="pjreport" style="--fk:${PJ_STATE[x.from.asks ? "ask" : "new"][1]}"><div class="meta">${t(x.from.asks ? "pjAsks" : "pjReported", esc(x.from.title))} · ${fmt(x.ts, false)}
+    <button type="button" class="sbtn" data-open="${esc(x.from.chat)}">${t(x.from.asks ? "pjReply" : "pjOpen")}</button></div><div class="answer">${answerHtml(x)}</div></div></div>`;
+// The other two tabs. They fill the page below the head.
+function drawProjTab(main) {
+  main.innerHTML = `<div class="chatpage inproj"><div class="pjhead">${projHead()}</div>${projStop()}<div class="pjbody">${projTab === "files" ? projFiles() : projTasks()}</div></div>`;
+  wireProjHead();
+  (projTab === "files" ? wireProjFiles : wireProjTasks)(main.querySelector(".pjbody"));
+}
+function projFiles() {
+  const row = f => `<div class="pjrow" data-id="${f.id}">${f.text != null ? `<span class="pjnote">${PJ_RULES.replace("<svg", `<svg width="19" height="19"`)}</span>` : fileIcon(f.name)}
+      <div class="pjtext"><b class="ellip">${esc(f.name)}</b><small>${f.text != null ? t("pjNote") : fmtBytes(f.size)} · ${fmt(f.at)}</small></div>
+      <div class="row"><button type="button" class="btn sm" data-act="open">${t(f.text != null ? "pjEdit" : "pjOpen")}</button><button type="button" class="ic" data-act="drop" title="${t("del")}" aria-label="${t("del")}">${cxIcon("🗑")}</button></div></div>`;
+  return `<div class="pjtop"><div class="meta">${t("pjFilesNote")}</div><div class="row"><button type="button" class="btn sm" id="pjAddNote">${t("pjAddNote")}</button>
+      <button type="button" class="btn sm dark" id="pjAddFile">+ ${t("pjAddFile")}</button><input type="file" id="pjPick" multiple hidden></div></div>
+    ${pj.files.map(row).join("") || `<div class="empty">${statusArt(14)}${t("pjNoFiles")}</div>`}`;
+}
+async function addProjFiles(files, id = projId()) {
+  if (files.some(f => !f.size || f.size > UP_MAX)) return toast(t("ulOver"));
+  for (const file of files) {
+    const up = await saveTodoFile({ file }).catch(() => null);
+    if (!up || !await projSend("file", { set: { name: up.name, size: file.size, ts: up.ts } }, id)) return toast(t("tryLater"));
+    if (page === "chats" && projId() === id) renderChat();
+  }
+}
+function wireProjFiles(box) {
+  $("pjAddNote").onclick = () => projNote();
+  $("pjAddFile").onclick = () => $("pjPick").click();
+  $("pjPick").onchange = e => { addProjFiles([...e.target.files]).catch(showErr); };
+  box.ondragover = e => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopPropagation(); } };
+  box.ondrop = e => { if (e.dataTransfer?.files.length) { e.preventDefault(); e.stopPropagation(); addProjFiles([...e.dataTransfer.files]).catch(showErr); } };
+  box.onclick = async e => {
+    const b = e.target.closest("[data-act]"), f = pj.files.find(x => x.id === b?.closest(".pjrow").dataset.id); if (!f) return;
+    if (b.dataset.act === "drop") { if (await projSend("drop", { item: f.id })) { renderChat(); if (f.text != null) toastLink(t("tdDeleted"), t("tdUndo"), async () => { if (await projSend("file", { set: f })) renderChat(); }); } return; }
+    if (f.text != null) return projNote(f);
+    const there = (await api("/api/uploads")).items.find(x => x.name === f.name && Math.round(x.ts) === f.ts && x.disk);
+    if (!there) return toast(t("fMissing"));
+    there.kind === "picture" ? openViewer(there.id) : upOpen(there.id, "open");
+  };
+}
+const EVERY = [["day", "pjEvDay"], ["workday", "pjEvWorkday"], ["week", "pjEvWeek"], ["month", "pjEvMonth"]];
+const weekDays = () => localPrice("Mon Tue Wed Thu Fri Sat Sun", "一 二 三 四 五 六 日").split(" ");
+const taskWhen = x => (x.every === "week" ? localPrice("Every {0}", "每周{0}", "每週{0}").replace("{0}", weekDays()[(x.day || 1) - 1])
+  : x.every === "month" ? localPrice("Day {0} of every month", "每月 {0} 日", "每月 {0} 日").replace("{0}", x.day) : t(EVERY.find(([k]) => k === x.every)[1])) + " " + x.at;
+function projTasks() {
+  const row = x => `<div class="pjrow${x.on ? "" : " off"}" data-id="${x.id}"><label class="opt" aria-label="${esc(x.text)}"><input type="checkbox" ${x.on ? "checked" : ""}></label>
+      <div class="pjtext"><b class="ellip">${esc(x.text)}</b><small class="pjwhen">${taskWhen(x)} · ${t(x.chat ? "pjTaskMain" : "pjTaskNew")} · ${x.on ? t("pjNext", fmt(x.next)) : t("pjTaskOff")}</small></div>
+      <div class="row"><button type="button" class="btn sm" data-act="edit">${t("pjEdit")}</button><button type="button" class="ic" data-act="drop" title="${t("del")}" aria-label="${t("del")}">${cxIcon("🗑")}</button></div></div>`;
+  return `<div class="pjtop"><div class="meta">${t("pjTasksNote")}</div><button type="button" class="btn sm dark" id="pjAddTask">+ ${t("pjAddTask")}</button></div>
+    ${pj.tasks.map(row).join("") || `<div class="empty">${statusArt(26)}${t("pjNoTasks")}</div>`}`;
+}
+function wireProjTasks(box) {
+  $("pjAddTask").onclick = () => projTask();
+  const of = el => pj.tasks.find(x => x.id === el.closest(".pjrow").dataset.id);
+  box.querySelectorAll("input[type=checkbox]").forEach(i => i.onchange = async () => { await projSend("task", { set: { id: of(i).id, on: i.checked } }); renderChat(); });
+  box.onclick = async e => {
+    const b = e.target.closest("[data-act]"), x = b && of(b); if (!x) return;
+    if (b.dataset.act === "edit") return projTask(x);
+    if (await projSend("drop", { item: x.id })) { renderChat(); toastLink(t("tdDeleted"), t("tdUndo"), async () => { if (await projSend("task", { set: x })) renderChat(); }); }
+  };
+}
+
+// ---- their windows
+function pjWindow(html) {
+  $("modalBody").innerHTML = `<div class="mmbox pjbox">${html}</div>`;
+  $("modal").classList.add("on");
+  return $("modalBody").firstElementChild;
+}
+const pjClose = () => $("modal").classList.remove("on", "top");
+// Boxes that save themselves when you leave them.
+function pjText(el, save) {
+  let was = el.value;
+  const arm = () => autoSave(el, async () => { if (el.value !== was) { was = el.value; await save(el.value); } if (el.isConnected) arm(); });
+  arm();
+}
+function pjGrow(area) { const n = area.nextElementSibling, count = () => { n.textContent = `${area.value.length.toLocaleString()} / 16,000`; }; area.addEventListener("input", count); count(); }
+// How chats answer. own: what is set for one chat alone, else these are the project's settings
+function answerFields(now, own, main) {
+  const tag = k => own && own[k] != null ? `<b class="own">${t("pjOwnTag")}</b>` : "";
+  const model = (key, id, label) => `<button type="button" class="sortb" data-model="${key}" id="pjm_${key}" aria-haspopup="menu"><b>${esc(label ?? modelName(id || "auto"))}</b>${CHEVSVG}</button>`;
+  return `<div class="pjline"><span>${t("model")}${tag("model")}</span>${model("model", now.model)}</div>
+    ${main ? `<div class="pjline"><span>${t("pjMainModel")}</span>${model("main_model", main.main_model, main.main_model ? undefined : t("pjSameModel"))}</div>` : ""}
+    <div class="pjline"><span>${t("pjDepth")}${tag("effort")}<small>${t("pjDepthNote")}</small></span>${pjSeg("effort", ["", "low", "medium", "high"].map(v => [v, depthName(v)]), now.effort)}</div>
+    ${["web", "records", "memory"].map(k => `<label class="opt"><input type="checkbox" data-flag="${k}" ${now[k] ? "checked" : ""}>${t("pj_" + k)}${tag(k)}</label>`).join("")}`;
+}
+function wireAnswers(box, now, set) {
+  box.querySelectorAll("[data-flag]").forEach(i => i.onchange = () => set({ [i.dataset.flag]: i.checked }));
+  box.querySelectorAll('[data-seg="effort"] button').forEach(b => b.onclick = () => set({ effort: b.dataset.v }));
+  box.querySelectorAll("[data-model]").forEach(b => b.onclick = () => modelMenu(b, { now: now()[b.dataset.model] || (b.dataset.model === "main_model" ? "" : "auto"),
+    first: b.dataset.model === "main_model" ? t("pjSameModel") : "", pick: id => set({ [b.dataset.model]: id === "auto" && b.dataset.model === "model" ? "" : id }) }));
+}
+function chatSettings(cid = chatId) {
+  const main = cid === pj.project.main, exists = chatList.some(c => c.id === cid);
+  const box = pjWindow(`<h1>${t("pjChatSettings")}</h1><p class="meta">${t("pjcNote")}</p>
+    ${main || !exists ? "" : `<label class="fld">${t("pjName")}<input class="inp" id="pjcName" maxlength="80" value="${esc(chatName(cid))}"></label>`}
+    <label class="fld">${t("pjcRules")}<small>${t("pjcRulesNote")}</small><textarea class="inp" id="pjcRules" maxlength="16000" placeholder="${esc(t("pjcRulesPh"))}">${esc(pj.set[cid]?.rules || "")}</textarea><div class="pjcount"></div></label>
+    <h2>${t("pjHow")}</h2><div id="pjAns"></div>
+    <div class="pjfoot"><button type="button" class="btn" id="pjReset">${t("pjReset")}</button><button type="button" class="btn dark" id="pjOk">${t("mmDone")}</button></div>`);
+  const draw = () => {
+    if (!box.isConnected) return;
+    const own = pj.set[cid] || {};
+    $("pjAns").innerHTML = answerFields(chatAnswers(cid), own);
+    $("pjReset").disabled = !Object.entries(own).some(([k, v]) => k === "rules" ? v : v != null);
+    wireAnswers($("pjAns"), () => chatAnswers(cid), async x => { await setChat(x, cid); draw(); });
+  };
+  draw();
+  pjGrow($("pjcRules"));
+  pjText($("pjcRules"), async rules => { await setChat({ rules }, cid); draw(); });
+  if ($("pjcName")) pjText($("pjcName"), async title => { const r = title.trim() && await api("/api/chats/rename", { id: cid, title }).catch(failed); if (r) { chatList = r.chats; renderChat(); } });
+  $("pjReset").onclick = async () => { $("pjcRules").value = ""; $("pjcRules").dispatchEvent(new Event("input")); await setChat({ rules: "", model: null, effort: null, web: null, records: null, memory: null }, cid); draw(); };
+  $("pjOk").onclick = pjClose;
+}
+async function projSettings(tab = "basic", id = projId()) {
+  let data = id === projId() ? pj : await api(`/api/project?id=${encodeURIComponent(id)}`).catch(() => null);
+  if (!data?.project) return toast(t("tryLater"));
+  const tabs = [["basic", "pjsBasic"], ["rules", "pjsRules"], ["memory", "pjsMemory"], ["usage", "pjsUsage"], ["more", "pjsMore"]].map(([k, l]) => [k, t(l)]);
+  const box = pjWindow(`<h1></h1><div id="pjSeg"></div><div id="pjPane"></div><div class="pjfoot"><button type="button" class="btn dark" id="pjOk">${t("mmDone")}</button></div>`);
+  const send = async (op, more) => {
+    const r = await projSend(op, more, id);
+    if (r?.open?.project) data = r.open;
+    projDraw();
+    return r;
+  };
+  const set = async changes => { Object.assign(data.project, changes); await send("set", { set: changes }); if (box.isConnected) draw(); };
+  const flag = (k, label, note) => `<label class="opt"><input type="checkbox" data-set="${k}" ${data.project[k] ? "checked" : ""}>${t(label)}<small>${t(note)}</small></label>`;
+  const line = (title, note, button) => `<div class="pjline"><span>${title}<small>${note}</small></span>${button}</div>`;
+  const pane = {
+    basic: p => `<div class="pjidline"><button type="button" class="pjicobtn" id="pjIcon" title="${t("pjIcon")}" aria-label="${t("pjIcon")}">${projIcon(p)}</button><label class="fld">${t("pjName")}<input class="inp" id="pjsName" maxlength="80" value="${esc(p.name)}"></label></div>
+      <label class="fld">${t("pjGoal")}<input class="inp" id="pjsGoal" maxlength="300" value="${esc(p.goal)}" placeholder="${esc(t("pjGoalPh"))}"></label>
+      <h2>${t("pjAnswers")}</h2><p class="meta">${t("pjAnswersNote")}</p><div id="pjAns">${answerFields(p, null, p)}</div>
+      <h2>${t("pjMain")}</h2>${flag("ask_first", "pjAskFirst", "pjAskFirstNote")}${flag("sum_up", "pjSumUp", "pjSumUpNote")}${flag("resume", "pjResume", "pjResumeNote")}`,
+    rules: p => `<label class="fld" style="font-weight:400"><small>${t("pjRulesNote")}</small><textarea class="inp tall" id="pjsText" maxlength="16000" placeholder="${esc(t("pjRulesPh"))}" aria-label="${esc(t("pjRules"))}">${esc(p.rules)}</textarea><div class="pjcount"></div></label>`,
+    memory: p => `${flag("own", "pjOwn", "pjOwnNote")}<form class="mmtools" id="pjMemNew"><input class="inp" maxlength="300" placeholder="${esc(t("pjMemPh"))}" aria-label="${esc(t("pjMemPh"))}"><button class="btn sm dark">${t("mmAdd")}</button></form>
+      <div style="margin-top:14px">${data.memories.map(m => `<div class="mmrow" data-id="${m.id}"><span>${esc(m.text)}</span><small>${fmt(m.at)}</small><div><button type="button" class="btn sm" data-drop>${t("del")}</button></div></div>`).join("")
+        || `<p class="meta mmempty">${t("pjMemEmpty")}</p>`}</div>`,
+    usage: p => {
+      const rows = Object.entries(data.used).filter(([, n]) => n).sort((a, b) => b[1] - a[1]), all = rows.reduce((n, x) => n + x[1], 0);
+      return `<h2 style="margin-top:14px">${all ? t("pjUsed", all.toLocaleString()) : t("pjNoUse")}</h2>${rows.map(([cid, n]) =>
+        `<div class="pjuse"><span class="ellip">${esc(cid === p.main ? t("pjMain") : chatList.find(c => c.id === cid)?.title || "…")}</span><span>${t("points", n.toLocaleString())}</span><i style="--w:${Math.round(100 * n / rows[0][1])}%"></i></div>`).join("")}`;
+    },
+    more: p => line(t("pjNotify"), t("pjNotifyNote"), pjSeg("notify", [["all", t("pjNotifyAll")], ["need", t("pjNotifyNeed")], ["off", t("pjNotifyOff")]], p.notify)) +
+      line(t("pjPauseT"), t("pjPauseNote"), `<button type="button" class="btn sm" data-do="paused">${t(p.paused ? "pjGoOn" : "pjPause")}</button>`) +
+      line(t("pjArchiveT"), t("pjArchiveNote"), `<button type="button" class="btn sm" data-do="archived">${t(p.archived ? "pjUnarchive" : "pjArchive")}</button>`) +
+      line(t("pjDeleteT"), t("pjDeleteNote"), `<button type="button" class="btn sm danger" data-do="delete">${t("pjDelete")}</button>`),
+  };
+  const draw = () => {
+    const p = data.project;
+    box.querySelector("h1").innerHTML = `${projIcon(p, " s")}<span class="ellip">${esc(p.name)}</span>`;
+    $("pjSeg").innerHTML = pjSeg("tab", tabs, tab).replace('class="seg', 'class="pjtabs seg');
+    $("pjSeg").querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.v; setTimeout(draw, 0); });      // after a box has saved itself
+    $("pjPane").innerHTML = pane[tab](p);
+    const at = $("pjPane");
+    at.querySelectorAll("[data-set]").forEach(i => i.onchange = () => set({ [i.dataset.set]: i.checked }));
+    at.querySelectorAll('[data-seg="notify"] button').forEach(b => b.onclick = () => set({ notify: b.dataset.v }));
+    at.querySelectorAll("[data-do]").forEach(b => b.onclick = () => b.dataset.do === "delete" ? projDelete(id) : set({ [b.dataset.do]: !data.project[b.dataset.do] }));
+    if (tab === "basic") {
+      wireAnswers($("pjAns"), () => data.project, set);
+      pjText($("pjsName"), name => name.trim() ? set({ name }) : draw());
+      pjText($("pjsGoal"), goal => set({ goal }));
+      $("pjIcon").onclick = () => projLook($("pjIcon"), data.project, set);
+    }
+    if (tab === "rules") { pjGrow($("pjsText")); pjText($("pjsText"), rules => send("set", { set: { rules } })); }
+    if (tab === "memory") {
+      const inp = $("pjMemNew").querySelector("input");
+      $("pjMemNew").onsubmit = async e => { e.preventDefault(); if (inp.value.trim() && await send("memory", { set: { text: inp.value } })) { draw(); $("pjMemNew").querySelector("input").focus(); } };
+      at.querySelectorAll("[data-drop]").forEach(b => b.onclick = async () => { if (await send("drop", { item: b.closest(".mmrow").dataset.id })) draw(); });
+    }
+  };
+  draw();
+  $("pjOk").onclick = pjClose;
+}
+function projLook(anchor, now, set) {
+  const look = { icon: now.icon, color: now.color };
+  popBox(anchor, `<div class="pjicons">${Object.entries(PJ_ICONS).map(([k, d]) => `<button type="button" data-icon="${k}" class="${k === look.icon ? "on" : ""}" aria-label="${k}">${pjSvg(d)}</button>`).join("")}</div>
+    <div class="pjcolors">${PJ_COLORS.map(c => `<button type="button" data-color="${c}" class="${c === look.color ? "on" : ""}" style="--pc:${c}" aria-label="${c}"></button>`).join("")}</div>`, box => {
+    box.onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      const key = b.dataset.icon ? "icon" : "color"; look[key] = b.dataset[key];
+      b.parentNode.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      set({ ...look });
+    };
+  });
+}
+// after: what to do with the new project, instead of opening it
+function projNew(after) {
+  const look = { icon: "folder", color: PJ_COLORS[projList.length % PJ_COLORS.length] };
+  const box = pjWindow(`<h1>${t("pjNew")}</h1><form><div class="pjidline"><button type="button" class="pjicobtn" id="pjIcon" title="${t("pjIcon")}" aria-label="${t("pjIcon")}">${projIcon(look)}</button>
+      <label class="fld">${t("pjName")}<input class="inp" id="pjnName" maxlength="80" placeholder="${esc(t("pjNamePh"))}"></label></div>
+    <label class="fld">${t("pjGoal")}<input class="inp" id="pjnGoal" maxlength="300" placeholder="${esc(t("pjGoalPh"))}"></label>
+    <label class="fld">${t("pjNewRules")}<small>${t("pjRulesNote")}</small><textarea class="inp" id="pjnRules" maxlength="16000" placeholder="${esc(t("pjRulesPh"))}"></textarea></label>
+    <div class="fld">${t("pjNewFiles")}<div class="pjpicked" id="pjnFiles"></div><input type="file" id="pjnPick" multiple hidden></div>
+    <div class="pjfoot"><button type="button" class="btn" id="pjNo">${t("cancel")}</button><button class="btn dark" id="pjGo" disabled>${t("pjCreate")}</button></div></form>`);
+  for (const [id, key] of [["pjnName", "name"], ["pjnGoal", "goal"], ["pjnRules", "rules"]]) keepDraft($(id), "project:" + key);
+  const ready = () => { $("pjGo").disabled = !$("pjnName").value.trim(); };
+  $("pjnName").addEventListener("input", ready); ready();
+  $("pjIcon").onclick = () => projLook($("pjIcon"), look, x => { Object.assign(look, x); $("pjIcon").innerHTML = projIcon(look); });
+  $("pjNo").onclick = pjClose;
+  let picked = [];
+  const drawFiles = () => {
+    $("pjnFiles").innerHTML = picked.map((f, i) => `<span class="attchip">${FILESVG}<b title="${esc(f.name)}">${esc(f.name)}</b><button type="button" class="attx" data-i="${i}" aria-label="${esc(t("attRemove"))}">${ATTX}</button></span>`).join("")
+      + `<button type="button" class="btn sm" id="pjnAdd">+ ${t("pjAddFile")}</button>`;
+    $("pjnFiles").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { picked.splice(+b.dataset.i, 1); drawFiles(); });
+    $("pjnAdd").onclick = () => $("pjnPick").click();
+  };
+  $("pjnPick").onchange = e => { picked = [...picked, ...e.target.files]; e.target.value = ""; drawFiles(); };
+  drawFiles();
+  box.querySelector("form").onsubmit = async e => {
+    e.preventDefault(); $("pjGo").disabled = true;
+    const r = await projSend("add", { set: { ...look, name: $("pjnName").value, goal: $("pjnGoal").value, rules: $("pjnRules").value } }, "");
+    if (!r?.open) return ready();
+    for (const k of ["name", "goal", "rules"]) delete drafts["project:" + k];
+    pjClose();
+    await (after ? after(r.open.project) : openProject(r.open.project.id));
+    if (picked.length) await addProjFiles(picked, r.open.project.id);
+  };
+  $("pjnName").focus();
+}
+function projNote(f) {
+  const box = pjWindow(`<h1>${t(f ? "pjNote" : "pjAddNote")}</h1><form><label class="fld">${t("pjNoteName")}<input class="inp" id="pjnT" maxlength="120" value="${esc(f?.name || "")}"></label>
+    <label class="fld">${t("pjNoteText")}<textarea class="inp tall" id="pjnB">${esc(f?.text || "")}</textarea></label>
+    <div class="pjfoot"><button type="button" class="btn" id="pjNo">${t("cancel")}</button><button class="btn dark">${t("save")}</button></div></form>`);
+  if (!f) { keepDraft($("pjnT"), "pjnote:t"); keepDraft($("pjnB"), "pjnote:b"); }
+  $("pjNo").onclick = pjClose;
+  box.querySelector("form").onsubmit = async e => {
+    e.preventDefault(); if (!$("pjnB").value.trim()) return $("pjnB").focus();
+    if (!await projSend("file", { set: { id: f?.id, name: $("pjnT").value, text: $("pjnB").value } })) return;
+    delete drafts["pjnote:t"]; delete drafts["pjnote:b"]; pjClose(); renderChat();
+  };
+  (f ? $("pjnB") : $("pjnT")).focus();
+}
+function projTask(x) {
+  const now = { text: "", every: "week", day: 1, at: "09:00", chat: "", ...x };
+  const box = pjWindow(`<h1>${t(x ? "pjEditTask" : "pjAddTask")}</h1><label class="fld">${t("pjTaskWhat")}<textarea class="inp" id="pjtText" maxlength="4000" placeholder="${esc(t("pjTaskPh"))}">${esc(now.text)}</textarea></label>
+    <div class="fld">${t("pjTaskWhen")}</div><div id="pjtWhen"></div><div class="fld">${t("pjTaskWhere")}</div><div class="pjdays" id="pjtWhere"></div>
+    <div class="pjfoot"><button type="button" class="btn" id="pjNo">${t("cancel")}</button><button type="button" class="btn dark" id="pjGo">${t("save")}</button></div>`);
+  const draw = () => {
+    $("pjtWhen").innerHTML = `<div class="pjdays">${pjSeg("every", EVERY.map(([k, l]) => [k, t(l)]), now.every)}</div><div class="pjdays">${now.every === "week" ? pjSeg("day", weekDays().map((d, i) => [String(i + 1), d]), String(now.day)) : ""}
+      ${now.every === "month" ? `<button type="button" class="sortb" id="pjtDay" aria-haspopup="dialog">${cxIcon("📅")}<b>${localPrice(`Day ${now.day}`, `${now.day} 日`)}</b>${CHEVSVG}</button>` : ""}<button type="button" class="sortb" id="pjtAt" aria-haspopup="dialog">${cxIcon("🕒")}<b>${now.at}</b>${CHEVSVG}</button></div>`;
+    $("pjtWhere").innerHTML = pjSeg("chat", [["", t("pjTaskNew")], ["main", t("pjTaskMain")]], now.chat ? "main" : "");
+    box.querySelectorAll("[data-seg] button").forEach(b => b.onclick = () => {
+      const k = b.closest("[data-seg]").dataset.seg, v = b.dataset.v;
+      now[k] = k === "day" ? +v : k === "chat" ? v && pj.project.main : v;
+      if (k === "every") now.day = 1;
+      draw();
+    });
+    $("pjtAt").onclick = () => popBox($("pjtAt"), wheelHtml(), pop => wireWheel(pop, now.at, v => { now.at = v; if ($("pjtAt")) $("pjtAt").querySelector("b").textContent = v; }));
+    if ($("pjtDay")) $("pjtDay").onclick = () => popBox($("pjtDay"), `<div class="pjicons" style="grid-template-columns:repeat(7,1fr)">${Array.from({ length: 31 }, (_, i) => `<button type="button" class="${i + 1 === now.day ? "on" : ""}">${i + 1}</button>`).join("")}</div>`,
+      (pop, close) => pop.onclick = e => { const b = e.target.closest("button"); if (b) { now.day = +b.textContent; close(); draw(); } });
+  };
+  draw();
+  if (!x) keepDraft($("pjtText"), "pjtask");
+  $("pjNo").onclick = pjClose;
+  $("pjGo").onclick = async () => {
+    if (!$("pjtText").value.trim()) return $("pjtText").focus();
+    if (!await projSend("task", { set: { ...now, id: x?.id, text: $("pjtText").value } })) return;
+    delete drafts.pjtask; pjClose(); renderChat();
+  };
+  $("pjtText").focus();
+}
+async function moveToProject(cid) {
+  const r = await api("/api/projects").catch(failed); if (!r?.projects) return;
+  projList = r.projects;
+  const list = projList.filter(p => !p.archived && p.id !== projId());
+  const go = async p => {
+    if (!await projSend("move", { chats: [cid] }, p.id)) return;
+    pjClose();
+    if (cid === chatId) newChat();
+    await showChats(pj ? pj.project.main : null);
+    toastLink(t("pjMoved", p.name), t("pjOpen"), () => openProject(p.id, cid));
+  };
+  const box = pjWindow(`<h1>${t("pjMove")}</h1><p class="meta ellip">${esc(chatName(cid))}</p>${list.map(p => `<button type="button" class="pjpick" data-id="${p.id}">${projIcon(p, " s")}<span class="ellip">${esc(p.name)}</span></button>`).join("")
+    || `<p class="meta mmempty">${t("pjNoOther")}</p>`}<div class="pjfoot"><button type="button" class="btn" id="pjNo">${t("cancel")}</button><button type="button" class="btn dark" id="pjNew2">+ ${t("pjNew")}</button></div>`);
+  box.querySelectorAll(".pjpick").forEach(b => b.onclick = () => go(list.find(p => p.id === b.dataset.id)).catch(showErr));
+  $("pjNew2").onclick = () => projNew(go);
+  $("pjNo").onclick = pjClose;
 }
 
 // ---- today: what you did, written for you (free, automatic) -------------------------------
@@ -13782,7 +14760,7 @@ function paintModel() {
   const id = sel.value || "auto";
   const mod = ((me && me.models) || []).find(x => x.id === id) || { id };
   const name = modelName(id);
-  document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = name; });
+  document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = pj && el.closest("#cModelBtn") ? modelName(chatAnswers().model || "auto") : name; });
   const tip = modelLabel(mod);
   for (const b of [$("modelBtn"), $("cModelBtn")]) if (b) b.title = tip;
 }
@@ -13803,15 +14781,16 @@ function fillModels() {
   paintWebButtons();
 }
 // the model list is a menu, like Sort: the hidden <select> is what Ask still sends
-function modelMenu(btn) {
+// own: a choice of its own instead: {now, pick(id), first: the name of "", when that can be chosen}
+function modelMenu(btn, own) {
   if (sortShut.btn === btn.id && performance.now() - sortShut.at < 350) return;
   closeCtx();
-  const list = askModels();
-  const cur = $("model").value || "auto";
+  const list = own?.first ? [{ id: "", name: own.first }, ...askModels()] : askModels();
+  const cur = own ? own.now : $("model").value || "auto";
   const m = document.createElement("div");
   m.id = "ctxBox"; m.className = "modelm"; m.setAttribute("role", "menu"); m.dataset.for = btn.id;
   m.innerHTML = `<div class="sortmt">${t("model")}</div>` + list.map(mod => {
-    const on = mod.id === cur, label = modelName(mod.id);
+    const on = mod.id === cur, label = mod.id ? modelName(mod.id) : mod.name;
     const trial = me?.plan === "welcome" && mod.id === "claude-sonnet-5-5" && !mod.locked;
     const tag = trial ? localPrice("Welcome gift", "新人礼包", "新人禮包")
       : mod.id === me?.auto_model && !mod.locked ? localPrice("Recommended", "推荐", "推薦") : "";
@@ -13838,6 +14817,7 @@ function modelMenu(btn) {
     closeCtx(); sortShut = { btn: null, at: 0 };
     if (mod && mod.locked) { if (mod.needs === "max" && !freePlan()) openSettings("sub"); else needPro(); return; }   // 12-12: Opus needs Max
     if (id === cur) return;
+    if (own) return own.pick(id);
     $("model").value = id; setPref(askPref(), id); paintModel();
   };
 }
@@ -18294,12 +19274,13 @@ function chatMenu(btn) {
   const id = btn.dataset.menu, row = btn.closest(".chi");
   const m = document.createElement("div");
   m.id = "chMenuBox"; m.setAttribute("role", "menu");
-  const pinned = (chatList.find(x => x.id === id) || {}).pinned;
-  m.innerHTML = [["pin", "📌", pinned ? "chUnpin" : "chPin"], ["ren", "✎", "chRename"], ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
+  const chat = chatList.find(x => x.id === id) || {}, pinned = chat.pinned, done = chat.state === "done";
+  m.innerHTML = [...(pj ? [["set", "✎", "pjChatSettings"], ["done", "☑", done ? "pjReopen" : "pjMarkDone"]] : [["pin", "📌", pinned ? "chUnpin" : "chPin"]]), ["ren", "✎", "chRename"],
+    ["move", "📂", "pjMove"], ...(pj ? [["out", "↶", "pjOut"]] : []), ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
     .map(([k, ic, lab]) => `<button role="menuitem" data-k="${k}" class="${k === "del" ? "bad" : ""}"><span class="cxi">${cxIcon(ic)}</span><span class="cxl">${t(lab)}</span></button>`).join("");
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-  m.style.left = Math.min(r.left / z, innerWidth / z - 200) + "px"; m.style.top = (r.bottom / z + 4) + "px";
+  m.style.left = Math.min(r.left / z, innerWidth / z - 200) + "px"; m.style.top = Math.max(4, Math.min(r.bottom / z + 4, innerHeight / z - m.offsetHeight - 6)) + "px";
   m.querySelector("button").focus();
   m.onkeydown = (e) => { if (e.key === "Escape") closeChatMenu(); };
   m.onclick = async (e) => {
@@ -18307,6 +19288,13 @@ function chatMenu(btn) {
     closeChatMenu();
     if (k === "pin") { const r0 = await api("/api/chats/pin", { id, on: !pinned }).catch(failed); if (r0) { chatList = r0.chats; renderChat(); } return; }
     if (k === "ren") return renameChat(row, id);
+    if (k === "set") return chatSettings(id);
+    if (k === "move") return moveToProject(id);
+    if (k === "done" || k === "out") {
+      const r1 = await (k === "done" ? projSend("done", { chat: id, on: !done }) : projSend("move", { chats: [id] }, "")); if (!r1) return;
+      if (k === "out") toast(t("pjMovedOut"));
+      return showChats(id === chatId && k === "out" ? pj.project.main : chatId);
+    }
     if (k === "copy") { const x = await chatText(id); await navigator.clipboard.writeText(x.text).catch(() => {}); return toastMsg(t("chCopied")); }
     if (k === "save") { const x = await chatText(id); const r2 = await api("/api/export", { name: x.title, text: x.text }).catch(() => null); if (r2) toastMsg(t("chSaved", r2.path)); return; }
     if (k === "del") {
@@ -19542,7 +20530,7 @@ function paletteList() {
     ["pkGo", t("today"), go("nToday")], ["pkGo", t("week"), go("nWeek")], ["pkGo", t("timeline"), go("nDay")],
     ["pkGo", t("gallery"), go("nGallery")], ["pkGo", t("files"), go("nFiles")], ["pkGo", t("todos"), go("nTodos")],
     ["pkGo", "iPhone", go("nPhone")],
-    ["pkGo", t("favs"), go("nFavs")], ["pkGo", t("chats"), go("nChats")],
+    ["pkGo", t("favs"), go("nFavs")], ["pkGo", t("chats"), go("nChats")], ["pkGo", t("pjNav"), go("nProjects")],
     ["pkDo", t("pkNew"), () => { $("nChats").click(); setTimeout(() => $("cNew") && $("cNew").click(), 300); }],
     ["pkGo", t("settings") + " · " + t("general"), () => openSettings("general")],
     ["pkGo", t("settings") + " · " + t("secT"), () => openSettings("account")],
@@ -19626,8 +20614,8 @@ $("modal").addEventListener("click", (e) => {
 function applyFont(f) { document.documentElement.dataset.font = ["s", "m", "l", "xl"].includes(f) ? f : "m"; }
 
 // ---- the left side (12-10): your own order. Drag a button, or right-click > Arrange ----
-const NAV_DEFAULT = ["nToday", "nWeek", "nTodos", "nFavs", "nDay", "nGallery", "nFiles", "nPhone", "nChats"];
-const NAV_NAME = { nToday: "today", nWeek: "week", nTodos: "todos", nFavs: "favs", nDay: "timeline", nGallery: "gallery", nFiles: "files", nPhone: "phoneNav", nChats: "chats" };
+const NAV_DEFAULT = ["nToday", "nWeek", "nTodos", "nFavs", "nDay", "nGallery", "nFiles", "nPhone", "nChats", "nProjects"];
+const NAV_NAME = { nToday: "today", nWeek: "week", nTodos: "todos", nFavs: "favs", nDay: "timeline", nGallery: "gallery", nFiles: "files", nPhone: "phoneNav", nChats: "chats", nProjects: "pjNav" };
 const navNow = () => [...$("mainNav").children].map(b => b.id).filter(id => NAV_DEFAULT.includes(id));
 function applyNavOrder(order) {
   if (!order.includes("nPhone") && order.includes("nChats")) {
