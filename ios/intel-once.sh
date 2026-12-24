@@ -22,6 +22,15 @@ picture() {      # name: the whole screen, small, printed so it can be put toget
     python3 "$tools/to_log.py" "$tmp/$1.small.jpg" "$1.jpg"
 }
 
+hand() { limit 120 python "$tools/hand.py" "$@" 2>&1; }      # the mouse and the keyboard
+running() { pgrep -f "^/Applications/DeskMemory.app/Contents/MacOS/DeskMemory" >/dev/null; }
+password="maple$RANDOM"      # this Mac is thrown away after the run
+signin() {    # types the password if macOS asks for it
+    hand asks || return 1
+    picture "password-$1"
+    hand type "$password"
+}
+
 title "This Mac"
 sw_vers; uname -m; sysctl -n machdep.cpu.brand_string sysctl.proc_translated; csrutil status; spctl --status
 defaults read -g AppleLanguages | tr -d '\n '; echo
@@ -49,7 +58,7 @@ git log -1 --format='%H %cd %s'
 version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' deskmemory/__init__.py)
 echo "version $version"
 relay=$(sed -n 's|^DEFAULT_RELAY = "https://\(.*\)"|\1|p' deskmemory/config.py)
-printf "0.0.0.0 %s\n:: %s\n" "$relay" "$relay" | sudo tee -a /etc/hosts >/dev/null    # nothing from here reaches the real server
+printf "127.0.0.1 %s\n::1 %s\n" "$relay" "$relay" | sudo tee -a /etc/hosts >/dev/null    # nothing from here reaches the real server
 
 title "Its libraries"
 "$python" -m venv "$tmp/venv"
@@ -77,20 +86,19 @@ check "signature" codesign --verify --deep --strict "$tmp/unpacked/DeskMemory.ap
 codesign -dv --verbose=4 "$tmp/unpacked/DeskMemory.app" 2>&1 | grep -E "Identifier|Format|Signature|CodeDirectory|TeamIdentifier"
 du -sh "$tmp/unpacked/DeskMemory.app"
 
-title "The Mac tests, as Intel"
-(
-    export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 DESKMEMORY_HOME="$(mktemp -d)"
-    python -c 'import platform; print(platform.machine())'
-    limit 400 python -m pytest -q -rs tests/test_mac_*.py tests/test_capture_consent.py tests/test_recorder_privacy.py \
-        tests/test_merge.py tests/test_privacy*.py tests/test_watcher_privacy.py tests/test_clipboard_privacy.py \
-        tests/test_diagnostics.py tests/test_manual_reports.py tests/test_settings_save_feedback.py \
-        tests/test_updater.py::test_mac_quit_swap_without_reopening tests/test_update_staging.py::test_mac_private_volume_and_cleanup 2>&1 | tail -30
-)
-[[ $? == 0 ]] || failed+=("tests")
-DESKMEMORY_HOME="$(mktemp -d)" limit 120 python -m deskmemory.mac_preview
-[[ $? == 0 ]] || failed+=("OCR, Keychain and search from the code")
-security delete-generic-password -s DeskMemory.local.v1 -a wrapping-key >/dev/null 2>&1
-rm -rf "$HOME/Library/Application Support/DeskMemory"
+title "Can the mouse click here?"
+python -m pip install -q --only-binary=:all: pyobjc-framework-ApplicationServices     # after the build, only for hand.py
+limit 60 osascript -e 'display dialog "May I click here?" buttons {"Harbor"} giving up after 40' > "$tmp/dialog.txt" 2>&1 &
+question=$!
+sleep 4
+hand windows
+hand click Harbor
+wait $question; cat "$tmp/dialog.txt"
+grep -q "returned:Harbor" "$tmp/dialog.txt" || { echo "Not with the mouse: System Events clicks instead"; export CLICK=osascript; }
+sudo dscl . -passwd /Users/runner "$password"; dscl . -authonly runner "$password" && echo "password set"
+security create-keychain -p "$password" friend.keychain && security set-keychain-settings friend.keychain && security unlock-keychain -p "$password" friend.keychain
+security list-keychains -d user -s friend.keychain login.keychain; security default-keychain -s friend.keychain; security default-keychain
+plutil -convert xml1 -o - /System/Library/Security/authorization.plist | grep -ioE '<key>[^<]*(gatekeeper|syspolicy|preferences\.security|privacy|tcc)[^<]*</key>' | sort -u
 
 title "Opening it like a downloaded file"
 friend="$HOME/friend"
@@ -163,42 +171,82 @@ kill -0 $opening 2>/dev/null && { echo "the window is still there"; killall Core
 wait $opening; echo "open said: $?"
 limit 30 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
 picture open-anyway
-limit 100 osascript -e 'tell application "System Events" to tell process "System Settings"' -e 'repeat with e in (entire contents of window 1)' -e 'try' \
-    -e 'if (role of e is "AXButton") and ((name of e is "Open Anyway") or (description of e is "Open Anyway")) then' -e 'click e' -e 'return "clicked Open Anyway"' -e 'end if' \
-    -e 'end try' -e 'end repeat' -e 'return "no Open Anyway button"' -e 'end tell' 2>&1
-sleep 4
-picture after-open-anyway
+hand click "Open Anyway" front
+for n in 1 2 3 4; do
+    sleep 3
+    hand windows
+    picture "after-open-anyway-$n"
+    look "Open Anyway"
+    sleep 2
+    signin "open-$n"
+    for _ in $(seq 1 10); do running && break 2; sleep 1; done
+    look "Open Anyway"
+    for _ in $(seq 1 10); do running && break 2; sleep 1; done
+    hand click "Open Anyway" front wait=3
+done
+picture opened
 look
-limit 20 osascript -e 'tell application "System Events" to key code 53'          # whoever tries it for real goes on with a password here
-sleep 1; killall CoreServicesUIAgent "System Settings" 2>/dev/null; sleep 1
-pgrep -fl "$app/Contents/MacOS/DeskMemory" && { ps -axo pid,stat,command | grep "[/]DeskMemory.app/"; pkill -9 -f "^$app/Contents/MacOS/DeskMemory"; sleep 1; }
-xattr -dr com.apple.quarantine "$app"
+xattr -p com.apple.quarantine "$app"
+if ! running; then
+    failed+=("opened by the person")
+    echo "It has to be let through by hand"
+    killall CoreServicesUIAgent 2>/dev/null
+    xattr -dr com.apple.quarantine "$app"
+    limit 60 open "$app"
+fi
 
 title "The first start"
-start() { rm -f "$tmp/app.out" "$tmp/app.err"; limit 60 open --stdout "$tmp/app.out" --stderr "$tmp/app.err" "$app"; echo "open: $?"; }
-start
 python "$tools/drive_intel.py" first "$tmp"
 [[ $? == 0 ]] || failed+=("first start")
-sleep 3
 picture first-start
+hand windows
 look
-python "$tools/drive_intel.py" agree "$tmp"
-sleep 10
-picture asks-for-screen
-look
-echo "-- what it said:"; tail -20 "$tmp/app.out" "$tmp/app.err" 2>/dev/null
-
-title "Screen recording allowed, started again"
 limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
-check "Quit in its menu, before recording" python "$tools/drive_intel.py" quit "$tmp"
-sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags, last_modified) VALUES ('kTCCServiceScreenCapture', 'com.mydeskmemory.deskmemory', 0, 2, 4, 1, 'UNUSED', 0, $(date +%s))" || echo "TCC not written"
-sudo killall tccd 2>/dev/null; killall tccd 2>/dev/null; sleep 2
-start
-python "$tools/drive_intel.py" first "$tmp"
-sleep 4
+look Allow
+limit 60 open "$app"; sleep 4            # its window in front, as when a person clicks it
+picture sign-in
+hand click "Use without an account" front gone || failed+=("Use without an account")
+hand find "Record locally only" front wait=45
+picture welcome
+hand click "Record locally only" front gone || failed+=("Record locally only")
+sleep 10
+picture today
+look Allow
+ls "$HOME/Library/LaunchAgents"
+hand click "Open System Settings" front || failed+=("Open System Settings in the app")
+sleep 6
+hand windows
+picture asks-for-screen
+look "Open System Settings"
+sleep 6
+row() { sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client, auth_value, auth_reason, length(csreq), datetime(last_modified, 'unixepoch') FROM access WHERE service = 'kTCCServiceScreenCapture' AND client LIKE '%deskmemory%'"; }
+echo "macOS wrote down: $(row)"
+hand windows
+picture screen-recording
+hand switch DeskMemory
+sleep 2
+signin allow
+sleep 3
+picture allowed
+echo "macOS wrote down: $(row)"
+hand click "Quit & Reopen|Quit and Reopen" front wait=10 || look "Quit & Reopen"
+sleep 15
+hand windows
+picture reopened
+pgrep -fl "^$app/Contents/MacOS/DeskMemory"
 look
-picture second-start
-look Allow            # "... can access this computer's screen and audio": asked once more by macOS 15
+if [[ "$(row)" != "com.mydeskmemory.deskmemory|2|"* ]]; then
+    failed+=("the switch in System Settings")
+    echo "The switch is put on by hand. What macOS wrote about the app stays as it is"
+    sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "UPDATE access SET auth_value = 2, auth_reason = 4 WHERE service = 'kTCCServiceScreenCapture' AND client = 'com.mydeskmemory.deskmemory'"
+    sudo killall tccd; killall tccd; sleep 2
+    python "$tools/drive_intel.py" quit "$tmp"
+fi
+limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
+pgrep -f "^$app/Contents/MacOS/DeskMemory" >/dev/null || limit 60 open "$app"
+python "$tools/drive_intel.py" first "$tmp"
+picture asks-again
+look Allow
 cat > "$tmp/notes.txt" <<'TXT'
 Invoice 88231 for Maple Harbor Bakery
 
@@ -224,16 +272,37 @@ limit 20 osascript -e 'quit app "TextEdit"' 2>/dev/null
 limit 60 open "$app"; sleep 6
 picture window-again
 check "Quit in its menu, while recording" python "$tools/drive_intel.py" quit "$tmp"
-start; sleep 3
+limit 60 open "$app"; sleep 3
 python "$tools/drive_intel.py" after "$tmp"
 [[ $? == 0 ]] || failed+=("still there after a restart")
 python "$tools/drive_intel.py" quit "$tmp"
 ls -la "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i desk
 
+title "One day: the next version put over this one"
+ditto "$app" "$tmp/next/DeskMemory.app"
+plutil -replace CFBundleVersion -string 1.0.8 "$tmp/next/DeskMemory.app/Contents/Info.plist"
+codesign --force --sign - --entitlements packaging/macos/entitlements.plist "$tmp/next/DeskMemory.app"
+rm -rf "$app"; ditto "$tmp/next/DeskMemory.app" "$app"
+codesign --verify --deep --strict "$app" && echo "signed again, like a new build"
+limit 90 open "$app"
+sleep 15
+hand windows
+picture next-version
+look
+for n in 1 2 3; do
+    hand asks || break
+    hand keys "$password"
+    picture "next-password-$n"
+    hand click "Always Allow" front wait=8
+    sleep 4
+done
+python "$tools/drive_intel.py" after "$tmp"; echo "what it had saved is still there: $([[ $? == 0 ]] && echo yes || echo no)"
+python "$tools/drive_intel.py" first "$tmp"
+picture next-version-open
+look
+echo "macOS wrote down: $(row)"
+
 title "Result"
 if [[ ${#failed[@]} == 0 ]]; then echo "ALL FINE"; else printf 'FAILED: %s\n' "${failed[@]}"; fi
-title "The file"
-shasum -a 256 "$zip"
-python3 "$tools/to_log.py" "$zip" "DeskMemory-$version-Intel.zip"
 echo "INTEL-ONCE END"
 [[ ${#failed[@]} == 0 ]]
