@@ -45,7 +45,7 @@ const DeskPlans = (() => {
       [
         "Everything in <b>Pro</b>",
         "<b>60,000 Credits a month</b> for longer chats, more follow-ups and deeper analysis.",
-        "Exclusive <b>Claude Opus 5.5</b> and our <b>strongest analysis</b> to spot key differences across documents.",
+        "Exclusive <b>Claude Opus 5.6</b> and our <b>strongest analysis</b> to spot key differences across documents.",
         "<b>Up to 12 AI updates a day</b> without using Credits.",
         "<b>Priority access</b> at busy times",
         "<b>Early access</b>: new features first, and your feedback handled first."
@@ -57,8 +57,8 @@ const DeskPlans = (() => {
       ["Ultra-fast file transfers with iPhone", "Included", "Included", "Included"],
       ["Ask and Chat", "1,000 free Credits · 30 days", "9,000 Credits/month", "60,000 Credits/month"],
       ["AI updates", "Up to 2/day for 30 days", "Up to 6/day", "Up to 12/day"],
-      ["Auto model selection", "Usually Haiku", "Usually Gemini 3.8 Flash", "Usually Gemini 4 Carbon"],
-      ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.5", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.5"],
+      ["Auto model selection", "Usually Haiku 5.5", "Usually Claude Sonnet 5.6", "Usually Claude Opus 5.6"],
+      ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.6", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.6"],
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
       ["Daily / weekly summaries", "Haiku for 30 days", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
       ["Monthly", "$0", "$8.99 for the first eligible month, then $16.99/month", "$100/month"],
@@ -66,8 +66,8 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
-      "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. Monthly and yearly plans refresh Credits each month on the subscription date and time (UTC). Shorter months use the last day if needed. Unused plan Credits do not roll over.",
-      "<b>Online</b> Desktop 1.0.2 and later charge 20 Credits per distinct search query in the final sourced answer, including AI use. Two queries cost 40. Without usable sources, only AI use is charged. Earlier versions use the rate shown in the app.",
+      "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. On Auto in the desktop app, a question without the web takes about 2 to 3 Credits with the gift, 10 to 35 with Pro and 15 to 80 with Max. Longer chats take more. Claude 5.6 models need desktop 1.0.7 or later. On Auto, the iPhone app and earlier versions use Haiku, Gemini 3.8 Flash or Gemini 4 Carbon. Monthly and yearly plans refresh Credits each month on the subscription date and time (UTC). Shorter months use the last day if needed. Unused plan Credits do not roll over.",
+      "<b>Web.</b> On desktop 1.0.7 and later, the AI goes online when a question needs it. A search with usable sources costs 20 Credits, two cost 40. A web page costs 5. AI use for the answer is added. Without usable sources, only actual use is charged. Versions 1.0.2 to 1.0.6 charge 20 Credits per distinct search query, including AI use. Earlier versions use the rate shown in the app.",
       "<b>Low balance.</b> On desktop 1.0.2 and later, the current step pauses until you have enough Credits. After a monthly refresh or one-time purchase, choose Continue once your balance is verified.",
       "<b>AI updates.</b> Daily summaries, weekly reports and to-do checks share a daily run limit and budget. Long inputs can exhaust the budget sooner. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits. New limits apply when you resubscribe or change plans or billing cycles. Adding Credits does not raise these limits.",
       { app: "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. ",
@@ -122,7 +122,7 @@ const DeskPlans = (() => {
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 点</b>，适合长对话、多轮追问和深度分析",
-        "独享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
+        "独享 <b>Claude Opus 5.6</b> 和<b style=\"white-space:nowrap\">最强分析能力</b>，一眼看清多份资料的关键差异",
         "<b>AI 整理每天最多 12 次</b>，不扣点数",
         "<b>高峰期优先访问</b>",
         "<b>抢先体验</b>，新功能第一批用上，反馈优先处理"
@@ -134,8 +134,8 @@ const DeskPlans = (() => {
       ["iPhone 超快速文件传输", "包含", "包含", "包含"],
       ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每月 9,000 点", "每月 60,000 点"],
       ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
-      ["智能选择模型", "优先用 Haiku", "优先用 Gemini 3.8 Flash", "优先用 Gemini 4 Carbon"],
-      ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["智能选择模型", "优先用 Haiku 5.5", "优先用 Claude Sonnet 5.6", "优先用 Claude Opus 5.6"],
+      ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
       ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 $16.99/月", "$100/月"],
@@ -143,8 +143,8 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
-      "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。月付和年付均按订阅日期和时间（UTC）每月重置点数。当月没有对应日期时在月末重置。套餐点数不结转。",
-      "<b>Online</b> 桌面版 1.0.2 起，有可用来源时按最终结果中的不同搜索词计费，每个 20 点，两个共 40 点，已含 AI 用量。没有可用来源时只扣 AI 用量。更早版本按应用内显示的价格计费。",
+      "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。桌面版的自动模式下，一次不联网的提问，礼包大约 2 到 3 点，Pro 大约 10 到 35 点，Max 大约 15 到 80 点，对话越长越多。Claude 5.6 模型需要桌面版 1.0.7 或更高版本。iPhone 版和更早的版本在自动模式下用 Haiku、Gemini 3.8 Flash 或 Gemini 4 Carbon。月付和年付均按订阅日期和时间（UTC）每月重置点数。当月没有对应日期时在月末重置。套餐点数不结转。",
+      "<b>联网</b> 桌面版 1.0.7 起，AI 需要时会自动上网。有可用来源的搜索每次 20 点，两次共 40 点。打开一个网页 5 点。AI 回答的用量另计。没有可用来源时只按实际用量扣点。1.0.2 至 1.0.6 版按不同搜索词计费，每个 20 点，已含 AI 用量。更早版本按应用内显示的价格计费。",
       "<b>点数不足</b> 桌面版 1.0.2 起，余额不足时会暂停当前步骤。等每月点数重置或一次性加购，确认余额足够后点击「继续」。",
       "<b>AI 整理</b> 每日小结、周报和待办检查共用每日次数与预算。内容越多，越可能先用完预算。此前已领取的礼包和同周期的原套餐续费保留原额度。重新订阅、换套餐或更改付费周期后适用新额度。加购点数不增加整理额度。",
       { app: "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。",
@@ -199,7 +199,7 @@ const DeskPlans = (() => {
       [
         "包含 <b>Pro 全部功能</b>",
         "<b>每月 60,000 點</b>，適合長對話、多輪追問和深度分析",
-        "獨享 <b>Claude Opus 5.5</b> 和<b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
+        "獨享 <b>Claude Opus 5.6</b> 和<b style=\"white-space:nowrap\">最強分析能力</b>，一眼看清多份資料的關鍵差異",
         "<b>AI 整理每天最多 12 次</b>，不扣點數",
         "<b>尖峰時段優先使用</b>",
         "<b>搶先體驗</b>，新功能第一批用上，回饋優先處理"
@@ -211,8 +211,8 @@ const DeskPlans = (() => {
       ["iPhone 超快速檔案傳輸", "包含", "包含", "包含"],
       ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每月 9,000 點", "每月 60,000 點"],
       ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 12 次"],
-      ["智慧選擇模型", "優先用 Haiku", "優先用 Gemini 3.8 Flash", "優先用 Gemini 4 Carbon"],
-      ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.5", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.5"],
+      ["智慧選擇模型", "優先用 Haiku 5.5", "優先用 Claude Sonnet 5.6", "優先用 Claude Opus 5.6"],
+      ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
       ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 $16.99/月", "$100/月"],
@@ -220,8 +220,8 @@ const DeskPlans = (() => {
     ],
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
-      "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。月付和年付皆按訂閱日期和時間（UTC）每月重設點數。當月沒有對應日期時在月底重設。方案點數不累計到下個月。",
-      "<b>Online</b> 桌面版 1.0.2 起，有可用來源時依最終結果中的不同搜尋詞計費，每個 20 點，兩個共 40 點，已含 AI 用量。沒有可用來源時只扣 AI 用量。更早版本依應用程式內顯示的價格計費。",
+      "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。桌面版的自動模式下，一次不聯網的提問，禮包大約 2 到 3 點，Pro 大約 10 到 35 點，Max 大約 15 到 80 點，對話越長越多。Claude 5.6 模型需要桌面版 1.0.7 或更新版本。iPhone 版和更早的版本在自動模式下用 Haiku、Gemini 3.8 Flash 或 Gemini 4 Carbon。月付和年付皆按訂閱日期和時間（UTC）每月重設點數。當月沒有對應日期時在月底重設。方案點數不累計到下個月。",
+      "<b>聯網</b> 桌面版 1.0.7 起，AI 需要時會自動上網。有可用來源的搜尋每次 20 點，兩次共 40 點。打開一個網頁 5 點。AI 回答的用量另計。沒有可用來源時只依實際用量扣點。1.0.2 至 1.0.6 版依不同搜尋詞計費，每個 20 點，已含 AI 用量。更早版本依應用程式內顯示的價格計費。",
       "<b>點數不足</b> 桌面版 1.0.2 起，餘額不足時會暫停目前的步驟。等每月點數重設或一次加購，確認餘額足夠後點選「繼續」。",
       "<b>AI 整理</b> 每日小結、週報和待辦檢查共用每日次數與預算。內容越多，越可能先用完預算。先前已領取的禮包和同週期的原方案續訂保留原額度。重新訂閱、變更方案或付款週期後適用新額度。加購點數不會增加整理額度。",
       { app: "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。",
