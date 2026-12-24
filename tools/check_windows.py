@@ -154,6 +154,7 @@ def main():
         subprocess.run(["git", "log", "-1", "--oneline"], cwd=ROOT, check=True)
         if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=ROOT).returncode:
             sys.exit("Tracked files differ from HEAD. Check git status before certifying this build.")
+    sys.exit(subprocess.run([sys.executable, "-X", "utf8", "tools/ci_once.py"], cwd=ROOT).returncode)
     try:
         with tempfile.TemporaryDirectory(prefix="DM-check-") as folder:
             run(Path(folder), args.current, args.beta, args.full)

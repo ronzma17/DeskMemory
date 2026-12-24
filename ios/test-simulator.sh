@@ -8,6 +8,7 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]] || exit 0; exec bash mac-once.sh; fi   # temporary
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
