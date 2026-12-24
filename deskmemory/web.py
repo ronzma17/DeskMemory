@@ -3626,11 +3626,17 @@ class Api:
                                  if not own_window(h.app, h.window_title)]}
 
     def chat_progress(self, chat):
-        """taken: how many of the additions to the question ("added") have reached the AI. The others wait."""
+        """taken: how many of the additions to the question ("added") have reached the AI. The others wait.
+        text: what the AI has written of its answer so far. title: what it is thinking about."""
         with self._progress_lock:
             progress = self._chat_progress.get(chat)
-            return {**{k: v for k, v in progress.items() if not k.startswith("_")},
-                    "taken": progress["_first"] + len(progress["_live"].taken)} if progress else {}
+            if not progress:
+                return {}
+            out = {**{k: v for k, v in progress.items() if not k.startswith("_")},
+                   "taken": progress["_first"] + len(progress["_live"].taken)}
+        if draft := progress.get("_draft"):
+            out.update({k: v for k, v in (("text", draft.so_far()), ("title", draft.title)) if v})
+        return out
 
     def recent_players(self):
         """Local, user-invoked picker. Only ID#tag candidates, never a whole OCR line."""
@@ -3904,7 +3910,7 @@ class Api:
         if isinstance(provider, RelayProvider):
             owner = paused.session(provider.url, provider.key)
             provider.allow_pause = True
-            provider.can_stop = "stop" in features
+            provider.can_stop, provider.tells = "stop" in features, "live" in features
             live.alone = online or not provider.can_stop
         if chat:
             asker.live = provider.live = live
@@ -3991,7 +3997,11 @@ class Api:
                 with self._progress_lock:      # copies: the next step changes them
                     progress["did"] = [dict(step) for step in steps]
 
-            asker.on_stage, asker.on_did = stage, did
+            def draft(new):
+                with self._progress_lock:
+                    progress["_draft"] = new
+
+            asker.on_stage, asker.on_did, asker.on_draft = stage, did, draft
             asker.approve_web = lambda wanted: self._approve_web(progress, wanted)
         try:
             if online:

@@ -1,6 +1,7 @@
 """Stopping an answer, adding something to a question that is being answered, and interrupting (live.py, web.py)."""
 import io
 import json
+import queue
 import threading
 import time
 import urllib.error
@@ -122,8 +123,10 @@ class Relay:
         reply = reply(body) if callable(reply) else reply
         return self.send(*(reply if isinstance(reply, tuple) else (200, reply)))
 
-    @staticmethod
-    def send(status, result):
+    def send(self, status, result):
+        if isinstance(result, Following):
+            self.began.release()
+            return result
         raw = io.BytesIO(json.dumps(result).encode())
         if status != 200:
             raise urllib.error.HTTPError("https://example.invalid", status, "", {}, raw)
@@ -148,6 +151,31 @@ class Relay:
         """What the AI got from the user in that request, one text for each message."""
         return ["\n".join(p["text"] for p in m["parts"] if "text" in p) for m in self.calls[n][1]["contents"]
                 if m["role"] == "user" and "functionResponse" not in m["parts"][0]]
+
+
+class Following:
+    """The reply of a server that says on the way how far the AI is, as far as the test has given it."""
+
+    def __init__(self, *events):
+        self.lines = queue.Queue()
+        self.tell(*events)
+
+    def tell(self, *events):
+        for event in events:
+            self.lines.put(json.dumps({"live": event}) + "\n")
+
+    def end(self, reply=None):
+        """None: the connection is lost."""
+        self.lines.put(reply and json.dumps(reply))
+
+    def __iter__(self):
+        return iter(lambda: self.lines.get(timeout=20), None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
 
 
 def says(text, points=10, **more):
@@ -641,3 +669,108 @@ def test_an_own_key(desk, monkeypatch):
         out = asking.result(5)
         go.set()
     assert out.get("stopped") and out["answer"] == "" and out["points"] is None and len(calls) == 1
+
+
+# ---- the answer while it is being written
+WRITES = {"now": "writing"}
+
+
+@pytest.fixture
+def telling(desk):
+    """The server says how far the AI is. page(key): what the page gets, as soon as `key` is there, or no longer."""
+    def page(key, there=True):
+        deadline = time.monotonic() + 10
+        while (key in (now := desk.api.chat_progress("one"))) != there:
+            assert time.monotonic() < deadline, now
+            time.sleep(.01)
+        return now
+    desk.relay.me["features"].append("live")
+    desk.page = page
+    return desk
+
+
+def test_the_page_gets_the_answer_as_it_is_written(telling):
+    first, second = telling.relay.replies = [Following(), Following()]
+    asking = telling.begin("When was lunch?")
+    assert telling.relay.calls[0][1]["live"] is True and telling.page("stage")["stage"] == "request"
+    first.tell({"title": "Looking at Monday"}, WRITES, {"text": "Let me"}, {"text": " look."})
+    now = telling.page("text")
+    assert now["stage"] == "writing" and now["title"] == "Looking at Monday" and "Let me look.".startswith(now["text"])
+    first.tell({"again": True})                    # it looks something up after all
+    now = telling.page("text", there=False)
+    assert now["stage"] == "request" and "title" not in now
+    first.end(looks(query="lunch"))
+    assert telling.relay.began.acquire(timeout=10) and telling.page("did")["stage"] == "review"
+    # It looks the way it will in the answer: private numbers hidden, and nothing that leads nowhere.
+    written = "At noon [#100][#7], paid with 4111 1111 1111 1111.\n\nMenu: [the"
+    second.tell(WRITES, {"text": written})
+    shown = telling.page("text")["text"]
+    assert shown.startswith("At noon [#100], paid with ") and "4111" not in shown and shown.endswith(".\n\nMenu:")
+    second.end(says(written + " list](https://example.com/menu)"))
+    out = asking.result(10)
+    assert out["answer"] == shown + " [the list](https://example.com/menu)" and not telling.api.chat_progress("one")
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("At noon [#1", "At noon"), ("At noon [#1]", "At noon"), ("At noon [", "At noon"), ("Oat milk (mem1", "Oat milk"),
+    ("Oat milk [mem1, mem2] is", "Oat milk is"), ("燕麦奶【mem1】，还有（mem", "燕麦奶，还有"),
+    ("See https://example.com/[link 3f", "See https://example.com/"), ("See https://example.com/[link 3fa92c]", "See https://example.com/a?key=1"),
+    ("The menu (see the second page", "The menu (see the second page"), ("- one\n- [two](https://exa", "- one\n-"),
+    ("```\nx = [mem1]\n", "```\nx = [mem1]"), ("Noon\n[DeskMemory activity for this past turn] {}", "Noon")])
+def test_marks_show_once_they_are_whole(written, shown):
+    asker = ask.Asker(None, SimpleNamespace())
+    asker.assistant, asker.notebook, asker.addresses.links = True, True, {"3fa92c": "https://example.com/a?key=1"}
+    asker._begin_draft([{"role": "user", "parts": [{"text": "Hello"}]}], ask.Answer(text="", memory={"searches": []}), "request")
+    asker.draft.hear({"text": written})
+    assert asker.draft.so_far() == shown
+
+
+def test_stopping_keeps_what_the_user_has_seen(telling, monkeypatch):
+    monkeypatch.setattr(live, "PATIENCE", .1)      # the server doesn't say what was written, or what it has cost
+    telling.relay.knows = False
+    telling.relay.replies = [Following(WRITES, {"text": "At noon, and then [#1"})]
+    asking = telling.begin("When was lunch?")
+    assert telling.page("text")["text"] == "At noon, and then"
+    telling.stop()
+    out = asking.result(10)
+    assert out["stopped"] and out["answer"] == "At noon, and then" and out["points"] is None
+
+
+def test_an_interrupted_answer_leaves_no_words_behind(telling, monkeypatch):
+    monkeypatch.setattr(live, "PATIENCE", .1)
+    telling.relay.knows = False
+    first, second = telling.relay.replies = [Following(WRITES, {"text": "Lunch"}), Following()]
+    asking = telling.begin("When was lunch?")
+    telling.page("text")
+    telling.add("No, I mean dinner", now=True)
+    assert telling.relay.began.acquire(timeout=10)
+    assert "text" not in telling.api.chat_progress("one")
+    first.tell(WRITES, {"text": " was at"})        # it goes on for a moment, but nobody listens
+    second.tell(WRITES, {"text": "Dinner"})
+    assert telling.page("text")["text"] == "Dinner"
+    second.end(says("Dinner was at seven."))
+    assert asking.result(10)["answer"] == "Dinner was at seven."
+
+
+def test_a_lost_connection_begins_the_answer_again(telling, monkeypatch):
+    waits = threading.Event()
+    monkeypatch.setattr(ask.RelayProvider, "_wait", lambda *_: waits.wait(10))
+    first, second = telling.relay.replies = [Following(WRITES, {"text": "Lunch was"}), Following()]
+    asking = telling.begin("When was lunch?")
+    telling.page("text")
+    first.end()
+    waits.set()
+    assert telling.page("text", there=False)["stage"] == "request"
+    second.end(says("At noon."))
+    assert asking.result(10)["answer"] == "At noon."
+
+
+def test_a_server_that_does_not_say_how_far_it_is(desk):
+    desk.relay.replies = [out_of_points()]
+    pause = desk.api.ask("When was lunch?", "one", "", interactive=True)
+    assert "live" not in desk.relay.calls[0][1]
+    # A reply that was held back for more points is there already.
+    desk.relay.me["features"].append("live")
+    desk.relay.replies = [says("At noon.")]
+    assert desk.api.ask("", "one", interactive=True, resume_id=pause["resume_id"])["answer"] == "At noon."
+    assert set(desk.relay.calls[1][1]) == {"allow_pause", "resume_id", "id"}
