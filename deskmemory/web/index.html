@@ -1714,8 +1714,9 @@
   /* 12-10: the page's own scroll bar */
   body { scrollbar-width: none; } body::-webkit-scrollbar { display: none; }
   /* 12-10: drawn like the rest of the app: a white handle with an ink outline, a small shadow
-     and three grip lines in the middle; 16 px wide (18 px under the mouse) */
-  #pgBar { position: fixed; right: 0; top: calc(var(--hdr, 0px) + 4px); bottom: 4px; width: 26px; z-index: 40; display: none; }
+     and three grip lines in the middle; 16 px wide (18 px under the mouse).
+     It's part of the page: whatever darkens the page (.tdShade 32, .modal 40) goes over it too */
+  #pgBar { position: fixed; right: 0; top: calc(var(--hdr, 0px) + 4px); bottom: 4px; width: 26px; z-index: 31; display: none; }
   #pgBar.on { display: block; }
   #pgBar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; border-radius: 2px;
     background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--ink) 16%, transparent) 0 6px, transparent 6px 11px); }

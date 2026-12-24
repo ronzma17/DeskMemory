@@ -180,6 +180,26 @@ def test_phone_refresh_protects_detail_editor_and_scroll(todos):
     playwright.expect(p.locator(".rinfo").first).to_be_focused()
 
 
+def test_page_scroll_bar_goes_dark_with_the_page(todos):
+    p = todos
+    p.evaluate("""() => {
+        for(let id=2;id<50;id++) snapshot.open.push({...snapshot.open[0],id:String(id)});
+        loopData=structuredClone(snapshot);renderTodos();
+    }""")
+    playwright.expect(p.locator(".pgthumb")).to_be_visible()
+    on_top = """() => {
+        const r=document.querySelector(".pgthumb").getBoundingClientRect();
+        return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2).className;
+    }"""
+    assert p.evaluate(on_top) == "pgthumb"
+    p.evaluate("alertBox('Words')")
+    assert p.evaluate(on_top) == "modal on"
+    p.click("#mdOk")
+    assert p.evaluate(on_top) == "pgthumb"
+    p.locator(".rinfo").first.click()
+    assert p.evaluate(on_top) == "tdShade"
+
+
 def test_repairing_with_the_same_revision_and_ime_composition(todos):
     p = todos
     p.evaluate("""() => { snapshot.open[0].text="First"; pulse(1); }""")
