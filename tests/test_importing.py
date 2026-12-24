@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from deskmemory import importing, memories, merge, web
+from deskmemory import importing, memories, merge, recall, web
 from deskmemory.store import Store
 
 NOW = datetime(2026, 12, 23, 10, 0)
@@ -47,7 +47,7 @@ def test_pasted_without_the_marker_every_line_counts():
 
 FACTS = [("me", "住在杭州"), ("me", "对芒果过敏"), ("preference", "先说结论，再说理由"), ("person", "妈妈叫王秀兰"), ("project", "学 Python")]
 LINES = [f"{kind} | | {words}" for kind, words in FACTS]
-MARK, END = importing.MARK, ""
+MARK, END = importing.MARK, importing.END
 
 
 @pytest.mark.parametrize("answer", [
@@ -66,7 +66,7 @@ MARK, END = importing.MARK, ""
 def test_an_answer_is_read_whole_however_it_is_laid_out(answer):
     for text in (answer, answer.replace("\n", "\r\n")):
         r = importing.parse(text)
-        assert importing.marked(text) and [(x["kind"], x["text"]) for x in r["items"]] == FACTS
+        assert importing.marked(text) and [(x["kind"], x["text"]) for x in r["items"]] == FACTS and not r["more"]
 
 
 def test_a_kind_we_dont_have_becomes_other():
@@ -74,9 +74,12 @@ def test_a_kind_we_dont_have_becomes_other():
     assert [(x["kind"], x["source_date"], x["text"]) for x in r["items"]][1] == ("other", "2026-03-01", "Allergic to nuts")
 
 
-def test_a_long_answer_fits():
+def test_a_long_answer_fits_and_says_when_it_stops_in_the_middle():
     lines = [f"me | 2026-01-02 | 第 {i} 件事" for i in range(700)]
-    assert len(importing.parse("\n".join([MARK, *lines]))["items"]) == 700
+    first = importing.parse("```\n" + "\n".join([MARK, *lines[:400]]) + "\n```\n还没写完，回复「继续」。")
+    rest = importing.parse("```\n" + "\n".join([MARK, *lines[400:], END]) + "\n```")
+    assert (len(first["items"]), first["more"], len(rest["items"]), rest["more"]) == (400, True, 300, False)
+    assert len(importing.parse("\n".join([MARK, *lines, END]))["items"]) == 700
 
 
 def test_a_line_too_long_for_one_memory_is_cut_between_sentences():
@@ -92,8 +95,11 @@ def test_our_own_question_is_never_taken_for_the_answer():
     page = (Path(web.__file__).parent / "web" / "index.html").read_text(encoding="utf-8")
     asked = [json.loads(line.split("imPrompt: ", 1)[1]) for line in page.splitlines() if line.strip().startswith("imPrompt: ")]
     assert len(asked) == 3
-    for text in asked:
-        assert importing.MARK in text and not importing.marked(text)
+    for text, start, rule in zip(asked, ("In answers to me", "回答我时", "回答我時"), ("conclusion first", "先说结论", "先說結論")):
+        assert importing.MARK in text and importing.END in text and not importing.marked(text)
+        assert len(text) < 4800          # ChatGPT turns a pasted text of over 5,000 into a file
+        # how to answer goes along with every question: recall.py knows these memories by the words they start with
+        assert start in text and "style" in recall.subjects(f"{start}, {rule}", "preference")
     assert importing.marked(ANSWER)
 
 

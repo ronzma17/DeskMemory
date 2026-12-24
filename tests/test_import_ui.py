@@ -57,6 +57,32 @@ def test_from_another_ai_to_saved(page, lang, title, save):  # noqa: F811
     page.wait_for_function("() => sent.some(x => x[1].action === 'undo' && x[1].import_id === 'ab')")
 
 
+def test_the_rest_of_a_long_answer_joins_what_is_there(page):  # noqa: F811
+    page.evaluate(SETUP, "zh-Hans")
+    fact = lambda text, **kw: {"text": text, "kind": "me", "source_date": "", "have": False, **kw}      # noqa: E731
+    first = {"items": [fact("住在杭州"), fact("养猫"), fact("在一家做户")], "removed": 0, "more": True}
+    page.evaluate("r => { answers.clipboard = r; importAI(); }", first)
+    page.click('[data-ai="other"]')
+    page.wait_for_selector(".imrest")
+    page.locator("#imx0").fill("住在杭州滨江")
+    page.locator('[data-i="1"]').uncheck()
+    page.evaluate("n => { sent = []; }", 0)
+    page.wait_for_function("() => sent.some(x => x[1].action === 'clipboard')")          # still the same part: nothing moves
+    assert page.inner_text(".imbox h1") == "找到 3 条记忆"
+    page.evaluate("r => { answers.clipboard = r; }", {"items": [fact("在一家做户外服装的公司上班"), fact("养猫"), fact("密码：[SECRET]", cut=1)],
+                                                      "removed": 1, "more": False})
+    page.wait_for_function("() => !document.querySelector('.imrest')")
+    assert page.inner_text(".imbox h1") == "找到 4 条记忆" and page.inner_text("#imSave") == "导入 2 条"
+    assert page.locator(".imitem [contenteditable]").all_inner_texts() == ["住在杭州滨江", "养猫", "在一家做户外服装的公司上班", "密码：[SECRET]"]
+    assert page.locator(".imitem input").evaluate_all("x => x.map(b => b.checked)") == [True, False, True, False]
+    page.evaluate("() => { sent = []; answers.memories = b => ({import_id: 'ab', added: b.items.length}); }")
+    page.wait_for_timeout(1500)
+    assert not page.evaluate("sent.length")                                             # it has everything: no more looking
+    page.click("#imSave")
+    page.wait_for_function("() => sent.some(x => x[1].action === 'memories')")
+    assert [x["text"] for x in page.evaluate("sent[0][1].items")] == ["住在杭州滨江", "在一家做户外服装的公司上班"]
+
+
 def test_closing_stops_looking_at_the_clipboard(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     page.evaluate("answers.clipboard = {items: []}")

@@ -14,7 +14,8 @@ import sys
 from . import memories
 
 MARK = "DESKMEMORY-MEMORY-1"
-MAX_ENTRIES = 1000        # in one answer
+END = "DESKMEMORY-END"        # the last line once the AI has written everything
+MAX_ENTRIES = 1000            # in one answer
 MAX_CHARS = 200_000
 
 _MARKED = re.compile(rf"[\s`*#]*{MARK}[\s`*]*(?:[(（\[:：–—-].{{0,20}})?")          # also "... (part 2)"
@@ -49,15 +50,17 @@ def _pieces(words: str) -> list[str]:
 
 def parse(text: str) -> dict:
     """{"items": [{text, kind, source_date, cut: how many secrets were taken out of it}], "removed": the same for all of
-    them}. With the marker, only what follows it counts: its code block, and memories in the same form after that.
-    Without it (pasted by hand), every line does."""
+    them, "more": the AI hasn't written everything yet}. With the marker, only what follows it counts: its code block, and
+    memories in the same form after that. Without it (pasted by hand), every line does."""
     lines = [line.strip() for line in str(text or "")[:MAX_CHARS].splitlines()]
     at = next((i for i, line in enumerate(lines) if _MARKED.fullmatch(line)), None)
     boxed = at is not None and sum(line.startswith("```") for line in lines[:at + 1]) % 2 == 1
-    rows, ours = [], True
+    rows, ours, done = [], True, False
     for line in lines if at is None else lines[at + 1:]:
         if line.startswith("```"):
             ours = ours and not boxed            # after its code block, other words are not about you
+        elif line.strip("`*# ") == END:
+            done = True
         elif not _MARKED.fullmatch(line) and not re.fullmatch(r"[-:|=_*\s]*", line):
             row = _BULLET.sub("", line)
             rows.append((row.strip().strip("|").strip(), row != line, ours))
@@ -87,7 +90,7 @@ def parse(text: str) -> dict:
             seen.add(key)
             removed += found
             items.append({"text": piece, "kind": kind, "source_date": memories.day(when), **({"cut": found} if found else {})})
-    return {"items": items[:MAX_ENTRIES], "removed": removed}
+    return {"items": items[:MAX_ENTRIES], "removed": removed, "more": at is not None and not done}
 
 
 def preview(store, text: str) -> dict:

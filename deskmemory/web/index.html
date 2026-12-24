@@ -1001,6 +1001,7 @@
   .imais { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
   .imwait { margin-top:16px; border:1.5px dashed var(--edge); border-radius:10px; padding:12px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:14px; }
   .imbox textarea { width:100%; min-height:130px; margin-top:14px; resize:vertical; }
+  .imrest { margin:10px 0 0; font-size:13px; font-weight:600; }
   .imlist { max-height:min(46vh,420px); overflow:auto; margin-top:12px; }
   .imlist h2 { font-size:13px; margin:14px 0 2px; }
   .imlist h2:first-child { margin-top:0; }
@@ -4825,6 +4826,7 @@ const IMPORT_TEXT = {
     imFree: "Importing doesn’t use Credits",
     imFound: "Memories found: {0}",
     imFrom: "From {0}. Clear any you don’t want. Click the text to edit it.",
+    imRest: "This answer doesn’t seem finished. Ask it to continue and copy again. The rest is added here.",
     imFromOther: "another AI",
     imK_me: "About me",
     imK_preference: "Preferences",
@@ -4929,7 +4931,7 @@ const IMPORT_TEXT = {
     imHiTodo: "To-dos and calendar",
     imNoTodo: "No to-dos yet",
     imNoTodoGo: "Bring in the ones you have",
-    imPrompt: "List everything you remember about me: saved memories, my preferences, people I've mentioned and projects I'm working on.\nPut it in one code block. The first line is DESKMEMORY-MEMORY-1. After that, one entry per line in this format:\nkind | date | content\nFor kind, use only me, preference, person, project or other. Write the date as YYYY-MM-DD, or leave it empty if you don't know.\nKeep my own words where you can, one sentence per entry. Don't guess or make anything up. Leave out passwords, ID numbers and bank card numbers."
+    imPrompt: "I've started using DeskMemory, and its AI has a memory too. Please write down everything you know about me, so that it understands what kind of person I am from day one. Be as complete as you can. There is no length limit. This is my own information, and I'll read through it before I import it.\n\n## Look back first\nGo through everything you can see: saved memories, custom instructions and profile, your summary of me, past chats and project instructions. If you can search past chats, search several times with different words for each of the 16 areas below before you start writing.\n\n## The 16 areas\nGo through them in order and cover each one in full. Skip what you don't know. The word in brackets is the kind each line starts with.\n1. Basics (me): what to call me, pronouns, age or birthday, the city I live in, where I'm from, time zone, languages, who I live with\n2. Education and work (me): degrees, field, job, company, industry, responsibilities, skills, earlier jobs, what I know well and where I'm a beginner\n3. Daily life (me): routine, habits, weekly commitments, home, car, pets, places I often go\n4. Health and food (me): allergies, what I don't eat, conditions, medication, exercise, sleep, accessibility needs\n5. Personality and views (me): how I decide, what I value and believe in, what motivates me, what annoys me, strengths and weaknesses, sense of humor, how I talk and write\n6. Life events and dates (me): birthdays, anniversaries, graduation, moves, job changes, with their dates\n7. Lately (me): what keeps me busy, what I worry about, what I look forward to\n8. Devices and tools (me): computer, phone, operating system, apps, services and programming languages, with models\n9. Interests (preference): music, films and shows, books, games, sports, collections, what I like and what I don't\n10. Food, clothes and shopping (preference): tastes, favorite places, brands, style and sizes, what matters when I buy, budgets\n11. Travel and design (preference): where I've been, where I want to go, how I like to travel, colors and styles I like\n12. How to answer me (preference): language, tone, length, format, level of detail, what comes first, what I corrected you on, what you should always or never do, in my own words. Start each of these lines with \"In answers to me\"\n13. People around me (person): family, partner, children, friends, colleagues, clients, teachers. For each: name, relationship, birthday, job, where they live, likes, what they don't eat, how they are doing, what happened between us. Several lines per person are fine\n14. What I'm working on (project): for each, the goal, status, deadline, people, tools, decisions and the reasons, what is stuck, next step\n15. Goals and plans (project): long-term goals, what I'm learning, what comes next, what I tried and how it went\n16. Anything else (other): topics I keep coming back to, my opinions, what I often ask you for, and anything a new assistant should know\n\n## How to write\n- One fact per line, at most 35 words. Don't start with \"The user\".\n- Each line must make sense on its own a year from now: names and full dates, no \"he\" or \"next week\".\n- In the language I usually write to you in. Keep my wording, and copy names, numbers and units exactly.\n- Write down as much as you know. Dozens to hundreds of lines are normal. Don't summarize, don't merge, don't pick only the important ones. Include things I mentioned once, but not one-off trivia like a weather question.\n- If something changed, write how it is now.\n- Include what you can tell from several chats, with \"(inferred)\" at the end. Nothing without a basis, and nothing made up to fill the list.\n- Health, beliefs, politics, relationships and money: only what I said myself, never inferred.\n- No passwords, codes, keys, ID numbers or card numbers.\n\n## Format\n- Put everything in one code block, directly in your answer, not in a file or canvas.\n- The first line of the code block is only DESKMEMORY-MEMORY-1. Then one fact per line: kind | date | content\n- For the kind, use only these five words: me, preference, person, project, other. The date is the day I told you, as YYYY-MM-DD or YYYY-MM. Leave it empty if you don't know. No headings or numbering.\n- When you're done, check all 16 areas once more and add what you missed. Then write only DESKMEMORY-END as the last line.\n- If it doesn't fit in one answer, close the code block after a complete line, without DESKMEMORY-END, and tell me there is more. When I say \"continue\", open another code block, again with DESKMEMORY-MEMORY-1 as its first line, and go on with the rest."
   },
   "zh-Hans": {
     imT: "把以前的内容带过来",
@@ -4961,6 +4963,7 @@ const IMPORT_TEXT = {
     imFree: "导入不扣点数",
     imFound: "找到 {0} 条记忆",
     imFrom: "来自 {0}。取消勾选不想要的，也可以点文字修改。",
+    imRest: "这份回答好像还没写完。让它继续，再复制一次，会自动加进来。",
     imFromOther: "其他 AI",
     imK_me: "关于我",
     imK_preference: "偏好",
@@ -5065,7 +5068,7 @@ const IMPORT_TEXT = {
     imHiTodo: "待办和日历",
     imNoTodo: "还没有待办",
     imNoTodoGo: "把以前的带过来",
-    imPrompt: "请列出你记得的所有关于我的内容，包括保存的记忆、我的偏好、我提过的人和正在做的项目。\n放在一个代码块里，第一行写 DESKMEMORY-MEMORY-1，之后每行一条，格式是：\n类别 | 日期 | 内容\n类别只用 me、preference、person、project、other。日期写 YYYY-MM-DD，不知道就留空。\n尽量用原话，每条一句话。不要猜，不要编。不要写密码、证件号和银行卡号。"
+    imPrompt: "我开始用 DeskMemory 了，它的 AI 也有记忆。请把你对我的全部了解写下来，让它从第一天就知道我是个什么样的人。越全面越好，篇幅不限。这是我自己的资料，导入前我会先看一遍。\n\n## 先回顾，再动笔\n把你能看到的都看一遍：保存的记忆、自定义指令和个人资料、你对我的总结、以前的聊天、项目里的说明。如果能搜索以前的聊天，下面 16 类每一类都换几种说法多搜几次，再开始写。\n\n## 要写的 16 类\n按顺序一类一类写，每一类都写全，不知道的跳过。括号里的英文是每条开头要写的类别。\n1. 基本情况（me）：怎么称呼我、性别、年龄或生日、住在哪个城市、老家、时区、会说的语言、和谁一起住\n2. 学习和工作（me）：学历、专业、职业、公司、行业、职责、技能、以前的工作，哪些方面很懂，哪些还是新手\n3. 日常生活（me）：作息、习惯、每周固定的安排、房子、车、宠物、常去的地方\n4. 身体和饮食（me）：过敏、忌口、身体状况、用药、运动、睡眠，行动、视力或听力上的不便\n5. 性格和想法（me）：怎么做决定、看重什么、相信什么、什么让我有动力、什么让我烦、优点和弱点、幽默感、说话和写东西的习惯\n6. 经历和重要日子（me）：生日、纪念日、毕业、搬家、换工作这类，写明时间\n7. 近况（me）：最近在忙什么、操心什么、期待什么\n8. 设备和工具（me）：电脑、手机、系统、常用的软件、服务和编程语言，写明型号\n9. 兴趣爱好（preference）：音乐、影视、书、游戏、运动、收藏，喜欢哪些，不喜欢哪些\n10. 吃穿用（preference）：口味、常去的店、品牌、穿衣风格和尺码、买东西看重什么、预算\n11. 旅行和审美（preference）：去过哪、想去哪、喜欢怎么玩，喜欢的颜色和设计风格\n12. 怎么回答我（preference）：语言、语气、长短、格式、讲多细、先说什么，我纠正过你什么，我要你一直做或者不要做什么，用我的原话。这一类每条都以「回答我时」开头\n13. 身边的人（person）：家人、伴侣、孩子、朋友、同事、客户、老师等。每个人的名字、和我的关系、生日、工作、住在哪、喜好、忌口、近况、我们之间的事，一个人可以写很多条\n14. 正在做的事（project）：每件事的目标、进展、期限、一起做的人、用的工具、做过的决定和原因、卡在哪里、下一步\n15. 目标和计划（project）：长期目标、正在学的东西、接下来的打算，试过什么办法、结果怎样\n16. 其他（other）：反复聊到的话题、我的观点、经常让你帮的忙，还有一个新助手应该知道的任何事\n\n## 怎么写\n- 一条只写一件事，不超过 80 个字，开头不用写「用户」。\n- 每条在一年以后单独看也能看懂：写清楚人名和具体日期，不写「他」「下周」这种说法。\n- 用我平时和你聊天的语言。尽量用我的原话，名字、数字、单位照抄。\n- 知道多少写多少，几十条到几百条都正常。不要总结，不要合并，不要只挑重要的。只提过一次的也写，问天气这种一次性的小事不用写。\n- 变过的事，写最新的情况。\n- 从多次聊天里看出来的也写，句末加「（推测）」。没有依据的不写，不要为了凑数编。\n- 健康、信仰、政治、感情和钱，只写我自己说过的，不要推测。\n- 不要写密码、验证码、密钥、证件号和银行卡号。\n\n## 格式\n- 全部放进一个代码块，直接写在回答里，不要做成文件或画布。\n- 代码块第一行只写 DESKMEMORY-MEMORY-1，之后每行一条：类别 | 日期 | 内容\n- 类别只用 me、preference、person、project、other 这五个词。日期是我告诉你的那天，写 YYYY-MM-DD 或 YYYY-MM，不知道就空着。不要加标题和序号。\n- 写完对照 16 类检查一遍，漏掉的补在后面。全部写完后，最后一行只写 DESKMEMORY-END。\n- 一次写不完，就在写完一条后结束代码块，不写 DESKMEMORY-END，告诉我还没写完。我说「继续」，你再开一个代码块，第一行还是 DESKMEMORY-MEMORY-1，接着写剩下的。"
   },
   "zh-Hant": {
     imT: "把以前的內容帶過來",
@@ -5097,6 +5100,7 @@ const IMPORT_TEXT = {
     imFree: "匯入不扣點數",
     imFound: "找到 {0} 項記憶",
     imFrom: "來自 {0}。取消勾選不想要的，也可以點文字修改。",
+    imRest: "這份回答好像還沒寫完。讓它繼續，再複製一次，會自動加進來。",
     imFromOther: "其他 AI",
     imK_me: "關於我",
     imK_preference: "偏好",
@@ -5201,7 +5205,7 @@ const IMPORT_TEXT = {
     imHiTodo: "待辦和行事曆",
     imNoTodo: "還沒有待辦",
     imNoTodoGo: "把以前的帶過來",
-    imPrompt: "請列出你記得的所有關於我的內容，包括儲存的記憶、我的偏好、我提過的人和正在做的專案。\n放在一個程式碼區塊裡，第一行寫 DESKMEMORY-MEMORY-1，之後每行一條，格式是：\n類別 | 日期 | 內容\n類別只用 me、preference、person、project、other。日期寫 YYYY-MM-DD，不知道就留空。\n盡量用原話，每條一句話。不要猜，不要編。不要寫密碼、證件號碼和銀行卡號。"
+    imPrompt: "我開始用 DeskMemory 了，它的 AI 也有記憶。請把你對我的全部了解寫下來，讓它從第一天就知道我是個什麼樣的人。越全面越好，篇幅不限。這是我自己的資料，匯入前我會先看一遍。\n\n## 先回顧，再動筆\n把你能看到的都看一遍：儲存的記憶、自訂指令和個人資料、你對我的總結、以前的聊天、專案裡的說明。如果能搜尋以前的聊天，下面 16 類每一類都換幾種說法多搜幾次，再開始寫。\n\n## 要寫的 16 類\n按順序一類一類寫，每一類都寫全，不知道的跳過。括號裡的英文是每條開頭要寫的類別。\n1. 基本情況（me）：怎麼稱呼我、性別、年齡或生日、住在哪個城市、老家、時區、會說的語言、和誰一起住\n2. 學習和工作（me）：學歷、科系、職業、公司、產業、職責、技能、以前的工作，哪些方面很懂，哪些還是新手\n3. 日常生活（me）：作息、習慣、每週固定的安排、房子、車、寵物、常去的地方\n4. 身體和飲食（me）：過敏、忌口、身體狀況、用藥、運動、睡眠，行動、視力或聽力上的不便\n5. 個性和想法（me）：怎麼做決定、看重什麼、相信什麼、什麼讓我有動力、什麼讓我煩、優點和弱點、幽默感、說話和寫東西的習慣\n6. 經歷和重要日子（me）：生日、紀念日、畢業、搬家、換工作這類，寫明時間\n7. 近況（me）：最近在忙什麼、擔心什麼、期待什麼\n8. 裝置和工具（me）：電腦、手機、系統、常用的軟體、服務和程式語言，寫明型號\n9. 興趣愛好（preference）：音樂、影劇、書、遊戲、運動、收藏，喜歡哪些，不喜歡哪些\n10. 吃穿用（preference）：口味、常去的店、品牌、穿衣風格和尺寸、買東西看重什麼、預算\n11. 旅行和審美（preference）：去過哪、想去哪、喜歡怎麼玩，喜歡的顏色和設計風格\n12. 怎麼回答我（preference）：語言、語氣、長短、格式、講多細、先說什麼，我糾正過你什麼，我要你一直做或者不要做什麼，用我的原話。這一類每條都以「回答我時」開頭\n13. 身邊的人（person）：家人、伴侶、孩子、朋友、同事、客戶、老師等。每個人的名字、和我的關係、生日、工作、住在哪、喜好、忌口、近況、我們之間的事，一個人可以寫很多條\n14. 正在做的事（project）：每件事的目標、進度、期限、一起做的人、用的工具、做過的決定和原因、卡在哪裡、下一步\n15. 目標和計畫（project）：長期目標、正在學的東西、接下來的打算，試過什麼辦法、結果怎樣\n16. 其他（other）：反覆聊到的話題、我的觀點、經常請你幫的忙，還有一個新助理應該知道的任何事\n\n## 怎麼寫\n- 一條只寫一件事，不超過 80 個字，開頭不用寫「使用者」。\n- 每條在一年以後單獨看也能看懂：寫清楚人名和具體日期，不寫「他」「下週」這種說法。\n- 用我平時和你聊天的語言。盡量用我的原話，名字、數字、單位照抄。\n- 知道多少寫多少，幾十條到幾百條都正常。不要總結，不要合併，不要只挑重要的。只提過一次的也寫，問天氣這種一次性的小事不用寫。\n- 變過的事，寫最新的情況。\n- 從多次聊天裡看出來的也寫，句尾加「（推測）」。沒有依據的不寫，不要為了湊數編。\n- 健康、信仰、政治、感情和錢，只寫我自己說過的，不要推測。\n- 不要寫密碼、驗證碼、金鑰、證件號碼和信用卡號。\n\n## 格式\n- 全部放進一個程式碼區塊，直接寫在回答裡，不要做成檔案或畫布。\n- 程式碼區塊第一行只寫 DESKMEMORY-MEMORY-1，之後每行一條：類別 | 日期 | 內容\n- 類別只用 me、preference、person、project、other 這五個詞。日期是我告訴你的那天，寫 YYYY-MM-DD 或 YYYY-MM，不知道就空著。不要加標題和序號。\n- 寫完對照 16 類檢查一遍，漏掉的補在後面。全部寫完後，最後一行只寫 DESKMEMORY-END。\n- 一次寫不完，就在寫完一條後結束程式碼區塊，不寫 DESKMEMORY-END，告訴我還沒寫完。我說「繼續」，你再開一個程式碼區塊，第一行還是 DESKMEMORY-MEMORY-1，接著寫剩下的。"
   },
 };
 for (const [lang, words] of Object.entries(IMPORT_TEXT)) Object.assign(I18N[lang], words);
@@ -8302,6 +8306,14 @@ function importGuide(pick, back = importClose) {
   $("imBack").onclick = back;
   $("imNow").onclick = () => importStart(on);
 }
+// Looks at the clipboard now and then while this step is open, until an answer is there that `take` wants.
+function importLook(run, take) {
+  clearTimeout(imTimer);
+  imTimer = setTimeout(async () => {
+    const r = importOpen(run) && await api("/api/import", { action:"clipboard" }).catch(() => null);
+    if (importOpen(run) && !(r?.items?.length && take(r))) importLook(run, take);
+  }, 1200);
+}
 function importAI(from = "") {
   let source = "";
   imReturn = from;                         // "memory": opened from the AI memory window, so back to there
@@ -8312,14 +8324,6 @@ function importAI(from = "") {
     ${step(2, "imS2", "imS2Note")}${step(3, "imS3", "imS3Note")}
     <div class="imwait"><span id="imState" role="status">${t("imChoose")}</span><button class="btn sm" id="imPaste">${t("imPaste")}</button></div>
     <div class="imfoot"><span class="meta imnote">${t("imFree")}</span><button class="btn" id="imBack">${t("back")}</button></div>`);
-  const look = async () => {
-    if (!importOpen(run)) return;
-    const r = await api("/api/import", { action:"clipboard" }).catch(() => null);
-    if (!importOpen(run)) return;
-    if (r?.items?.length) return importPreview(r, source);
-    clearTimeout(imTimer);
-    imTimer = setTimeout(look, 1200);
-  };
   $("modalBody").querySelectorAll("[data-ai]").forEach(b => b.onclick = async () => {
     source = b.dataset.ai;
     $("modalBody").querySelectorAll("[data-ai]").forEach(x => { x.classList.toggle("dark", x === b); x.setAttribute("aria-pressed", x === b); });
@@ -8329,8 +8333,7 @@ function importAI(from = "") {
     toast(t("copied"));
     $("imState").textContent = t("imWait");
     if (IM_AI[source][1]) openExternal(IM_AI[source][1]);
-    clearTimeout(imTimer);
-    imTimer = setTimeout(look, 1200);
+    importLook(run, r => (importPreview(r, source), true));
   });
   $("imBack").onclick = () => imReturn ? memoryBox() : importHub();
   $("imPaste").onclick = () => importPaste(source || "other");
@@ -8352,13 +8355,14 @@ function importPaste(source) {
 }
 function importPreview(found, source) {
   const items = found.items;
-  const row = (x, i) => `<div class="imitem"><input type="checkbox" data-i="${i}" ${x.have || x.cut ? "" : "checked"} aria-labelledby="imx${i}">
-    <span id="imx${i}" contenteditable="plaintext-only" spellcheck="false">${esc(x.text)}</span><small>${x.have ? t("imHave") : esc((x.source_date || "").slice(0, 7))}</small></div>`;
+  const row = (x, i) => `<div class="imitem"><input type="checkbox" data-i="${i}" ${x.on ?? !(x.have || x.cut) ? "checked" : ""} aria-labelledby="imx${i}">
+    <span id="imx${i}" contenteditable="plaintext-only" spellcheck="false">${esc(x.now ?? x.text)}</span><small>${x.have ? t("imHave") : esc((x.source_date || "").slice(0, 7))}</small></div>`;
   const groups = ["me", "preference", "person", "project", "other"].map(k => {
     const rows = items.map((x, i) => x.kind === k ? row(x, i) : "").join("");
     return rows && `<h2>${t("imK_" + k)}</h2>${rows}`;
   }).join("");
   const run = importStep(`<h1>${t("imFound", items.length)}</h1><p class="meta" style="margin:0">${esc(t("imFrom", IM_AI[source]?.[0] || t("imFromOther")))}</p>
+    ${found.more ? `<p class="imrest" role="status">${t("imRest")}</p>` : ""}
     <div class="imlist">${groups}</div>
     ${found.removed ? `<div class="meta imnote" style="margin-top:10px">${t("imRemoved", found.removed)}</div>` : ""}
     <div class="imfoot"><button class="btn" id="imNone"></button><button class="btn dark" id="imSave"></button></div>`);
@@ -8371,7 +8375,19 @@ function importPreview(found, source) {
   boxes.forEach(b => b.onchange = paint);
   $("imNone").onclick = () => { const v = !on().length; boxes.forEach(b => b.checked = v); paint(); };
   paint();
+  let saving = false;
+  if (found.more) importLook(run, r => {                 // the rest of a long answer joins what is here
+    const had = new Set(items.map(x => x.text)), rest = r.items.filter(x => !had.has(x.text));
+    if (saving || !rest.length && r.more) return false;
+    boxes.forEach(b => Object.assign(items[+b.dataset.i], { on:b.checked, now:$("imx" + b.dataset.i).textContent }));
+    const kept = items.filter(x => !rest.some(y => y.text.startsWith(x.text)));      // not the half sentence it was writing
+    const list = () => $("modalBody").querySelector(".imlist"), top = list().scrollTop;
+    importPreview({ items:[...kept, ...rest], more:r.more, removed:found.removed + rest.reduce((n, x) => n + (x.cut || 0), 0) }, source);
+    list().scrollTop = top;
+    return true;
+  });
   $("imSave").onclick = async () => {
+    saving = true;
     const chosen = on().map(b => ({ ...items[+b.dataset.i], text:$("imx" + b.dataset.i).textContent })).filter(x => x.text.trim());
     $("imSave").disabled = true;
     let id = "", added = 0;
@@ -8383,6 +8399,7 @@ function importPreview(found, source) {
     } catch {
       if (id) await api("/api/import", { action:"undo", import_id:id }).catch(() => null);
       toast(t("imFail"));
+      saving = false;
       if (importOpen(run)) paint();
       return;
     }
