@@ -27,8 +27,9 @@ def pictures(size: tuple[int, int], n: int = 12) -> list[bytes]:
     for i in range(n):
         img = ground.crop((i * 5, 0, i * 5 + w // 4, h // 4)).resize(size, Image.Resampling.BILINEAR)
         draw = ImageDraw.Draw(img)
-        font = ImageFont.load_default(18)
+        font = ImageFont.load_default(30)
         for k, words in enumerate(("Tower 3  gold 1250", "Mira Chen has slain Leo Park", "Health 640 / 812", "Level 9")):
+            draw.rectangle((20 + 90 * k, 30 + k * (h // 5), 520 + 90 * k, 90 + k * (h // 5)), (20, 24, 30))
             draw.text((30 + 90 * k, 40 + k * (h // 5)), words, (255, 255, 255), font)
         found.append(img.convert("RGBA").tobytes("raw", "BGRA"))
     return found

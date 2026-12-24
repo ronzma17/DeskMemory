@@ -128,20 +128,24 @@ def quit_from_tray():
     icons = []
     win32gui.EnumWindows(lambda h, _: icons.append(h) if win32gui.GetClassName(h).endswith("SystemTrayIcon") else None, None)
     say("   tray icons:", [win32gui.GetClassName(h) for h in icons])
-    win32gui.PostMessage(icons[0], 0x400 + 11, 0, 0x205)
+    for icon in icons:                                         # one of them is only there for the menu
+        win32gui.PostMessage(icon, 0x400 + 11, 0, 0x205)
     end, menu = time.monotonic() + 8, 0
     while not menu and time.monotonic() < end:
         time.sleep(.2)
         menu = win32gui.FindWindow("#32768", None)
     time.sleep(1)
     photo("tray menu")
-    for key in (0x26, 0x0D):                                   # up: the last one, Enter
+    say("   menu:", menu)
+    for key in (0x26, 0x0D) if menu else ():                   # up: the last one, Enter
         win32gui.PostMessage(menu, 0x100, key, 0)
         time.sleep(.4)
     began = time.monotonic()
     while ours() and time.monotonic() - began < 40:
         time.sleep(.5)
     say(f"== quit from the tray: {time.monotonic() - began:.0f} s, still running {[q.pid for q in ours()]}")
+    for q in ours():
+        q.kill()
 
 
 def log():
