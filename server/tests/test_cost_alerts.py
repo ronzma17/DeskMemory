@@ -32,6 +32,8 @@ def test_plan_fee_allocations_no_double_annual_charge():
     assert costs.budget(MAX) == 96_100_000
     assert costs.budget(PRO, {"billing_cycle": "year"}) == 14_425_360
     assert costs.budget(dict(MAX, billing_cycle="year")) == 85_771_000
+    assert costs.budget(dict(MAX, max_size=200)) == 192_500_000
+    assert costs.budget(dict(MAX, max_size=500, billing_cycle="year")) == 428_955_000
     assert costs.budget(dict(MAX, why="admin")) is None
     assert costs.budget(dict(PRO, why="comped")) is None
     assert costs.budget({"name": "welcome"}) is None

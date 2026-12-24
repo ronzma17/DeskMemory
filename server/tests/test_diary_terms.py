@@ -28,8 +28,8 @@ def app(relay, monkeypatch):
 
 @pytest.mark.parametrize("amount,tier,runs,budget,points", [
     (None, "welcome", 2, 10000, 1000), (1699, "pro", 6, 40000, 9000),
-    (17988, "pro", 6, 40000, 9000), (10000, "max", 12, 80000, 60000),
-    (106800, "max", 12, 80000, 60000),
+    (17988, "pro", 6, 40000, 9000), (10000, "max", 12, 80000, 63000),
+    (106800, "max", 12, 80000, 63000),
 ])
 def test_new_entitlement_limits_and_independent_daily_guards(relay, app, amount, tier, runs, budget, points):
     r, c, calls = relay

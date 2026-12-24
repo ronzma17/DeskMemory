@@ -24,8 +24,8 @@ def receipt(obj, cents, row=None):
     """Extract only the discounted subscription value from an authenticated event.
 
     The caller has already identified the plan and its recurring line. A negative
-    line for unused Pro time, or a prior customer balance, pays for part of Max.
-    Do not mistake it for a discount on Max or a zero-price subscription.
+    line for unused time, or a prior customer balance, pays for part of the new plan.
+    Do not mistake it for a discount on that plan or a zero-price subscription.
     """
     if not isinstance(obj, dict) or obj.get("currency", "usd") != "usd":
         return None
@@ -91,6 +91,7 @@ def budget(plan, acct=None):
     standard = _LIST_CENTS.get((plan.get("name"), cycle))
     if standard is None:
         return None
+    standard = standard * (plan.get("max_size") or 100) // 100
     info = acct.get("cost_receipt") or {}
     if not isinstance(info, dict):
         info = {}
@@ -134,7 +135,7 @@ def user_code(user):
 def message(user, plan, period, total, budget, acct=None):
     """Produce a private subject and plain-text notification without account identifiers."""
     code = user_code(user)
-    tier = {"pro": "Pro", "max": "Max"}[plan["name"]]
+    tier = {"pro": "Pro", "max": f"Max ${plan.get('max_size') or 100}"}[plan["name"]]
     start, end = plan.get("credit_start"), plan.get("credit_end")
     if start and end:
         def stamp(t):

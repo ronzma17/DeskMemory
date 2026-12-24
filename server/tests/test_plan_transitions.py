@@ -9,7 +9,9 @@ from server.tests.test_billing import pack
 from server.tests.test_relay import _signed, auth, relay  # noqa: F401
 
 USER = "a@example.com"
-CENTS = {"pro": 1699, "max": 10000, "pro_year": 17988, "max_year": 106800}
+CENTS = {"pro": 1699, "max": 10000, "pro_year": 17988, "max_year": 106800,
+         "max200": 20000, "max200_year": 213600, "max500": 50000, "max500_year": 534000}
+SIZES = {"max": 100, "max200": 200, "max500": 500}
 SUB = "subscriptions/sub_test"
 SCHEDULE = "subscription_schedules/sub_sched_test"
 BALANCE = "/v1/billing/balance"
@@ -24,7 +26,7 @@ OLD_MONTH = (stamp(2027, 4), stamp(2027, 5))
 OLD_YEAR = (stamp(2026, 8), stamp(2027, 8))
 # A fresh year includes February 29. A fresh month ends after the old monthly
 # period, but BEFORE the old annual period. Neither old end is the right answer.
-NEW_END = {"max": stamp(2027, 5, 15), "max_year": stamp(2028, 4, 15)}
+NEW_END = {plan: stamp(2028, 4, 15) if plan.endswith("_year") else stamp(2027, 5, 15) for plan in CENTS}
 
 
 def cycle(plan):
@@ -51,8 +53,9 @@ def invoice(key, plan, start, end, *, old=None, old_paid=None, paid=True, annual
               "amount": CENTS[plan], "currency": "usd", "quantity": 1, "subscription_item": "si_test",
               "period": {"start": start, "end": end}}]
     if annual_credit:
+        product = old["items"]["data"][0]["price"]["product"]
         lines.insert(0, {"type": "invoiceitem", "currency": "usd", "amount": -annual_credit,
-                         "quantity": 1, "price": {"product": "prod_pro", "unit_amount": -annual_credit}})
+                         "quantity": 1, "price": {"product": product, "unit_amount": -annual_credit}})
     elif old and annual_credit is None:
         item = old["items"]["data"][0]
         remainder = item["current_period_end"] - start
@@ -84,6 +87,7 @@ class Billing:
         self.outcome = "paid"
         self.invoices = {}
         self.schedule = None
+        self.schedule_ids = iter(["sub_sched_test", "sub_sched_second", "sub_sched_third"])
 
     def get(self, path, params=None):
         if path == SUB:
@@ -91,7 +95,7 @@ class Billing:
             if "latest_invoice" in (params or {}).get("expand[]", []):
                 sub["latest_invoice"] = deepcopy(self.invoices[sub["latest_invoice"]])
             return sub
-        if path == SCHEDULE:
+        if self.schedule and path == "subscription_schedules/" + self.schedule["id"]:
             return deepcopy(self.schedule)
         if path.startswith("invoices/"):
             return deepcopy(self.invoices[path.split("/")[1]])
@@ -108,7 +112,8 @@ class Billing:
             preview = path == "invoices/create_preview"
             prefix = "subscription_details[{}]" if preview else "{}"
             assert form[prefix.format("billing_cycle_anchor")] == "now"
-            annual = self.original["items"]["data"][0]["price"]["recurring"]["interval"] == "year"
+            bought = self.original["items"]["data"][0]["price"]
+            annual = bought["recurring"]["interval"] == "year"
             assert form[prefix.format("proration_behavior")] == ("none" if annual else "always_invoice")
             # Echo the actual adjustment submitted to Stripe, never calculate a
             # second credit in the stub. An exhausted year has no adjustment.
@@ -121,18 +126,18 @@ class Billing:
                     annual_credit = -adjustments["invoice_items[0][amount]"]
                     assert adjustments == {"invoice_items[0][currency]": "usd",
                                            "invoice_items[0][amount]": -annual_credit,
-                                           "invoice_items[0][metadata][dm_pro_credit_product]": "prod_pro"}
+                                           "invoice_items[0][metadata][dm_pro_credit_product]": bought["product"]}
                 else:
                     annual_credit = -adjustments["add_invoice_items[0][price_data][unit_amount]"]
                     assert adjustments == {"add_invoice_items[0][price_data][currency]": "usd",
-                                           "add_invoice_items[0][price_data][product]": "prod_pro",
+                                           "add_invoice_items[0][price_data][product]": bought["product"],
                                            "add_invoice_items[0][price_data][unit_amount]": -annual_credit,
                                            "add_invoice_items[0][quantity]": 1}
                 assert annual_credit > 0
             old_paid = self.invoices["in_old"]["amount_paid"]
         if path == "invoices/create_preview":
             target = form["subscription_details[items][0][price]"].removeprefix("price_")
-            end = NEW_END[target] + (self.now - NOW)
+            end = self.term(target)
             doc = invoice("upcoming_in_test", target, self.now, end, old=self.original, old_paid=old_paid,
                           paid=False, annual_credit=annual_credit)
             if annual_credit:
@@ -148,7 +153,7 @@ class Billing:
                 raise self.r._stripe_error(error)
             target = form["items[0][price]"].removeprefix("price_")
             paid = self.outcome == "paid"
-            end = NEW_END[target] + (self.now - NOW)
+            end = self.term(target)
             doc = invoice("in_new", target, self.now, end, old=self.original, old_paid=old_paid, paid=paid,
                           annual_credit=annual_credit)
             self.invoices["in_new"] = doc
@@ -158,14 +163,16 @@ class Billing:
                 self.current.update(latest_invoice="in_new", pending_update={"expires_at": self.now + 600})
             return dict(deepcopy(self.current), latest_invoice=deepcopy(doc))
         if path == "subscription_schedules":
-            self.current["schedule"] = "sub_sched_test"
+            assert not self.current["schedule"]           # Stripe refuses a second one
+            self.current["schedule"] = next(self.schedule_ids)
             period = {"start_date": self.start, "end_date": self.end}
             items = [{"price": self.current["items"]["data"][0]["price"]["id"], "quantity": 1}]
-            self.schedule = {"id": "sub_sched_test", "status": "active", "subscription": "sub_test",
+            self.schedule = {"id": self.current["schedule"], "status": "active", "subscription": "sub_test",
                              "customer": "cus_test", "end_behavior": "release",
                              "current_phase": period, "phases": [dict(period, items=items)]}
             return deepcopy(self.schedule)
-        if path == SCHEDULE:
+        schedule = self.schedule["id"] if self.schedule else ""
+        if path == "subscription_schedules/" + schedule:
             if self.outcome == "schedule_error":
                 raise self.r.HTTPException(502, "Change failed")
             term = self.r._year_end if form["phases[1][duration][interval]"] == "year" else self.r._month_end
@@ -177,13 +184,17 @@ class Billing:
                  "items": [{"price": form["phases[1][items][0][price]"], "quantity": 1}]},
             ]
             return deepcopy(self.schedule)
-        if path == SCHEDULE + "/release":
+        if path == f"subscription_schedules/{schedule}/release":
             if self.outcome == "release_error":
                 raise self.r.HTTPException(502, "Release failed")
             self.current["schedule"] = None
             self.schedule = None
-            return {"id": "sub_sched_test", "status": "released", "released_subscription": "sub_test"}
+            return {"id": schedule, "status": "released", "released_subscription": "sub_test"}
         raise AssertionError(f"Unexpected Stripe POST {path}")
+
+    def term(self, plan):
+        """When a period of this plan that starts now ends."""
+        return int((self.r._year_end if cycle(plan) == "year" else self.r._month_end)(self.now))
 
     def event(self, kind, obj, key, created=None):
         raw, headers = _signed(self.r, {"type": kind, "id": "evt_" + key,
@@ -222,7 +233,8 @@ class Billing:
         assert result.status_code == 200, result.text
         quote = result.json()
         assert quote["preview"] is True and quote["to"] == target and quote["confirmation"]
-        credit = None if months is None else 1499 * months
+        paid = self.original["items"]["data"][0]["price"]["unit_amount"]
+        credit = None if months is None else paid // 12 * months
         doc = invoice("in_new", target, NOW, NEW_END[target], old=self.original, annual_credit=credit)
         assert quote["currency"] == "usd" and quote["amount_due"] == doc["amount_due"]
         if months is not None:
@@ -240,7 +252,8 @@ class Billing:
         result = self.client.get("/v1/me", headers=auth(self.r))
         assert result.status_code == 200, result.text
         me = result.json()
-        assert (me["plan"], me["billing_cycle"]) == (plan.split("_")[0], cycle(plan))
+        size = SIZES.get(plan.split("_")[0])
+        assert (me["plan"], me["max_size"], me["billing_cycle"]) == ("max" if size else "pro", size, cycle(plan))
         assert me["plan_until"] == end + self.r.GRACE
         assert me["billing_until"] == end
         assert me["next_plan"] == scheduled
@@ -290,7 +303,7 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     assert form["expand[]"] == "latest_invoice"
     assert b.current["billing_cycle_anchor"] == b.now
     me = b.check(target, NEW_END[target] + 30, "in_new")
-    assert (me["points_used"], me["points_limit"], me["credits"]) == (300, 60000, 500)
+    assert (me["points_used"], me["points_limit"], me["credits"]) == (300, 63000, 500)
     assert me["resets_at"] == b.r._month_end(b.now)
     # A delayed invoice can have a *later end* than the newly purchased term.
     b.event("invoice.paid", b.invoices["in_new"], "paid")
@@ -373,8 +386,9 @@ def test_annual_upgrade_credits_only_whole_unstarted_months(billing, target, dis
     expected = [-credit, CENTS[target]] if credit else [CENTS[target]]
     assert [line["amount"] for line in doc["lines"]["data"]] == expected
     me = b.check(target, NEW_END[target], "in_new")
-    assert me["last_upgrade"] == {"at": NOW, "cycle": cycle(target), "unused_months": months,
-                                  "pro_credit": credit, "amount_due": due, "remaining_credit": balance}
+    assert me["last_upgrade"] == {"at": NOW, "from": "pro", "to": "max", "cycle": cycle(target),
+                                  "unused_months": months, "pro_credit": credit, "amount_due": due,
+                                  "remaining_credit": balance}
 
 
 @pytest.mark.parametrize("field", ["pre_payment_credit_notes_amount", "post_payment_credit_notes_amount"])
@@ -409,8 +423,8 @@ def test_live_balance_changes_but_the_paid_upgrade_record_survives_renewal(billi
     token = b.preview("max", months=11)
     b.now += 15
     assert b.switch("max", confirmation=token).json()["upgraded"]
-    record = {"at": b.now, "cycle": "month", "unused_months": 11, "pro_credit": 16489,
-              "amount_due": 0, "remaining_credit": 6489}
+    record = {"at": b.now, "from": "pro", "to": "max", "cycle": "month", "unused_months": 11,
+              "pro_credit": 16489, "amount_due": 0, "remaining_credit": 6489}
     for event in ("paid", "paid", "replayed"):
         b.event("invoice.paid", b.invoices["in_new"], event)
     credit = 6489
@@ -666,8 +680,9 @@ def test_pending_requires_paid_invoice_then_tolerates_reordered_events(billing, 
     if order == "paid_first":
         b.event("customer.subscription.updated", b.current, "updated")
     paid = b.check("max", NEW_END["max"], "in_new")
-    assert paid["last_upgrade"] == {"at": NOW, "cycle": "month", "unused_months": 3,
-                                    "pro_credit": 4497, "amount_due": 5503, "remaining_credit": 0}
+    assert paid["last_upgrade"] == {"at": NOW, "from": "pro", "to": "max", "cycle": "month",
+                                    "unused_months": 3, "pro_credit": 4497, "amount_due": 5503,
+                                    "remaining_credit": 0}
     assert not paid["payment_pending"] and not paid["payment_failed"] and not paid["pending_to"]
     b.event("invoice.paid", b.invoices["in_old"], "late_old", created=b.start)
     b.check("max", NEW_END["max"], "in_new")
@@ -1099,7 +1114,7 @@ def test_initial_invoice_and_checkout_cross_worker_interleavings(billing, monkey
     if when == "invoice_first":
         assert not worker.get_account(USER)
         receipt = other.get_account(key)
-        assert receipt and set(receipt) == {"id", "plan", "cycle", "start", "end", "created", "cost_receipt"}
+        assert receipt and set(receipt) == {"id", "plan", "size", "cycle", "start", "end", "created", "cost_receipt"}
         assert receipt["cost_receipt"] == {"revenue_cents": 10000, "paid_cents": 10000}
         finish()
     acct = worker.get_account(USER)

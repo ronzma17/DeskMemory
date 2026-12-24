@@ -57,6 +57,22 @@ def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypat
     for portal in ("MANAGE", "PRO", "MAX"):
         monkeypatch.setenv(f"RELAY_{portal}_PORTAL_CONFIG", "bpc_" + portal)
     assert client.get(PROBE).json() == dict(expected, full_checkout_ready=True)
+    # The bigger sizes of Max may be missing, but never half set up.
+    bigger = ("max200", "max200_year", "max500", "max500_year")
+    for i, name in enumerate(bigger):
+        monkeypatch.setenv(f"RELAY_{name.upper()}_URL", f"https://buy.stripe.com/test_bigger{i}")
+        assert client.get(PROBE).json() == expected
+    products += bigger
+    monkeypatch.setenv("RELAY_STRIPE_LINKS", json.dumps({f"plink_{i}": p for i, p in enumerate(products)}))
+    monkeypatch.setenv("RELAY_MAX200_PORTAL_CONFIG", "bpc_MAX200")
+    assert client.get(PROBE).json() == expected
+    monkeypatch.setenv("RELAY_MAX500_PORTAL_CONFIG", "bpc_MAX500")
+    assert client.get(PROBE).json() == dict(expected, full_checkout_ready=True)
+    monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/test_bigger0")      # the link of another size
+    assert client.get(PROBE).json() == expected
+    monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/live_link")
+    assert client.get(PROBE).json() == expected
+    assert [row["id"] for row in client.get("/v1/config").json()["billing"]["max_sizes"]] == [100, 200]
     monkeypatch.setenv("RELAY_CREDIT_LINKS", "bad JSON")
     assert client.get(PROBE).json() == expected
     monkeypatch.delenv("STRIPE_WEBHOOK_SECRET")

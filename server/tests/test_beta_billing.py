@@ -64,7 +64,7 @@ def invoice(end, key="in_2", cents=1699):
             "lines": {"data": [{"period": {"end": end}, "price": {"unit_amount": cents}}]}}
 
 
-@pytest.mark.parametrize("price,limit", [(17988, 9000), (106800, 60000), (1699, 9000), (10000, 60000)])
+@pytest.mark.parametrize("price,limit", [(17988, 9000), (106800, 63000), (1699, 9000), (10000, 63000)])
 def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit):
     r, c = billing
     edge = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()

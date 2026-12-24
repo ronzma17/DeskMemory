@@ -164,8 +164,12 @@ DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
     "welcome": {"points": 1000, "per": "gift", "models": WELCOME_MODELS, "diary": 2},
     "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 6},
-    "max": {"points": 60000, "per": "month", "models": MAX_MODELS, "diary": 12},
+    "max": {"points": 63000, "per": "month", "models": MAX_MODELS, "diary": 12},
 }
+# Max comes in three sizes, called after the price of a month in dollars. All of them are Max. A bigger one
+# has more Credits (so many times those of Pro) and more AI updates a day. site/plans.js says the same. An
+# account without a size has the first.
+MAX_SIZES = {100: {"times": 7, "diary": 12}, 200: {"times": 15, "diary": 24}, 500: {"times": 40, "diary": 48}}
 DIARY_V2_MICROS = {"welcome": 10000, "pro": 40000, "max": 80000}
 LEGACY_DIARY_RUNS = {"welcome": 8, "pro": 30, "max": 50}
 PAID = ("pro", "max")
@@ -173,9 +177,17 @@ PAID = ("pro", "max")
 # points. 12-09: they add up and NEVER expire (no "a year after"). $5 -> 3,000 (we keep ~$1.55),
 # $20 -> 13,000 (~$6.10).
 CREDIT_PACKS = {500: 3000, 2000: 13000}          # price in cents -> points
-# What a Stripe subscription price means (cents a month -> plan). RELAY_PLAN_CENTS overrides.
-YEAR_CENTS = {17988: "pro", 106800: "max"}
-PLAN_CENTS = {1699: "pro", 10000: "max", **YEAR_CENTS}
+# What is sold by subscription: the plan, the size of Max, how often it renews and the price in cents. The first
+# size is plain "max", so apps, links and settings from before there were sizes still say the right thing.
+SOLD = {
+    "pro": ("pro", None, "month", 1699), "pro_year": ("pro", None, "year", 17988),
+    "max": ("max", 100, "month", 10000), "max_year": ("max", 100, "year", 106800),
+    "max200": ("max", 200, "month", 20000), "max200_year": ("max", 200, "year", 213600),
+    "max500": ("max", 500, "month", 50000), "max500_year": ("max", 500, "year", 534000),
+}
+# What a Stripe subscription price means (cents -> plan). RELAY_PLAN_CENTS adds to it.
+YEAR_CENTS = {cents: plan for plan, _, cycle, cents in SOLD.values() if cycle == "year"}
+PLAN_CENTS = {cents: plan for plan, _, _, cents in SOLD.values()}
 # USD per 1M tokens: input, output (incl. thinking), cached input. Set to the HIGHER
 # upcoming rates where Google announced a rise (Gemini 4: $4/$20 from 2026-12-01;
 # 3.8 Flash: $1.50/$7.50 from 2027-01-01), so plans don't lose money on the switch day.
@@ -289,7 +301,20 @@ def plans(*, legacy_diary=False) -> dict:
             plan["diary"] = max(0, min(limit, int(configured_runs)))
         plan["models"] = list(dict.fromkeys(CARBON if m == "gemini-4-argon" else m
                                             for m in plan.get("models", [])))
+    if (configured.get("max") or {}).get("points") == 60000:
+        # Max before it came in sizes. An older Cloud Run configuration can still say so.
+        configured["max"]["points"] = DEFAULT_PLANS["max"]["points"]
     return configured
+
+
+def max_size(plan: dict, size: int | None) -> dict:
+    """The Max plan in one of its sizes."""
+    if size not in MAX_SIZES:
+        size = 100
+    one, first = MAX_SIZES[size], MAX_SIZES[100]
+    more = one["diary"] // first["diary"]
+    return dict(plan, max_size=size, points=plan["points"] * one["times"] // first["times"],
+                **({"diary": plan["diary"] * more} if plan.get("diary") else {}))
 
 
 def prices() -> dict:
@@ -597,7 +622,7 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
         if not maximum:
             # Legacy configurations can omit Max. Respect their model allowlist.
             maximum = dict(DEFAULT_PLANS["max"], models=allowed_models(), diary=LEGACY_DIARY_RUNS["max"])
-        return dict(maximum, name="max", why="admin", until=None)
+        return dict(max_size(maximum, 100), name="max", why="admin", until=None)
     now = now or time.time()
     name, why, until = "free", "free", None
     if user in comped():
@@ -628,6 +653,8 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     revised = name in DIARY_V2_MICROS and (acct or {}).get(version_key) == 2
     available = plans(legacy_diary=not revised)
     p = dict(available.get(name) or available["free"])
+    if name == "max":
+        p = max_size(p, acct.get("max_size"))
     if revised:
         p["diary_version"] = 2
     if name == "welcome":
@@ -783,9 +810,10 @@ def _diary_cap(plan):
             default = max(0, round(float(raw) * 1e6))
         except (ValueError, OverflowError):
             pass
+    more = MAX_SIZES[plan.get("max_size") or 100]["diary"] // MAX_SIZES[100]["diary"]
     if plan.get("diary_version") == 2:
-        return min(default, DIARY_V2_MICROS[plan["name"]])
-    return default
+        return min(default, DIARY_V2_MICROS[plan["name"]]) * more
+    return default * more
 
 
 def _diary_reserve(quote, used):
@@ -1985,7 +2013,7 @@ def billing() -> dict:
     once it exists; until then the page shows "coming soon"."""
     if notice := _maintenance("billing"):
         return {"maintenance": notice, "portal": _portal_login(), "credits": [], "intro": False,
-                "checkout": "", "max_checkout": "", "pro_year": "", "max_year": ""}
+                "checkout": "", "max_checkout": "", "pro_year": "", "max_year": "", "max_sizes": []}
     try:
         packs = json.loads(env("RELAY_CREDIT_LINKS") or "[]")      # [{"points", "price", "url"}]
     except ValueError:
@@ -2009,12 +2037,38 @@ def billing() -> dict:
     # Expose the regular yearly price separately from the upgrade invoice.
     # Respect disabled checkout links, including beta isolation, and keep config
     # free of Stripe requests. Old clients ignore these optional display fields.
-    for cents, tier in YEAR_CENTS.items():
-        product = tier + "_year"
+    for product in ("pro_year", "max_year"):
         if result.get(product):
+            cents = SOLD[product][3]
             result[product + "_price"] = f"${cents // 100}.{cents % 100:02d}/year"
     result["credits"] = [p for p in packs if p.get("url")]
+    result["max_sizes"] = _max_sizes(result)
     return result
+
+
+def _max_sizes(links) -> list[dict]:
+    """The sizes of Max on sale, smallest first, as their card shows them. A bigger one is on sale once both of
+    its Payment Links are here and RELAY_STRIPE_LINKS knows them: a payment it can't tell apart gives nothing."""
+    def dollars(cents):
+        return f"${cents // 100:,}" + (f".{cents % 100:02d}" if cents % 100 else "")
+
+    try:
+        known = set(json.loads(env("RELAY_STRIPE_LINKS") or "{}").values())
+    except (ValueError, AttributeError, TypeError):
+        known = {""}
+    rows = []
+    for size, one in MAX_SIZES.items():
+        month, year = _product("max", size), _product("max", size, "year")
+        urls = [links["max_checkout"], links["max_year"]]
+        if size > 100:
+            urls = [env(f"RELAY_{month.upper()}_URL"), env(f"RELAY_{year.upper()}_URL")]
+            if (not all(urls) or known and not {month, year} <= known
+                    or _beta_service() and not (_test_key() and all(_test_link(url, "payment") for url in urls))):
+                continue
+        rows.append({"id": size, "times": one["times"], "updates": one["diary"], "month": dollars(SOLD[month][3]),
+                     "year": dollars(SOLD[year][3]), "each": dollars(SOLD[year][3] // 12),
+                     "checkout": urls[0], "checkout_year": urls[1]})
+    return rows
 
 
 if _beta_service():
@@ -2039,11 +2093,17 @@ if _beta_service():
         b = billing()
         urls = [b[k] for k in ("checkout", "max_checkout", "pro_year", "max_year")]
         urls.extend(p["url"] for p in b["credits"])
-        full = (ready and b["intro"] and all(urls) and len(set(urls)) == 6 and len(urls) == 6
+        # The bigger sizes of Max can come later. One that is only half set up isn't ready.
+        rows = [row for row in b.get("max_sizes", []) if row["id"] > 100]
+        urls.extend(url for row in rows for url in (row["checkout"], row["checkout_year"]))
+        sold = {_product("max", row["id"], cycle) for row in rows for cycle in ("month", "year")}
+        begun = {name for name, (_, size, *_) in SOLD.items() if (size or 0) > 100
+                 and (name in products or env(f"RELAY_{name.upper()}_URL"))}
+        full = (ready and b["intro"] and all(urls) and begun == sold and len(urls) == len(set(urls)) == 6 + len(sold)
                 and {str(p.get("points")) for p in b["credits"]} == {"3000", "13000"}
                 and products >= (tiers | {"credits:3000", "credits:13000"})
                 and all(env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
-                        for kind in ("MANAGE", "PRO", "MAX")))
+                        for kind in ("MANAGE", "PRO", "MAX", *(_product("max", row["id"]).upper() for row in rows))))
         return {"beta": True, "stripe_test": _test_key(), "billing_ready": ready, "full_checkout_ready": full}
 
 
@@ -2872,10 +2932,8 @@ def _price_of(row, *, verified=None):
             return None
     except InvalidOperation:
         return None
-    table = _plan_cents()
-    for cents, plan in table.items():
-        name = plan + ("_year" if cents in YEAR_CENTS else "")
-        configured = env(f"RELAY_{name.upper()}_PRICE_ID")
+    for cents in _plan_cents():
+        configured = env(f"RELAY_{_product_of(cents).upper()}_PRICE_ID")
         if pid and configured and pid != configured:
             continue
         # Modern invoice lines can carry just a Price ID. Trust only a configured
@@ -2968,7 +3026,38 @@ def _set_pro(user: str, plan: str | None = None, **fields) -> None:
 
 def _plan_cents() -> dict:
     raw = env("RELAY_PLAN_CENTS")
-    return {**YEAR_CENTS, **{int(k): v for k, v in json.loads(raw).items()}} if raw else PLAN_CENTS
+    return {**PLAN_CENTS, **{int(k): v for k, v in json.loads(raw).items()}} if raw else PLAN_CENTS
+
+
+def _product(plan, size=None, cycle="month") -> str:
+    """Its name in SOLD: "pro", "max_year", "max200"."""
+    return (plan or "") + (str(size) if plan == "max" and size in MAX_SIZES and size > 100 else "") + (
+        "_year" if cycle == "year" else "")
+
+
+def _product_of(cents) -> str:
+    """The subscription with this price, or ""."""
+    plan = _plan_cents().get(cents)
+    return next((name for name, sold in SOLD.items() if sold[0] == plan and sold[3] == cents), plan or "")
+
+
+def _own(acct) -> str:
+    """The plan an account pays for, without its cycle: "pro", "max", "max200" or "max500"."""
+    return _product(acct.get("paid_plan") or acct.get("plan"), acct.get("max_size"))
+
+
+def _owns(acct, cents) -> bool:
+    """Whether this is a price of the plan the account pays for, by the month or by the year."""
+    return _product_of(cents).removesuffix("_year") == _own(acct)
+
+
+def _rank(plan, size=None) -> int:
+    """Which plan is the bigger one: nothing 0, Pro 1, then Max by its size."""
+    return (size or 100) if plan == "max" else int(plan == "pro")
+
+
+def _own_rank(acct) -> int:
+    return _rank(acct.get("paid_plan") or acct.get("plan"), acct.get("max_size"))
 
 
 def _price_cents(obj: dict) -> int | None:
@@ -3029,7 +3118,7 @@ def _terms(cents):
 
 
 def _bought(obj: dict) -> str:
-    """What a finished checkout bought: "pro", "max", "credits:N" or "". The Payment Link
+    """What a finished checkout bought: "pro", "max", "max200", "credits:N" or "". The Payment Link
     ids in RELAY_STRIPE_LINKS decide; without them, the amount does."""
     links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
     if (obj.get("metadata") or {}).get("dm_offer") == "first_pro":
@@ -3037,15 +3126,15 @@ def _bought(obj: dict) -> str:
                          and obj.get("currency") == "usd") else ""
     if links:
         product = links.get(obj.get("payment_link"), "")
-        if product in ("pro_year", "max_year"):
-            return YEAR_CENTS.get(obj.get("amount_subtotal"), "") if YEAR_CENTS.get(obj.get("amount_subtotal")) == product[:-5] else ""
+        if product in SOLD and product not in ("pro", "max"):          # a link under the wrong name gives nothing
+            return product.removesuffix("_year") if _product_of(obj.get("amount_subtotal")) == product else ""
         return product
     if obj.get("currency", "usd") != "usd":
         return ""
     cents = obj.get("amount_subtotal") or obj.get("amount_total")
     if obj.get("mode") == "payment":
         return f"credits:{CREDIT_PACKS[cents]}" if cents in CREDIT_PACKS else ""
-    return _plan_cents().get(cents, "") if obj.get("mode") == "subscription" else ""
+    return _product_of(cents).removesuffix("_year") if obj.get("mode") == "subscription" else ""
 
 
 class StripeGone(HTTPException):
@@ -3065,8 +3154,8 @@ def _stripe_error(e) -> HTTPException:
     return HTTPException(502, f"Stripe said {e.code}")
 
 
-STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_plan", "paid_invoice", "billing_cycle",
-                "last_upgrade", "refunded_term")
+STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "max_size", "cancels", "next_plan", "paid_invoice",
+                "billing_cycle", "last_upgrade", "refunded_term")
 
 
 def _forget_stripe(user: str) -> None:
@@ -3117,7 +3206,6 @@ def _cancel_quietly(sub: str) -> None:
 
 
 DOUBLE_S = 2 * 3600                  # 12-13: two plans paid within this long = two pages open at once
-PLAN_RANK = {"pro": 1, "max": 2}
 
 
 def _update_account(user, change):
@@ -3355,8 +3443,8 @@ class _PlanProblem(HTTPException):
 
 
 def _switch_price(to: str) -> str:
-    """12-13: the Stripe price id of a plan ("pro", "max", "pro_year", "max_year"): from
-    RELAY_<TO>_PRICE_ID if set, else read off that plan's Payment Link (RELAY_STRIPE_LINKS)."""
+    """12-13: the Stripe price id of a plan (a name in SOLD): from RELAY_<TO>_PRICE_ID if set,
+    else read off that plan's Payment Link (RELAY_STRIPE_LINKS)."""
     pid = env(f"RELAY_{to.upper()}_PRICE_ID")
     if pid:
         return pid
@@ -3418,7 +3506,7 @@ def _check_max_phase(acct, schedule, sched, current_price, end):
             or len(phases) != (2 if nxt else 1) or not _phase_matches(phases[0], start, end, current_price)):
         raise HTTPException(409, "Invalid subscription schedule")
     if nxt:
-        old_to = "pro_year" if nxt["cycle"] == "year" else "pro"
+        old_to = _product(nxt["plan"], nxt.get("size"), nxt["cycle"])
         old_end = (_year_end if nxt["cycle"] == "year" else _month_end)(end)
         if (nxt["at"] != end or nxt.get("schedule") != sched
                 or not _phase_matches(phases[1], end, old_end, _switch_price(old_to))):
@@ -3432,12 +3520,15 @@ def _plan_next(user, acct, to):
     s, item = _managed_subscription(acct)
     end = item.get("current_period_end") or s.get("current_period_end")
     price, current_price = _switch_price(to), _price_id(item)
-    cycle = "year" if to.endswith("_year") else "month"
+    plan, size, cycle, _ = SOLD[to]
     if (not price or not current_price or not end or end <= time.time() or s.get("pending_update")
-            or _plan_cents().get(_price_of(item)) != "max"):
+            or not _owns(acct, _price_of(item))):
         raise HTTPException(409, "Cannot schedule a plan change right now")
-    sched = _stripe_id(s.get("schedule"))
     prior = (acct.get("next_plan") or {}).get("schedule")
+    if not prior and s.get("schedule") and _stripe_id(s["schedule"]) == acct.get("paid_downgrade"):
+        # Down a second time: the schedule of the first stays on the subscription through the period it began.
+        s = _release_paid_downgrade(user, acct, quoted_item=item["id"])
+    sched = _stripe_id(s.get("schedule"))
     if (prior or sched) and prior != sched:
         raise HTTPException(409, "Schedule changed. Refresh your subscription")
     if not sched:
@@ -3456,10 +3547,10 @@ def _plan_next(user, acct, to):
 
     def confirmed(result):
         updated = result.get("phases") or []
-        pro_end = (_year_end if cycle == "year" else _month_end)(end)
+        next_end = (_year_end if cycle == "year" else _month_end)(end)
         return (_active_schedule(result, acct, sched, start, end) and len(updated) == 2
                 and _phase_matches(updated[0], start, end, current_price)
-                and _phase_matches(updated[1], end, pro_end, price))
+                and _phase_matches(updated[1], end, next_end, price))
 
     try:
         result = stripe_api(f"subscription_schedules/{sched}", form)
@@ -3473,14 +3564,15 @@ def _plan_next(user, acct, to):
             if (not prior and latest == schedule and time.time() < end):
                 _release_schedule(sub, sched)
             raise
-    upcoming = {"plan": "pro", "cycle": cycle, "at": end}
+    upcoming = {"plan": plan, "cycle": cycle, "at": end, **({"size": size} if size else {})}
 
     def record(current):
         if (current.get("stripe_sub") != sub or current.get("stripe_customer") != acct["stripe_customer"]
-                or current.get("paid_plan") != "max" or current.get("ended")):
+                or _own(current) != _own(acct) or current.get("ended")):
             raise HTTPException(409, "Subscription changed")
         current["next_plan"] = dict(upcoming, schedule=sched)
-        current.pop("scheduled_payment", None)
+        for field in ("scheduled_payment", "paid_downgrade"):
+            current.pop(field, None)
 
     _update_account(user, record)
     return {"scheduled": True, "next_plan": upcoming}
@@ -3500,7 +3592,7 @@ def _keep_plan(user: str, sub: str) -> dict:
         else:
             snapshot, item = _managed_subscription(acct)
             end = item.get("current_period_end") or snapshot.get("current_period_end")
-            if _stripe_id(snapshot.get("schedule")) != sched or _plan_cents().get(_price_of(item)) != "max":
+            if _stripe_id(snapshot.get("schedule")) != sched or not _owns(acct, _price_of(item)):
                 raise HTTPException(409, "Schedule changed. Refresh your subscription")
             _check_max_phase(acct, schedule, sched, _price_id(item), end)
             _release_schedule(sub, sched)
@@ -3519,7 +3611,7 @@ def _upgrade_target(to):
     pid = _switch_price(to)
     if not pid:
         raise _PlanProblem(502, "max_price", "Missing Max price")
-    target = {"price": pid, "cycle": "year" if to.endswith("_year") else "month"}
+    target = {"price": pid, "cycle": SOLD[to][2], "to": to}
     if not env(f"RELAY_{to.upper()}_PRICE_ID"):
         # A link alone does not prove the amount or renewal interval. Look up
         # the immutable Price before accepting an invoice without a unit amount.
@@ -3528,17 +3620,17 @@ def _upgrade_target(to):
         cents = _price_of({"price": price})
         if (price.get("id") != pid or price.get("currency") != "usd" or price.get("active") is False
                 or recurring.get("interval") != target["cycle"] or recurring.get("interval_count", 1) != 1
-                or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]):
+                or _product_of(cents) != to):
             raise _PlanProblem(502, "max_price", "Invalid Max price")
         target["verified_cents"] = cents
     return target
 
 
 def _annual_upgrade_credit(snapshot, item, invoice, now):
-    """Value only unstarted months of the paid Pro year, in whole cents."""
+    """Value only unstarted months of the paid year, in whole cents."""
     if _price_of(item) not in YEAR_CENTS:
         return None
-    error = _PlanProblem(409, "current_invoice", "Check the current Pro year before upgrading")
+    error = _PlanProblem(409, "current_invoice", "Check the current paid year before upgrading")
     start = item.get("current_period_start") or snapshot.get("current_period_start")
     end = item.get("current_period_end") or snapshot.get("current_period_end")
     line, cents = _term_line(invoice)
@@ -3558,7 +3650,7 @@ def _annual_upgrade_credit(snapshot, item, invoice, now):
             or type(amount) is not int or not 0 <= amount <= cents):
         raise error
     # Discounts are allocated per line. A prior invoice balance, taxes and
-    # unrelated items change amount_paid, but do not change the Pro price.
+    # unrelated items change amount_paid, but do not change the price of the plan.
     discounts = line.get("discount_amounts") or []
     if not discounts and invoice.get("total_discount_amounts"):
         if len(invoice["lines"]["data"]) != 1:
@@ -3664,13 +3756,13 @@ def _upgrade_preview(acct, item, target, credit):
             or (_subscription_id(doc) and _subscription_id(doc) != acct["stripe_sub"])
             or (doc.get("lines") or {}).get("has_more") or row.get("quantity", 1) != 1
             or type(due) is not int or due < 0 or _price_id(row) != target["price"]
-            or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]):
+            or _product_of(cents) != target["to"]):
         raise _PlanProblem(502, "max_quote", "Could not verify the upgrade price")
     quote = {"amount_due": due}
     if credit:
         balance = _invoice_credit_after(doc)
         if balance is None or not _matches_upgrade_credit(doc, row, cents, credit, preview=True):
-            raise _PlanProblem(502, "max_quote", "Could not verify the Pro credit")
+            raise _PlanProblem(502, "max_quote", "Could not verify the credit for the unused months")
         quote.update(unused_months=credit["unused_months"], pro_credit=credit["pro_credit"],
                      remaining_credit=balance)
     return quote, (row.get("period") or {}).get("end")
@@ -3679,15 +3771,14 @@ def _upgrade_preview(acct, item, target, credit):
 def _pending_payment(user, acct, to, invoice, pending, target):
     inv = invoice.get("id")
     row, cents = _term_line(invoice, verified=target)
-    if (not inv or not target["price"] or _price_id(row) != target["price"]
-            or _plan_cents().get(cents) != "max" or _terms(cents).get("billing_cycle") != target["cycle"]
+    if (not inv or not target["price"] or _price_id(row) != target["price"] or _product_of(cents) != to
             or ("pro_credit" in target and not _matches_upgrade_credit(invoice, row, cents, target))
             or _subscription_id(invoice) != acct["stripe_sub"] or
             _stripe_id(invoice.get("customer")) != acct["stripe_customer"]):
         raise HTTPException(502, "Could not verify payment")
     now = time.time()
     def record(current):
-        if current.get("paid_invoice") == inv and current.get("paid_plan") == "max":
+        if current.get("paid_invoice") == inv and _owns(current, cents):
             return {"upgraded": True}
         if current.get("stripe_sub") != acct["stripe_sub"] or current.get("ended"):
             raise HTTPException(409, "Subscription changed")
@@ -3704,12 +3795,12 @@ def _pending_payment(user, acct, to, invoice, pending, target):
 
 
 def _check_paid_downgrade(acct, snapshot, item, invoice):
-    """Recognize only the final paid Pro phase of our own two-phase downgrade."""
+    """Recognize only the final paid phase of our own two-phase downgrade."""
     sched = _stripe_id(snapshot.get("schedule"))
     start, end = acct.get("invoice_start"), acct.get("invoice_end")
     cycle = acct.get("billing_cycle")
     error = _PlanProblem(409, "current_invoice", "Check the current invoice and schedule first")
-    if (not sched or acct.get("paid_downgrade") != sched or acct.get("paid_plan") != "pro"
+    if (not sched or acct.get("paid_downgrade") != sched or acct.get("paid_plan") not in PAID
             or acct.get("next_plan") or acct.get("ended") or acct.get("pending_upgrade")
             or snapshot.get("pending_update") or not start or not end or not start <= time.time() < end
             or cycle not in ("year", "month") or end != (_year_end if cycle == "year" else _month_end)(start)
@@ -3721,10 +3812,11 @@ def _check_paid_downgrade(acct, snapshot, item, invoice):
             or invoice.get("status") != "paid" or invoice.get("paid") is False or invoice.get("amount_remaining")
             or (invoice.get("lines") or {}).get("has_more")):
         raise error
-    price = _switch_price("pro_year" if cycle == "year" else "pro")
+    own = _product(acct["paid_plan"], acct.get("max_size"), cycle)
+    price = _switch_price(own)
     line, cents = _term_line(invoice)
     period = line.get("period") or {}
-    if (not price or _price_id(item) != price or _price_id(line) != price or _plan_cents().get(cents) != "pro"
+    if (not price or _price_id(item) != price or _price_id(line) != price or _product_of(cents) != own
             or period.get("start") != start or period.get("end") != end or line.get("quantity", 1) != 1):
         raise error
     schedule = stripe_get(f"subscription_schedules/{sched}")
@@ -3774,8 +3866,7 @@ def _upgrade(user, acct, to, confirmation):
     if snapshot.get("pending_update"):
         prior = acct.get("pending_upgrade") or {}
         _, cents = _term_line(last, verified=target)
-        actual = "max_year" if cents in YEAR_CENTS else "max"
-        if (actual != to or _plan_cents().get(cents) != "max" or prior.get("invoice", last["id"]) != last["id"]
+        if (_product_of(cents) != to or prior.get("invoice", last["id"]) != last["id"]
                 or prior.get("to", to) != to):
             raise _PlanProblem(409, "pending_invoice", "Another payment is pending. Review it in Manage subscription")
         prior_request = prior or acct.get("switch_request") or {}
@@ -3784,7 +3875,7 @@ def _upgrade(user, acct, to, confirmation):
         return _pending_payment(user, acct, to, last, snapshot["pending_update"], target)
     latest_id = last["id"]
     # When an authentication challenge expires, the void invoice can remain
-    # latest even though the original Pro period is still active and paid.
+    # latest even though the original period is still active and paid.
     if last.get("status") == "void" and acct.get("paid_invoice") and not snapshot.get("schedule"):
         previous = stripe_get("invoices/" + urllib.parse.quote(acct["paid_invoice"], safe=""))
         previous_row, _ = _term_line(previous)
@@ -3801,7 +3892,7 @@ def _upgrade(user, acct, to, confirmation):
         raise _PlanProblem(409, "current_invoice", "Check the current invoice and schedule first")
     if snapshot.get("schedule"):
         _check_paid_downgrade(acct, snapshot, item, last)
-    if _plan_cents().get(_price_of(item)) != "pro":
+    if not _owns(acct, _price_of(item)):
         # Recover from a lost response without making another purchase.
         if _price_id(item) == target["price"] and _paid_receipt(user, last, time.time(), expected=target):
             return {"upgraded": True}
@@ -3834,7 +3925,7 @@ def _upgrade(user, acct, to, confirmation):
 
     def reserve(current):
         lock = current.get("switch_request") or {}
-        if (current.get("stripe_sub") != sub or current.get("paid_plan") != "pro" or current.get("ended")
+        if (current.get("stripe_sub") != sub or _own(current) != _own(acct) or current.get("ended")
                 or current.get("cancels") or current.get("next_plan") or
                 (lock.get("until", 0) > now and lock.get("key") != key)):
             raise _PlanProblem(409, "pending_invoice", "Another subscription update is in progress")
@@ -3911,7 +4002,7 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
                 return {"gone": True}
         raise HTTPException(409, "Verify the subscription before trying again")
     except HTTPException as exc:
-        if body.get("to") not in ("max", "max_year"):
+        if not str(body.get("to", "")).startswith("max"):
             raise
         reason = getattr(exc, "reason", "billing_service" if exc.status_code >= 500 else "subscription")
         # Never log a customer ID, address, raw provider response or confirmation.
@@ -3922,26 +4013,30 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
 
 
 def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> dict:
-    if to not in ("pro", "max", "pro_year", "max_year"):
-        raise HTTPException(400, "pro, max, pro_year or max_year")
+    if to not in SOLD:
+        raise HTTPException(400, "unknown plan")
     acct = get_usage().get_account(user) or {}
     customer, sub = acct.get("stripe_customer"), acct.get("stripe_sub")
     if not customer or not sub or not env("STRIPE_SECRET_KEY"):
         raise HTTPException(409, "No current subscription to switch")
-    current = acct.get("paid_plan") or acct.get("plan")
-    if (plan_of(user, acct)["why"] != "paid" or current not in PAID or acct.get("ended") or acct.get("until", 0) <= time.time()
+    current, rank = _own(acct), _own_rank(acct)
+    if (plan_of(user, acct)["why"] != "paid" or not rank or acct.get("ended") or acct.get("until", 0) <= time.time()
             or acct.get("why", "paid") != "paid"):
         raise HTTPException(409, "Please check your active subscription")
+    if rank > 100 and from_plan in (None, "max"):
+        # An app from before there were sizes says "max" for every Max, this one included.
+        from_plan, to = current, to.replace("max", current) if to in ("max", "max_year") else to
     # A stale Pro tab must never open a portal or undo a scheduled downgrade.
     if from_plan is not None and from_plan != current:
         return {"unchanged": True}
-    if current == "pro" and to in ("max", "max_year"):
+    wanted = _rank(*SOLD[to][:2])
+    if wanted > rank:
         return _upgrade(user, acct, to, confirmation)
     if confirmation:
         raise HTTPException(409, "The subscription has already changed")
-    if current == "max" and to in ("pro", "pro_year"):
+    if wanted < rank:
         return _plan_next(user, acct, to)
-    if acct.get("next_plan") and to.split("_")[0] == current:
+    if acct.get("next_plan"):
         return _keep_plan(user, sub)
     if to == current + ("_year" if acct.get("billing_cycle") == "year" else ""):
         return {"unchanged": True}
@@ -4026,9 +4121,11 @@ def billing_portal(authorization: str | None = Header(None)):
         raise HTTPException(409, "Please check the customer portal configuration")
 
 
-def _upgrade_carry(acct, target, start):
-    """Retain spent Pro credits on an immediate upgrade without copying counters."""
-    if (acct.get("paid_plan") == "pro" and target == "max"
+def _upgrade_carry(acct, plan, size, cycle, start):
+    """Retain spent credits on an immediate upgrade without copying counters. The bigger sizes of Max also
+    keep them from monthly to yearly: a second allowance would cost more than that month brings in."""
+    own, rank = _rank(acct.get("paid_plan"), acct.get("max_size")), _rank(plan, size)
+    if (own and (rank > own or rank == own > 100 and cycle != acct.get("billing_cycle"))
             and start < (acct.get("invoice_end") or acct.get("until") or 0)):
         old = _credit_window(acct, start)
         key = old["points_period"] if old and acct.get("credit_seed") else period_key("month", start)
@@ -4039,26 +4136,24 @@ def _upgrade_carry(acct, target, start):
 def _apply_payment(acct, fields):
     previous = acct.get("paid_invoice")
     nxt = acct.get("next_plan") or {}
+    plan, size, cycle = fields["paid_plan"], fields.get("max_size"), fields["billing_cycle"]
+    changed = _own(acct) != _product(plan, size)
     # A paid switch starts new terms. Ordinary renewals, credit resets and
     # failed or scheduled switches do not change an existing entitlement.
-    if (acct.get("paid_plan") != fields["paid_plan"] or
-            (acct.get("billing_cycle") and acct["billing_cycle"] != fields["billing_cycle"])):
+    if changed or (acct.get("billing_cycle") and acct["billing_cycle"] != cycle):
         acct["diary_version"] = 2
     acct.pop("paid_downgrade", None)
-    if (acct.get("paid_plan") == "max" and fields["paid_plan"] == nxt.get("plan") == "pro"
-            and fields["billing_cycle"] == nxt.get("cycle") and fields["invoice_start"] == nxt.get("at")
-            and nxt.get("schedule")):
-        # The already-paid Pro item remains bound for one whole period. Retain
-        # its identity privately even though the UI no longer has a pending plan.
+    if (nxt.get("schedule") and fields["invoice_start"] == nxt.get("at")
+            and _product(plan, size, cycle) == _product(nxt.get("plan"), nxt.get("size"), nxt.get("cycle"))):
+        # The already-paid item remains bound for one whole period. Retain its
+        # identity privately even though the UI no longer has a pending plan.
         acct["paid_downgrade"] = nxt["schedule"]
     if previous and previous != fields["paid_invoice"]:
         acct["previous_invoices"] = (acct.get("previous_invoices", []) + [previous])[-16:]
     start = fields.get("invoice_start")
-    if start and (start != (acct.get("invoice_start") or acct.get("checkout_start"))
-                  or fields["paid_plan"] != acct.get("paid_plan")):
-        carry = _upgrade_carry(acct, fields["paid_plan"], start)
-        renewal = (start == acct.get("invoice_end") and fields["paid_plan"] == acct.get("paid_plan")
-                   and fields["billing_cycle"] == acct.get("billing_cycle"))
+    if start and (start != (acct.get("invoice_start") or acct.get("checkout_start")) or changed):
+        carry = _upgrade_carry(acct, plan, size, cycle, start)
+        renewal = start == acct.get("invoice_end") and not changed and cycle == acct.get("billing_cycle")
         if not renewal or not acct.get("credit_day"):
             acct["credit_day"] = datetime.fromtimestamp(start, timezone.utc).day
         acct["credit_seed"] = (_credit_seed(fields["paid_invoice"]) if time.time() >= _cycle_cutover() else None)
@@ -4104,10 +4199,10 @@ def _paid_receipt(user, invoice, now, *, expected=None):
             or invoice.get("paid") is False or invoice.get("amount_remaining") or invoice.get("currency", "usd") != "usd"
             or invoice.get("billing_reason") in ("manual", "upcoming") or (invoice.get("lines") or {}).get("has_more")):
         return False
-    name = _plan_cents().get(cents)
+    name, bought = _plan_cents().get(cents), _product_of(cents)
     cycle = _terms(cents).get("billing_cycle")
-    if expected and (not inv or not start or invoice.get("status") != "paid" or name != "max" or
-                     _price_id(row) != expected["price"] or cycle != expected["cycle"]):
+    if expected and (not inv or not start or invoice.get("status") != "paid" or bought != expected["to"] or
+                     _price_id(row) != expected["price"]):
         return False
 
     def apply(acct):
@@ -4118,19 +4213,21 @@ def _paid_receipt(user, invoice, now, *, expected=None):
         prev_start = acct.get("invoice_start", 0)
         if inv and inv == prev and prev_end:
             return True
+        target, size = SOLD[bought][:2] if name else (acct["paid_plan"], acct.get("max_size"))
+        own, rank = _own_rank(acct), _rank(target, size)
         # Older accounts only recorded an end. An authenticated replacement
         # can start within the same second, and a month can be shorter than
-        # the remaining Pro year. Require a new, verified upgrade in that case.
+        # the remaining year. Require a new, verified upgrade in that case.
         request = acct.get("switch_request") or {}
         pending = acct.get("pending_upgrade") or {}
         requested = pending or request
-        if name == "max" and acct.get("paid_plan") == "pro":
+        if rank > own:
             if requested and (_price_id(row) != requested.get("price") or
                               cycle != requested.get("cycle", cycle) or inv != requested.get("invoice", inv)):
                 return False
             if "pro_credit" in requested and not _matches_upgrade_credit(invoice, row, cents, requested):
                 return False
-        replacement = (name == "max" and acct.get("paid_plan") == "pro" and start and inv and inv != prev
+        replacement = (rank > own and start and inv and inv != prev
                        and (expected or inv == pending.get("invoice") or
                             (request.get("price") == _price_id(row) and start >= request.get("at", now))))
         if (inv and inv in acct.get("previous_invoices", [])) or (start and prev_start and start < prev_start):
@@ -4142,23 +4239,23 @@ def _paid_receipt(user, invoice, now, *, expected=None):
             return False
         if not name and (not inv or inv != prev):
             return False
-        active = acct["paid_plan"]
         nxt = acct.get("next_plan") or {}
-        target = name or active
+        coming = _rank(nxt.get("plan"), nxt.get("size"))
         cutoff = nxt.get("at") or prev_end
-        if active == "max" and target == "pro":
+        if rank < own:
             if not start or not cutoff or start < cutoff:
                 return False
             if nxt and cycle != nxt.get("cycle"):
                 return False
-        if active == "pro" and target == "max":
-            # A partial-period portal invoice is not proof of a full new Max term.
+        if rank > own:
+            # A partial-period portal invoice is not proof of a full new term.
             minimum = _year_end if cycle == "year" else _month_end
             if not start or not inv or end < minimum(start) - 1:
                 return False
-        if nxt and start and start >= cutoff and target != nxt["plan"]:
+        if nxt and start and start >= cutoff and rank != coming:
             return False
-        fields = dict(plan=target, paid_plan=target, why="paid", billing_cycle=cycle or acct.get("billing_cycle", "month"),
+        fields = dict(plan=target, paid_plan=target, max_size=size, why="paid",
+                      billing_cycle=cycle or acct.get("billing_cycle", "month"),
                       invoice_start=start, invoice_end=end, invoice_created=created, until=end + GRACE,
                       cost_receipt=cost_alerts.receipt(invoice, cents, row),
                       paid_invoice=inv or prev or "")
@@ -4171,18 +4268,19 @@ def _paid_receipt(user, invoice, now, *, expected=None):
             and linked.get("price") == _price_id(row) else None
         )
         if start > now:
-            if nxt and start == cutoff and target == nxt["plan"]:
+            if nxt and start == cutoff and rank == coming:
                 acct["scheduled_payment"] = fields
             return False
-        if nxt and start < cutoff and target == active:
+        if nxt and start < cutoff and rank == own:
             return False
-        if active == "pro" and target == "max" and "pro_credit" in requested:
+        if rank > own and "pro_credit" in requested:
             # Only record a settled conversion. A replay or a later renewal
             # must not replace this receipt with a quote or a current balance.
             balance, due = _invoice_credit_after(invoice), invoice.get("amount_due")
             if balance is not None and type(due) is int and due >= 0:
                 fields["last_upgrade"] = {
-                    "at": start, "cycle": cycle, "unused_months": requested["unused_months"],
+                    "at": start, "from": _own(acct), "to": _product(target, size), "cycle": cycle,
+                    "unused_months": requested["unused_months"],
                     "pro_credit": requested["pro_credit"], "amount_due": due, "remaining_credit": balance}
         _apply_payment(acct, fields)
         return True
@@ -4256,7 +4354,7 @@ def _refine_first_term(acct, first, now):
     """Refine Checkout's provisional dates only. Never change a tier or clear a pending switch."""
     if (acct.get("ended") or acct.get("why") != "paid" or acct.get("invoice_end")
             or acct.get("paid_invoice") not in (None, "", first["id"])
-            or acct.get("paid_plan") != first["plan"] or acct.get("billing_cycle") != first["cycle"]
+            or _own(acct) != _product(first["plan"], first.get("size")) or acct.get("billing_cycle") != first["cycle"]
             or first["end"] <= now):
         return False
     acct.update(paid_invoice=first["id"], invoice_start=first["start"], invoice_end=first["end"],
@@ -4272,14 +4370,14 @@ def _first_invoice(u, invoice, customer, sub, now):
     row, cents = _term_line(invoice)
     period = row.get("period") or {}
     start, end = period.get("start"), period.get("end")
-    name = _plan_cents().get(cents)
+    name, size = SOLD.get(_product_of(cents), ("", None))[:2]
     if (not key or not invoice.get("id") or not name or invoice.get("status") != "paid"
             or invoice.get("paid") is False or invoice.get("amount_remaining")
             or invoice.get("currency", "usd") != "usd" or (invoice.get("lines") or {}).get("has_more")
             or type(start) not in (int, float) or type(end) not in (int, float)
             or not 0 < start <= now < end or not math.isfinite(end)):
         return {"ok": True, "note": "unmatched or stale first invoice"}
-    first = {"id": invoice["id"], "plan": name, "cycle": _terms(cents)["billing_cycle"],
+    first = {"id": invoice["id"], "plan": name, "size": size, "cycle": _terms(cents)["billing_cycle"],
              "cost_receipt": cost_alerts.receipt(invoice, cents, row),
              "start": start, "end": end, "created": invoice.get("created") or 0}
 
@@ -4328,7 +4426,8 @@ async def stripe_webhook(request: Request):
         gone = u.get_account(gone_key(user))
         what = _bought(obj)
         pack = what.startswith("credits:") and obj.get("mode") == "payment"
-        if not pack and not (what in ("pro", "max") and obj.get("mode") == "subscription"):
+        plan, size = SOLD[what][:2] if what in SOLD else ("", None)
+        if not pack and not (plan and obj.get("mode") == "subscription"):
             # A retired payment link must not strand an already committed refund.
             if session in (u.get_account(user) or {}).get("dup_refund_jobs", {}):
                 return _undo_double(user, session)
@@ -4353,10 +4452,9 @@ async def stripe_webhook(request: Request):
                     return 0, "", "resume:" + pending
             if old and active and not new_sub:
                 raise HTTPException(503, "Missing subscription for paid checkout")
-            # A distinct Pro checkout must not replace paid Max time, even if non-renewing.
-            current = acct.get("paid_plan") or acct.get("plan")
-            lower = PLAN_RANK.get(what, 0) < PLAN_RANK.get(current, 0)
-            duplicate = old and new_sub and ((live and what == current) or (active and lower))
+            # A distinct checkout must not replace paid time in a bigger plan, even if non-renewing.
+            rank, own = _rank(plan, size), _own_rank(acct)
+            duplicate = old and new_sub and ((live and rank == own) or (active and rank < own))
             invalid_intro = (obj.get("metadata") or {}).get("dm_offer") == "first_pro" and not intro_eligible(acct)
             if duplicate or invalid_intro:
                 acct.setdefault("dup_refund_jobs", {})[session] = {
@@ -4373,12 +4471,12 @@ async def stripe_webhook(request: Request):
             # Checkout is provisional until its exact paid invoice arrives.
             start = min(now, float(ev.get("created") or now))
             end = _year_end(start) if annual else _month_end(start)
-            carry = _upgrade_carry(acct, what, start)
+            carry = _upgrade_carry(acct, plan, size, "year" if annual else "month", start)
             _preserve_gift(acct)
             _clear_switch(acct)
             if acct.get("stripe_customer") != customer:
                 acct.pop("last_upgrade", None)
-            acct.update(plan=what, paid_plan=what, why="paid", until=end, ever_subscribed=True,
+            acct.update(plan=plan, paid_plan=plan, max_size=size, why="paid", until=end, ever_subscribed=True,
                         checkout_start=start, credit_carry=carry, diary_version=2,
                         credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
                         credit_day=datetime.fromtimestamp(start, timezone.utc).day,
@@ -4470,7 +4568,7 @@ def _renewal_reminder(user: str, acct: dict, sub: str, invoice: dict, now: float
           or acct.get("invoice_end") or 0)
     if not at or at <= now:
         return {"ok": True, "note": "no renewal date"}
-    plan = acct.get("paid_plan") or "pro"
+    plan = _own(acct) or "pro"
     # one email per subscription and renewal day, however often Stripe sends the event
     sent = get_usage().fulfill(f"renewal_notice:{sub}:{int(at) // 86400}", user, now, lambda a: (0, "", "send"))
     if sent is None:
@@ -4919,6 +5017,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
     return {"user": user, **_status(user, plan, tz_of(x_tz_offset)),
             "intro_eligible": not admin and intro_eligible(acct),
             "billing_cycle": None if admin else acct.get("billing_cycle", "month"),
+            "max_size": plan.get("max_size"),      # which Max: 100, 200 or 500
             "memory": {**mem, "key": get_vault().get(user) is not None} if mem else
                       ({"key": True} if get_vault().get(user) is not None else None),   # 12-09: the account's memory
             "cancels": not admin and bool(acct.get("cancels")) and plan["name"] in PAID,

@@ -10,6 +10,7 @@ render(kind, code, lang, minutes) -> (subject, text, html)
 from __future__ import annotations
 
 from html import escape
+import re
 
 LOGO = "https://mydeskmemory.com/img/brain.png"
 SITE = "https://mydeskmemory.com/"
@@ -130,21 +131,25 @@ SUB = {
         "why": "你收到這封郵件，是因為你訂閱了 DeskMemory {plan}。",
     },
 }
-RENEW_PRICE = {("pro", "month"): "$16.99", ("max", "month"): "$100",
-               ("pro", "year"): "$179.88", ("max", "year"): "$1,068"}
+# The name in English and in Chinese, and the price of a month and of a year. The bigger sizes of Max are called
+# by their Credits next to Pro's, as in the app.
+PLANS = {"pro": ("Pro", "Pro", "$16.99", "$179.88"), "max": ("Max", "Max", "$100", "$1,068"),
+         "max200": ("Max 15×", "Max 15 倍", "$200", "$2,136"), "max500": ("Max 40×", "Max 40 倍", "$500", "$5,340")}
+
+
+def _fill(words: dict, plan: str, cycle: str, code: str, **values) -> dict:
+    """The sentences with the plan's name and price in them. "Max 15 倍" is followed by no space in Chinese."""
+    english, chinese, month, year = PLANS.get(plan) or PLANS["pro"]
+    values.update(plan=english if code == "en" else chinese, price=year if cycle == "year" else month)
+    return {k: re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", v.format(**values)) if isinstance(v, str) else v
+            for k, v in words.items()}
 
 
 def render_subscribed(plan: str, cycle: str, lang: str | None = None) -> tuple[str, str, str]:
     """(subject, text, html). No language known: English, then Simplified Chinese below it."""
-    name = "Max" if plan == "max" else "Pro"
     cycle = "year" if cycle == "year" else "month"
-    price = RENEW_PRICE[("max" if plan == "max" else "pro", cycle)]
     langs = [pick_lang(lang)] if lang else ["en", "zh-Hans"]
-    parts = []
-    for code in langs:
-        t = SUB[code]
-        unit = t["unit"][cycle]
-        parts.append({k: (v.format(plan=name, price=price, unit=unit) if isinstance(v, str) else v) for k, v in t.items()})
+    parts = [_fill(SUB[code], plan, cycle, code, unit=SUB[code]["unit"][cycle]) for code in langs]
     first = parts[0]
     subject = first["subject"] + (" · " + parts[1]["subject"] if len(parts) > 1 else "")
     text = "\n\n----\n\n".join(
@@ -243,11 +248,8 @@ def _date(ts: float, code: str) -> str:
 def render_renewal(plan: str, renews_at: float, lang: str | None = None) -> tuple[str, str, str]:
     """(subject, text, html) for a yearly plan's renewal reminder. No language known: English,
     then Simplified Chinese below it (as the welcome email)."""
-    name = "Max" if plan == "max" else "Pro"
-    price = RENEW_PRICE[("max" if plan == "max" else "pro", "year")]
     langs = [pick_lang(lang)] if lang else ["en", "zh-Hans"]
-    parts = [{k: v.format(plan=name, price=price, date=_date(renews_at, code)) for k, v in RENEW[code].items()}
-             for code in langs]
+    parts = [_fill(RENEW[code], plan, "year", code, date=_date(renews_at, code)) for code in langs]
     first = parts[0]
     subject = first["subject"] + (" · " + parts[1]["subject"] if len(parts) > 1 else "")
     text = "\n\n----\n\n".join(

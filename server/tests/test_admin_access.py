@@ -40,7 +40,7 @@ def signed(user=OWNER):
 def assert_max(info):
     assert info["admin"] and info["plan"] == "max" and info["why"] == "admin"
     assert info["ai"] and OPUS in info["models"]
-    assert info["points_limit"] == 60000 and info["per"] == "month" and info["diary_limit"] == 50
+    assert info["points_limit"] == 63000 and info["per"] == "month" and info["diary_limit"] == 50
     assert not info["welcome"]["pending"] and not info["intro_eligible"]
     assert info["billing_until"] is info["plan_until"] is info["billing_cycle"] is None
     assert not info["cancels"] and not info["next_plan"] and not info["payment_pending"]
