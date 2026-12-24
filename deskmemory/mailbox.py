@@ -329,7 +329,7 @@ class Mailbox:
     # ---- a search
     def search(self, words: str = "", sender: str = "", since: float | None = None, until: float | None = None,
                unread: bool = False) -> dict:
-        """The mails that fit best, the newest first: {"found": how many, "mails": [...], "latest": only that many
+        """The mails that fit best, the newest first: {"found": how many, "items": [...], "latest": only that many
         mails could be looked through, and only by sender and subject}.
         sender: words of a name or an address, "me" for the user's own mails."""
         if not (words or sender or since or until or unread):
@@ -467,7 +467,7 @@ class Mailbox:
                         row["text"] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())[:400]
             except No:                                     # then without
                 continue
-        return {"found": count, "mails": rows}
+        return {"found": count, "items": rows}
 
     # ---- one mail
     def read(self, ref: str) -> dict:

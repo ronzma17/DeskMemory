@@ -172,10 +172,11 @@ def read_both(access, todos, events, days: tuple[datetime, datetime]) -> dict:
 
 
 class Open:
-    """An app where any program may introduce itself. name: of the file with its permission."""
+    """An app where any program may introduce itself. kept: where its permission goes. asks: what else its
+    sign-in page wants to be told."""
 
-    def __init__(self, name: str, scope: str):
-        self.kept, self.scope = Kept(name), scope
+    def __init__(self, kept: Kept | str, scope: str = "", **asks):
+        self.kept, self.scope, self.asks = Kept(kept) if isinstance(kept, str) else kept, {"scope": scope} if scope else {}, asks
         self.forget = self.kept.forget
 
     def addresses(self) -> dict:
@@ -188,10 +189,10 @@ class Open:
         def page(redirect: str, challenge: str, state: str) -> str:
             me.update(ask(at["registration_endpoint"], body={
                 "client_name": "DeskMemory", "client_uri": SITE, "redirect_uris": [redirect], "response_types": ["code"],
-                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", "scope": self.scope}))
+                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", **self.scope}))
             return at["authorization_endpoint"] + "?" + urllib.parse.urlencode({
-                "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "scope": self.scope,
-                "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+                "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "state": state,
+                "code_challenge": challenge, "code_challenge_method": "S256", **self.scope, **self.asks})
         code, redirect, verifier = from_browser(page, open_browser, "/callback")
         self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": ""}, {
             "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier})
