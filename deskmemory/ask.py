@@ -51,6 +51,7 @@ MAX_SECONDS = 120        # a whole question: give up (with what we have) after 2
 LONG_STEPS, LONG_SECONDS = 16, 600
 LONG_WAIT = 240          # one answer of the user's own AI. Our server sends a sign of life every ten seconds,
 SIGN_OF_LIFE = 120       # so when nothing comes for this long, the connection is gone
+PATIENT = 900            # a chat that works for the main chat of its project waits this long for the others
 MAX_RESULT_CHARS = 4000  # per tool result (was 6000 until 11-27)
 SEARCH_RESULTS = 10      # sightings per search (was 15)
 SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
@@ -193,6 +194,11 @@ class GeminiProvider:
                     # Only an explicit Continue may attempt a held response.
                     raise
                 if isinstance(self, RelayProvider) and self.assistant:
+                    if self.patient and e.code == 503 and "in progress" in str(e) and self.waited < PATIENT:
+                        # The answers of the others hold the rest of the Credits until they are done.
+                        self._wait(10)
+                        self.waited += 10
+                        continue
                     # The server has already tried another model when one was busy. Once more, if a moment later
                     # can be better or the reply got lost on the way.
                     if attempt or getattr(e, "quota", None) or e.code not in (429, 500, 502, 503) and not getattr(e, "lost", False):
@@ -232,6 +238,8 @@ class RelayProvider(GeminiProvider):
         self.sent = None                   # and which one it took: {"length", "keep", "as"}
         self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
         self.more: dict = {}               # what else goes along: "project" and "effort" of a chat in a project
+        self.patient = False               # nobody waits for this answer: rather let the others finish first
+        self.waited = 0.0                  # seconds spent on that
 
     def _send(self, url: str, body: dict) -> dict:
         """A request that the user can stop. What it has cost until then is charged like any other reply."""
@@ -567,6 +575,7 @@ def _what_was_checked(q, last, lang):
              scope.PAGE_TOOL: ("Web page", "网页", "網頁"),
              scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天"),
              scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容"),
+             scope.READ_TOOL: ("Other chats of the project", "项目里的其他对话", "專案裡的其他對話"),
              scope.PROJECT_TOOL: ("Project files", "项目资料", "專案資料")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
@@ -622,7 +631,7 @@ def _history(history, assistant=False):
 
 def _activity(tool, args, result):
     entry = {"tool": tool}
-    if tool == scope.CHATS_TOOL and "id" in args:      # an exchange that was read: the user knows it by the chat's title
+    if tool == scope.CHATS_TOOL and "id" in args or tool == scope.READ_TOOL:       # the user knows a chat by its title
         args = {"query": result.get("chat", "")}
     if tool == scope.PROJECT_TOOL and not args.get("query"):
         args = {"query": result.get("file", "")}
@@ -673,6 +682,10 @@ class Asker:
         self.past_chats = False             # may the AI look into the user's earlier chats?
         self.records = True                 # may it search this computer?
         self.project: dict | None = None    # of a chat in a project: what goes along with it (projects.brief)
+        self.orders = None                  # team.Orders: what its main chat wants from the others. None: not in a project
+        self.notes: list[tuple[str, str]] = []          # what else goes along with this question: (what it is, the text)
+        self.mine = True                    # the question is the user's own, not one that the main chat's AI wrote
+        self.team = False                   # nobody waits in front of this answer: it is a task
         self.effort = ""                    # how long the AI thinks: low, medium, high. "": as long as the model does here
         self.chat = ""                      # the open one
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
@@ -905,14 +918,18 @@ class Asker:
             return {"error": f"no more web {'pages' if page else 'searches'} for this question; answer now"}
         return dict(row, ask=ask)
 
+    @staticmethod
+    def _log(ans, entry: dict) -> None:
+        if len(ans.memory["searches"]) < 6:
+            ans.memory["searches"].append(entry)
+        else:
+            ans.memory["more_searches"] = True
+
     def _found_online(self, row, found, ans) -> dict:
         page = "page" in row
         log = ({"tool": scope.PAGE_TOOL, "query": urlsplit(row["page"]).hostname[:64]} if page else
                {"tool": scope.WEB_TOOL, "query": row["query"][:64]})
-        if len(ans.memory["searches"]) < 6:
-            ans.memory["searches"].append(log)
-        else:
-            ans.memory["more_searches"] = True
+        self._log(ans, log)
         if isinstance(found, Cut):
             log["error"], row["failed"] = True, "stopped"
             return INTERRUPTED
@@ -943,6 +960,12 @@ class Asker:
             self.on_stage(tool)
             args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
             return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
+        if tool in scope.TEAM_NAMES:
+            self.on_stage(tool)
+            result = self.orders.run(tool, args, self.addresses) if self.orders else {"error": "this chat is in no project"}
+            if tool == scope.READ_TOOL and "text" in result:
+                self._log(ans, _activity(tool, args, result))
+            return _tool_json(result)
 
         if tool in scope.TOOL_NAMES and not self.records:
             return _tool_json({"error": "searching this computer is off in this chat"})
@@ -954,11 +977,7 @@ class Asker:
                 self.on_stage(tool)
             result = self._run_tool(tool, params)
             if searches_here:
-                searches = ans.memory["searches"]
-                if len(searches) < 6:
-                    searches.append(_activity(tool, params, result))
-                else:
-                    ans.memory["more_searches"] = True
+                self._log(ans, _activity(tool, params, result))
             return result
 
         result = run(args)
@@ -1073,7 +1092,7 @@ class Asker:
         web = self.assistant and self.web == "auto"
         if not self.assistant:
             self.notebook, self.past_chats = None, False
-        masked = self.addresses.given if self.assistant else redact_for_ai
+        masked = redact_for_ai if not self.assistant else self.addresses.given if self.mine else self.addresses.seen
         q = masked(prompt)
         known = masked(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
@@ -1130,6 +1149,9 @@ class Asker:
         if known:
             contents[-1]["parts"].append({"text": known})
             ans.sent.append({"what": "memories", "text": known[len(scope.MEMORIES):].strip()})
+        for what, text in self.notes:
+            contents[-1]["parts"].append({"text": text})
+            ans.sent.append({"what": what, "text": text.partition("\n")[2].strip()})
         before = redact_for_ai(history[-1][0]) if earlier and history else pairs[-1][0] if pairs else ""
         previous = f"(follow-up to: {before[:600]})\n" if before else ""
         return self.continue_ask(dict(
@@ -1137,6 +1159,7 @@ class Asker:
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off", records=self.records, project=self.project, effort=self.effort,
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
+            orders=self.orders.state if self.orders else None,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -1152,7 +1175,8 @@ class Asker:
         if isinstance(self.provider, RelayProvider):
             self.provider.assistant = self.assistant
             self.provider.more = {**({"project": {k: v for k, v in self.project.items() if k != "id"}} if self.project else {}),
-                                  **({"effort": self.effort} if self.effort else {})}
+                                  **({"effort": self.effort} if self.effort else {}), **({"team": True} if self.team else {})}
+            self.provider.patient = self.team
         if self.effort and hasattr(self.provider, "thinking"):
             self.provider.thinking = self.effort                           # of a Gemini model
         if self.assistant and hasattr(self.provider, "timeout"):
@@ -1163,12 +1187,17 @@ class Asker:
             self.notebook.resume(state["notebook"])
         else:
             self.notebook = None
+        if self.orders and state.get("orders"):
+            self.orders.resume(state["orders"])
+        else:
+            self.orders = None
         long = bool(state.get("versions"))
         tools = ((self.tools if self.records else [])
                  + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else []) if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
                  + (scope.LONG_CHAT_TOOLS if long else [])
-                 + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else []))
+                 + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else [])
+                 + (scope.TEAM_TOOLS if self.orders else []))
         self.waited = 0.0
         alternatives, live = state["alternatives"], self.live
         live.added[:0] = state.pop("added", [])          # it came when the question was about to be paused
@@ -1203,7 +1232,7 @@ class Asker:
             if live.stopped:
                 ans.stopped = True
                 break
-            late = time.monotonic() - started - self.waited > seconds
+            late = time.monotonic() - started - self.waited - getattr(self.provider, "waited", 0) > seconds
             if late and not self.assistant:
                 ans.text = scope.localized(
                     prompt, f"Stopped after {MAX_SECONDS} s without a final answer. The"
@@ -1311,7 +1340,12 @@ class Asker:
     def _take_added(self, state: dict, ans: Answer) -> None:
         """What the user has added since the last round goes to the AI as part of the same question."""
         for item in self.live.take():
-            text = self.addresses.given(item["text"]) if self.assistant else redact_for_ai(item["text"])
+            theirs = item.get("by") == "main"          # not the user's own words (team.py)
+            for url in item.get("pages") or []:
+                self.addresses.note(url)
+            if theirs and self.notebook:
+                self.notebook.may_write = False
+            text = self.addresses.given(item["text"], ask=theirs) if self.assistant else redact_for_ai(item["text"])
             state["contents"].append({"role": "user", "parts": [{"text": scope.ADDED + text}]})
             ans.sent.append({"what": "added", "text": text})
             if item.get("file"):

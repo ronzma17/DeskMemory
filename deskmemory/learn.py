@@ -370,6 +370,8 @@ class Learner:
         """What the user says for themselves in a turn. "" when there is nothing to learn from it."""
         if not turn.get("answer") or turn.get("online") or turn.get("stopped"):
             return ""
+        if turn.get("by") or any(x.get("by") for x in turn.get("added") or []):       # a task (team.py)
+            return ""
         said = own_words(str(turn.get("q") or ""))
         # "Forget that I..." must not teach it the same thing again.
         if not worth_reading(said) or _NOT_THIS.search(said) or any(

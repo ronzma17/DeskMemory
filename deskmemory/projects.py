@@ -7,6 +7,7 @@ projects       one row each. data: name, icon, color, goal, rules (the instructi
                they say otherwise (model, effort, web, records, memory), main (its main chat), ...
 project_items  what belongs to one. kind "chat": id is the chat's own, data holds what is set for this chat alone.
                "file", "memory" and "task" have ids of their own. project "": taken out again.
+               "job": what a chat still has to do for the main chat (team.py). It belongs to this computer alone.
 
 The later change of a row wins when two computers are merged, also when that change was deleting it ("gone").
 
@@ -57,9 +58,10 @@ _FLAGS = ("web", "records", "memory", "own", "ask_first", "sum_up", "resume", "p
 PROJECT = {"name": "", "icon": "folder", "color": "#bb8aff", "goal": "", "rules": "", **ANSWERS, "main": "", "main_model": "",
            "own": False, "ask_first": False, "sum_up": True, "resume": True, "notify": "need", "paused": False,
            "pin": 0, "archived": 0}
-CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "asks": False}
+CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "asks": False, "part": False}     # part: the main chat began it
 SET = ("rules", *ANSWERS)  # what the user sets for one chat. The rest is how far they are with it
 IDLE = 7 * 86400           # a chat nobody has touched for a week is with the finished ones
+STATES = {"ask": ("ask", "yes", "points"), "new": ("new",), "busy": ("busy", "line")}      # what counts as the same in a project's row
 
 
 def _alone(f):
@@ -90,7 +92,7 @@ def _checked(changes: dict, known: dict) -> dict:
         elif key in _TEXT:
             text = str(value or "").replace("\0", "").strip()
             out[key] = (text if key in ("rules", "task") else " ".join(text.split()))[:_TEXT[key]]
-        elif key in _FLAGS or key == "asks":
+        elif key in _FLAGS or key in ("asks", "part"):
             out[key] = bool(value)
         else:                                  # when it was pinned, seen, finished, archived
             out[key] = time.time() if value is True else float(value or 0)
@@ -157,6 +159,7 @@ def remove(store, id: str) -> list[str]:
         return []
     chats = [x["id"] for x in items(store, id, "chat")]
     with store.conn:
+        store.conn.execute("DELETE FROM project_items WHERE project = ? AND kind = 'job'", (id,))
         store.conn.execute("UPDATE project_items SET project = '', updated = ?, data = '{\"gone\": true}' WHERE project = ?",
                            (time.time(), id))
     _save(store, id, {"gone": True})                  # its words are gone, too. The row tells the other computers
@@ -227,6 +230,13 @@ def leave(store, id: str) -> None:
 
 
 @_alone
+def erase(store, id: str) -> None:
+    """A job that is done. No other computer knows of it."""
+    with store.conn:
+        store.conn.execute("DELETE FROM project_items WHERE id = ? AND kind = 'job'", (id,))
+
+
+@_alone
 def set_chat(store, chat: str, changes: dict) -> dict:
     found = item(store, chat)
     if not found or found["kind"] != "chat" or not get(store, found["project"]):
@@ -248,10 +258,12 @@ def answers(store, chat: str) -> dict | None:
     return {**out, "project": project, "chat": found, "main": chat == project["main"]}
 
 
-def state(chat: dict, updated: float, busy: bool, now: float | None = None) -> str:
-    """Where a chat stands in the list of its project."""
+def state(chat: dict, updated: float, busy: bool, now: float | None = None, job: str = "") -> str:
+    """Where a chat stands in the list of its project. job: the state of what it has to do for the main chat (team.py)."""
     if busy:
         return "busy"
+    if job in ("yes", "line", "points"):
+        return job
     if chat["asks"]:
         return "ask"
     if chat["done"] >= updated or max(updated, chat["seen"]) < (now or time.time()) - IDLE:
@@ -304,9 +316,10 @@ def texts(store, project: str) -> list[tuple[str, str]]:
     return [(x["name"], text.strip()) for x in rows if (text := _words(store, x)) is not None]
 
 
-def brief(store, how: dict, mask=redact_for_ai) -> dict:
+def brief(store, how: dict, mask=redact_for_ai, *, team: bool = False) -> dict:
     """What goes along with every question of a chat in a project. how: from answers(). The same project gives the
-    same words in each of its chats, so that the AI service finds them in its cache."""
+    same words in each of its chats, so that the AI service finds them in its cache. team: the main chat may give work
+    to the others (team.py)."""
     project, room, files = how["project"], WHOLE, texts(store, how["project"]["id"])
     whole = set()
     for i in sorted(range(len(files)), key=lambda i: len(files[i][1])):
@@ -316,6 +329,8 @@ def brief(store, how: dict, mask=redact_for_ai) -> dict:
     return {"id": project["id"], "name": mask(project["name"])[:80], "goal": mask(project["goal"])[:300],
             "rules": mask(project["rules"])[:RULES], "chat": mask(how["chat"]["rules"])[:RULES], "own": project["own"],
             "records": how["records"],
+            **({"role": "main" if how["main"] else "part" if how["chat"]["part"] else "", "ask_first": project["ask_first"]}
+               if team else {}),
             "memory": [mask(x["text"])[:320] for x in remembered(store, project["id"])],
             "files": [{"name": mask(name)[:120], **({"text": mask(text)} if i in whole else {"size": len(text)})}
                       for i, (name, text) in enumerate(files[-200:], max(0, len(files) - 200))]}
@@ -462,12 +477,13 @@ def due(task: dict, after: float) -> float:
 
 # ---- two computers become one (merge.py)
 def merge(dst, src) -> None:
+    """Not what a chat still has to do: the other computer does that itself."""
     if not src.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'project_items'").fetchone():
         return
     for table, names in (("projects", "id, created, updated, data"), ("project_items", "id, project, kind, updated, data")):
         marks = ", ".join("?" * len(names.split(", ")))
         with dst.conn:
-            for row in src.conn.execute(f"SELECT {names} FROM {table}").fetchall():
+            for row in src.conn.execute(f"SELECT {names} FROM {table}" + (" WHERE kind <> 'job'" if "kind" in names else "")).fetchall():
                 at = row[names.split(", ").index("updated")]
                 mine = dst.conn.execute(f"SELECT updated FROM {table} WHERE id = ?", (row[0],)).fetchone()
                 if not mine or at > mine[0]:

@@ -63,12 +63,13 @@ def change(op: str, row: dict, was: str = "") -> dict:
 
 class Notebook:
     def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None, stay: bool = False,
-                 project: dict | None = None, all: bool = True):
+                 project: dict | None = None, all: bool = True, mine: bool = True):
         """keep: memories that went along earlier in this chat. was: gets each memory as it was before
         the AI changed or forgot it, so that the user can take that back. stay: the chat had these tools
         before, so they go along even when there is nothing to remember (the AI's cache goes by them).
-        project: the one this chat is in. all: may it use the memories that every chat has?"""
-        self.store, self.chat, self.keep, self.stay, self.all = store, chat, tuple(keep), stay, all
+        project: the one this chat is in. all: may it use the memories that every chat has? mine: the question is
+        the user's own, not a task from the main chat of the project. Only then the AI may write."""
+        self.store, self.chat, self.keep, self.stay, self.all, self.mine = store, chat, tuple(keep), stay, all, mine
         self.project = project["id"] if project else ""
         self.own = bool(project and project["own"])
         self.theirs = [x["id"] for x in projects.remembered(store, self.project)] if project else []     # p1 is theirs[0]
@@ -108,7 +109,7 @@ class Notebook:
 
     def start(self, question: str, answer: str = "") -> str:
         """The part of the message with the memories this question needs. "" when there are none at all."""
-        self.may_write = asked(question, answer)
+        self.may_write = self.mine and asked(question, answer)
         rows = memories.rows(self.store) if self.all else []
         if not rows:
             return ""

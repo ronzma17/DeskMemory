@@ -785,6 +785,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             gate.refresh()
             refresh(icon)
 
+        def notify(self, message: str, title: str) -> bool:
+            """False: not now. The user is giving a talk or playing, or there is no icon."""
+            try:
+                if quitting.is_set() or busy_now() or not icon.visible:
+                    return False
+                icon.notify(message, title)
+                return True
+            except Exception:
+                return False
+
         def language_changed(self):
             try:
                 refresh(icon)     # the menu in the new language now, not at the next look

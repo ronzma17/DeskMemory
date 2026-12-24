@@ -9,7 +9,7 @@ import re
 import unicodedata
 from datetime import datetime, timedelta
 
-from .conversation import answered, finished
+from .conversation import answered, finished, reported
 from .recall import _GRAMMAR, _STOP_PAIRS, _STOP_WORDS, _stem
 from .redact import redact_for_ai
 from .textnorm import normalize
@@ -88,8 +88,8 @@ def _when(ts: float) -> str:
 
 
 def _said(turn: dict) -> tuple[str, str]:
-    """What was asked, with the file that came along, and the answer."""
-    return "\n".join(filter(None, [str(turn.get("q") or ""), turn.get("file")])), answered(turn)
+    """What was asked, with what came along, and the answer."""
+    return "\n".join(filter(None, [str(turn.get("q") or ""), turn.get("file"), reported(turn.get("reports") or [])])), answered(turn)
 
 
 def _shown(turn: dict, mask) -> tuple[str, str]:
@@ -144,6 +144,14 @@ def read(store, id: str, part=None, *, mask=redact_for_ai, among=lambda chat: Tr
         return {"error": "there is no exchange with that id; search for it first"}
     return {"chat": _name(title), "number": int(number), "exchanges_in_this_chat": len(turns),
             **_in_full(turns[int(number) - 1], part, mask)}
+
+
+def last(store, id: str, part=None, *, mask=redact_for_ai) -> dict:
+    """read_chat: the last exchange of another chat of the project in full."""
+    title, turns = _chat(store, id)
+    if not turns:
+        return {"chat": _name(title), "hint": "there is no answer in this chat yet"}
+    return {"chat": _name(title), "exchanges_in_this_chat": len(turns), **_in_full(turns[-1], part, mask)}
 
 
 def within(store, chat: str, start, *, query=None, number=None, part=None, mask=redact_for_ai) -> dict:
