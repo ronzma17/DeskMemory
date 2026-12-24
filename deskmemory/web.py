@@ -530,7 +530,8 @@ class Api:
         used = [self._memory_row(row) for i in mem.get("used") or [] if (row := memories.get(self.store, i))]
         changes = []
         for c in mem.get("changes") or []:
-            row, was = memories.get(self.store, c["id"]), self.memory.was.get(c.get("was"))
+            row = memories.get(self.store, c["id"]) or projects.memory(self.store, c["id"])
+            was = self.memory.was.get(c.get("was"))
             if c["op"] == "forgot":
                 if not row:                    # not when it was taken back
                     changes.append({**c, "text": was["text"] if was else "", "undo": bool(was)})
@@ -594,9 +595,12 @@ class Api:
                 memories.remove(self.store, [id])
         elif op == "undo":                     # a change by the AI, or a deletion here
             if body.get("what") == "new":
-                memories.remove(self.store, [id])
+                projects.leave(self.store, id) if projects.memory(self.store, id) else memories.remove(self.store, [id])
             elif row := self.memory.was.pop(str(body.get("was") or ""), None):
-                memories.put_back(self.store, row)
+                if row.get("project"):
+                    projects.remember(self.store, row["project"], row["text"], row["id"])
+                else:
+                    memories.put_back(self.store, row)
                 self._unmark(str(body.get("c") or "")[:40], str(body["was"]))
         elif op == "clear":
             memories.clear(self.store)
@@ -3894,10 +3898,17 @@ class Api:
             asker.provider.model = self._version_of(account, model)
         asker.lang = cfg.ui_lang
         provider = asker.provider
+        how = projects.answers(self.store, chat)       # what is set for this chat, when it is in a project
+        records = not how or how["records"]    # may the AI search this computer?
         # Only a server that knows the new policy may be asked for it. A saved question
         # keeps the choices it was sent with (they are in its checkpoint).
         features = account.get("features") or []
         asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
+        if how and not saved:
+            if cfg.ai_provider == "relay" and "projects" not in features and account.get("ai", True):
+                # Never an answer that ignores the instructions. (Without a plan the server refuses by itself.)
+                return {"error": account.get("error") or ("Relay 401" if account.get("expired") else "projects_off")}
+            asker.records, asker.effort = records, how["effort"]
         if "auto_web" in features and explicit:
             live.offline = (saved["checkpoint"] or {}).get("web") != "auto" if saved else web != "auto"
             if web == "auto":
@@ -3934,7 +3945,7 @@ class Api:
         if online:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
-        if (not saved and not online and self.clips and self.clips.history.prefs.get("ai") == "1"
+        if (not saved and not online and records and self.clips and self.clips.history.prefs.get("ai") == "1"
                 and (own_clips_question(question) if asker.assistant else
                      not scope.preflight(question, supplied=bool(attach)))):
             clips = self.clips.history.matches(question)
@@ -3945,6 +3956,8 @@ class Api:
         old = self.chat_get(chat, whole=True) if chat else None
         turns = [x for x in (old or {}).get("turns", []) if not begun or x.get("ts") != begun["ts"]]
         asker.addresses = addresses.of_chat(turns)
+        if how and not saved:
+            asker.project = projects.brief(self.store, how, asker.addresses.given)
         file = self._attached(attach)
         full = question + ("\n\n" + file if file else "")
         turn_info = saved["turn"] if saved else begun or self._new_turn(question, attach)
@@ -3957,10 +3970,15 @@ class Api:
         if size:
             asker.earlier = conversation.versions(turns, size["most"], size["short"], asked=scope.tokens(question + file))
         remember = memories.prefs(self.store)
-        if asker.assistant and remember["use"] and ("memory" in features or cfg.ai_provider != "relay"):
+        # A chat in a project can do without the memories. One of a project with its own still has those.
+        used = not how or how["memory"]
+        may_note = used or how["project"]["own"]
+        if asker.assistant and (remember["use"] and used or how and how["project"]["own"]) and (
+                "memory" in features or cfg.ai_provider != "relay"):
             asker.notebook = Notebook(self.store, chat=chat, keep=self._in_play([x for x in turns if x.get("answer")]),
-                                      was=self.memory.was, stay=any((x.get("window") or {}).get("memory") for x in turns))
-        if asker.assistant and "past_chats" in features:
+                                      was=self.memory.was, stay=any((x.get("window") or {}).get("memory") for x in turns),
+                                      project=how and how["project"], all=remember["use"] and used)
+        if asker.assistant and "past_chats" in features and may_note:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.chat = chat
@@ -3978,7 +3996,7 @@ class Api:
                     progress["_turn"] = turn_info
                     if not begun:
                         self._save_turn(chat, question, dict(self._with(turn_info, live.said), pending=True, _request=handle))
-                if remember["learn"] and "auto_memory" in features:
+                if remember["learn"] and "auto_memory" in features and may_note:
                     self.memory.begin(turn_info["ts"])
                 if asker.assistant and explicit and number <= FIRST:
                     self.memory.name(chat)     # what the list of chats calls it
@@ -4095,7 +4113,7 @@ class Api:
             if done and asker.assistant and explicit and number <= FIRST:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
             if done and explicit and not online and a.steps and not a.stopped:
-                if remember["learn"] and "auto_memory" in features:
+                if remember["learn"] and "auto_memory" in features and may_note:
                     self.memory.add(chat, turn["ts"])
                     out["noting"] = True       # the page looks again in a moment
                 if size:

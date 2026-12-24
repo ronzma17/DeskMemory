@@ -231,6 +231,7 @@ class RelayProvider(GeminiProvider):
         self.lengths = None                # the versions of a long chat it may choose from (conversation.py)
         self.sent = None                   # and which one it took: {"length", "keep", "as"}
         self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
+        self.more: dict = {}               # what else goes along: "project" and "effort" of a chat in a project
 
     def _send(self, url: str, body: dict) -> dict:
         """A request that the user can stop. What it has cost until then is charged like any other reply."""
@@ -323,7 +324,7 @@ class RelayProvider(GeminiProvider):
             raise error
         extra = {"purpose": self.purpose} if getattr(self, "purpose", "") else {}
         if self.assistant and not extra:
-            body = dict(body, assistant=True, keep_alive=True, **({"lengths": self.lengths} if self.lengths else {}))
+            body = dict(body, assistant=True, keep_alive=True, **self.more, **({"lengths": self.lengths} if self.lengths else {}))
         if getattr(self, "diary_task", ""):
             extra["diary_task"] = self.diary_task
         payload = body if web else dict(body, model=self.model, **extra)
@@ -565,7 +566,8 @@ def _what_was_checked(q, last, lang):
              "read_screen": ("Screenshot", "截图", "截圖"), scope.WEB_TOOL: ("Web", "网上", "網上"),
              scope.PAGE_TOOL: ("Web page", "网页", "網頁"),
              scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天"),
-             scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容")}
+             scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容"),
+             scope.PROJECT_TOOL: ("Project files", "项目资料", "專案資料")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
         count, web = entry.get("returned"), entry["tool"] in scope.WEB_NAMES
@@ -622,6 +624,8 @@ def _activity(tool, args, result):
     entry = {"tool": tool}
     if tool == scope.CHATS_TOOL and "id" in args:      # an exchange that was read: the user knows it by the chat's title
         args = {"query": result.get("chat", "")}
+    if tool == scope.PROJECT_TOOL and not args.get("query"):
+        args = {"query": result.get("file", "")}
     for k in ("query", "since", "until", "id", "number"):
         if k in args:
             entry[k] = redact_for_ai(str(args[k]))[:64]
@@ -667,6 +671,9 @@ class Asker:
         self.addresses = Addresses()        # the web pages that came up in this chat
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
+        self.records = True                 # may it search this computer?
+        self.project: dict | None = None    # of a chat in a project: what goes along with it (projects.brief)
+        self.effort = ""                    # how long the AI thinks: low, medium, high. "": as long as the model does here
         self.chat = ""                      # the open one
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
         self.window: dict = {}              # how much of it went along
@@ -793,12 +800,17 @@ class Asker:
                 from . import past_chats
                 return past_chats.within(self.store, self.chat, self.window["from"], mask=self.addresses.seen, **{
                     k: args.get(k) for k in ("query", "number", "part")})
+            if name == scope.PROJECT_TOOL and self.project:
+                from . import projects
+                return projects.look(self.store, self.project["id"], mask=self.addresses.given, **{
+                    k: args.get(k) for k in ("query", "file", "part")})
             if name == scope.CHATS_TOOL and self.past_chats:
-                from . import past_chats
+                from . import past_chats, projects
+                among = projects.seen_from(self.store, self.chat)
                 if args.get("id"):
-                    return past_chats.read(self.store, args["id"], args.get("part"), mask=self.addresses.seen)
+                    return past_chats.read(self.store, args["id"], args.get("part"), mask=self.addresses.seen, among=among)
                 found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"), mask=self.addresses.seen,
-                                          until=args.get("until"), chat=self.chat, whole=bool(self.window))
+                                          until=args.get("until"), chat=self.chat, whole=bool(self.window), among=among)
                 return {"results": found} if found else {
                     "results": [], "hint": "nothing in the earlier chats; try other words, or since and until"}
             return {"error": f"unknown tool {name}"}
@@ -932,8 +944,10 @@ class Asker:
             args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
             return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
 
+        if tool in scope.TOOL_NAMES and not self.records:
+            return _tool_json({"error": "searching this computer is off in this chat"})
         searches_here = (tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
-                         or tool == scope.THIS_CHAT_TOOL and bool(self.window))
+                         or tool == scope.THIS_CHAT_TOOL and bool(self.window) or tool == scope.PROJECT_TOOL and bool(self.project))
 
         def run(params):
             if searches_here:
@@ -1064,9 +1078,12 @@ class Asker:
         known = masked(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
-        system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats,
+        system = (scope.assistant_system(today, records=self.records, web=web, memory=bool(self.notebook), chats=self.past_chats,
                                          long=bool(earlier))
                   if self.assistant else SYSTEM.format(today=today))
+        project = "\n\n".join(scope.project_parts(self.project)) if self.project else ""
+        if project and not isinstance(self.provider, RelayProvider):       # our server adds it itself
+            system += "\n\n" + project
         if not self.dates:
             system = DATE_RULE.sub("", system)
         self._multiple = bool(_MULTIPLE.search(q))
@@ -1080,6 +1097,8 @@ class Asker:
                 alternatives = ["invoice", "发票", "invoices"]
         contents, versions = [list(x) for x in earlier] if earlier else ([], None)
         ans = Answer(text="", memory={"searches": []})
+        if project:
+            ans.sent.append({"what": "project", "text": project})
         for oq, oa in pairs:
             contents += [{"role": "user", "parts": [{"text": oq}]},
                          {"role": "model", "parts": [{"text": oa}]}]
@@ -1091,7 +1110,7 @@ class Asker:
             contents[-1]["parts"].append({"text": file_text})
             ans.sent.append({"what": "attachment", "text": file_text})
             ans.memory["attachment"] = True
-        elif not getattr(self, "clip_context", ""):
+        elif self.records and not getattr(self, "clip_context", ""):
             matches = self._prior_invoices(history, q)
             if matches:
                 excerpts = json.dumps(redact_data(matches), ensure_ascii=False)
@@ -1116,7 +1135,7 @@ class Asker:
         return self.continue_ask(dict(
             contents=contents, asked=len(contents) - 1, answer=vars(ans), system=system, prompt=q, alternatives=alternatives,
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
-            assistant=self.assistant, web=self.web if web else "off",
+            assistant=self.assistant, web=self.web if web else "off", records=self.records, project=self.project, effort=self.effort,
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
@@ -1129,8 +1148,13 @@ class Asker:
         self._multiple, self._invoices = state["multiple"], state["invoices"]
         self._seen_files, self._seen_sites = state["files"], state["sites"]
         self.assistant, self.web = state.get("assistant") is True, state.get("web", "off")
+        self.records, self.project, self.effort = state.get("records", True), state.get("project"), state.get("effort", "")
         if isinstance(self.provider, RelayProvider):
             self.provider.assistant = self.assistant
+            self.provider.more = {**({"project": {k: v for k, v in self.project.items() if k != "id"}} if self.project else {}),
+                                  **({"effort": self.effort} if self.effort else {})}
+        if self.effort and hasattr(self.provider, "thinking"):
+            self.provider.thinking = self.effort                           # of a Gemini model
         if self.assistant and hasattr(self.provider, "timeout"):
             self.provider.timeout = SIGN_OF_LIFE if isinstance(self.provider, RelayProvider) else LONG_WAIT
         # Continued later: go on with the memories it was asked with, if memory is still on.
@@ -1140,10 +1164,11 @@ class Asker:
         else:
             self.notebook = None
         long = bool(state.get("versions"))
-        tools = (self.tools + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else [])
-                               if self.web != "off" else [])
+        tools = ((self.tools if self.records else [])
+                 + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else []) if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
-                 + (scope.LONG_CHAT_TOOLS if long else []))
+                 + (scope.LONG_CHAT_TOOLS if long else [])
+                 + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else []))
         self.waited = 0.0
         alternatives, live = state["alternatives"], self.live
         live.added[:0] = state.pop("added", [])          # it came when the question was about to be paused

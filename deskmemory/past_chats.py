@@ -136,10 +136,10 @@ def _chat(store, id: str) -> tuple[str, list[dict]]:
     return (str(row[0] or ""), finished(json.loads(row[1]))) if row else ("", [])
 
 
-def read(store, id: str, part=None, *, mask=redact_for_ai) -> dict:
+def read(store, id: str, part=None, *, mask=redact_for_ai, among=lambda chat: True) -> dict:
     """One exchange of an earlier chat in full. id: from a result, the chat and the number in it."""
     chat, _, number = str(id).rpartition("#")
-    title, turns = _chat(store, chat)
+    title, turns = _chat(store, chat) if among(chat) else ("", [])
     if not number.isdecimal() or not 0 < int(number) <= len(turns):
         return {"error": "there is no exchange with that id; search for it first"}
     return {"chat": _name(title), "number": int(number), "exchanges_in_this_chat": len(turns),
@@ -168,9 +168,11 @@ def within(store, chat: str, start, *, query=None, number=None, part=None, mask=
             "hint": "Give a number to read that exchange in full."}
 
 
-def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False, mask=redact_for_ai) -> list[dict]:
+def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False, mask=redact_for_ai,
+           among=lambda chat: True) -> list[dict]:
     """The best exchanges, best first; without telling words the chats of these days, latest first.
-    `chat` is the open one: what the AI sees of it anyway is left out. `whole`: it is left out altogether."""
+    `chat` is the open one: what the AI sees of it anyway is left out. `whole`: it is left out altogether.
+    `among`: may it look into this chat? (projects.py)"""
     first, last = _day(since) if since else None, _day(until, 1) if until else None
     want = pieces(query)
     if max(want.values(), default=0) < .5:     # "what did we talk about": only the days say something
@@ -187,6 +189,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "", whole: 
     with store.lock:
         rows = store.conn.execute("SELECT id, title, updated, turns FROM chats" + (" WHERE " + " AND ".join(where) if where else "")
                                   + " ORDER BY updated DESC", values).fetchall()
+    rows = [row for row in rows if among(row[0])]
     seen_in = dict.fromkeys(want, 0)
     chats = []
     for id, title, updated, raw in rows:

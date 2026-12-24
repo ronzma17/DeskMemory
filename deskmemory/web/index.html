@@ -6074,6 +6074,8 @@ function report(where, e) {
 }
 // Rendering or exporting an old turn must never change connectivity or trigger a request.
 function askFailure(reason) {
+  if (reason === "projects_off") return [32, localPrice("Projects aren’t available right now. Ask in Chats, or try again later.",
+    "项目暂时用不了。可以先在「对话」里问，或者晚点再试。", "專案暫時無法使用。可以先在「對話」裡問，或者晚點再試。")];
   if (reason === "resume_expired") return [32, localPrice("Pause expired. Ask again.", "暂停已过期，请重新提问。", "暫停已過期，請重新提問。")];
   if (reason === "resume_cancelled") return [32, localPrice("Cancelled", "已取消", "已取消")];
   if (String(reason).includes(" is under maintenance.") && maintenanceText(reason)) return [31, maintenanceText(reason)];
@@ -7405,6 +7407,7 @@ function chatWaitText(stage) {
     forget_memory: ["Forgetting that", "正在删掉这条记忆", "正在刪掉這項記憶"],
     search_past_chats: ["Looking through earlier chats", "正在查找以前的对话", "正在查找以前的對話"],
     search_this_chat: ["Looking back in this chat", "正在往前翻这个对话", "正在往前翻這個對話"],
+    read_project_files: ["Reading the project’s files", "正在看项目资料", "正在看專案資料"],
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
@@ -8043,6 +8046,7 @@ document.addEventListener("click", (e) => {
 });
 async function memAct(b) {
   const x = thread[+b.closest(".bot").dataset.k], c = x?.mem?.changes[+b.closest(".memLine")?.dataset.i], act = b.dataset.mem;
+  if (act === "open" && c && pj?.project.own) return projSettings("memory");
   if (act === "open") return memoryBox(b.dataset.id || c?.op !== "forgot" && c?.id);
   if (!c) return;
   b.disabled = true;
