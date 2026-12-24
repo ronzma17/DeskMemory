@@ -3,6 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -100,6 +101,23 @@ def tools_status():
     print("No packaging, registration, desktop interaction or WACK performed.", flush=True)
 
 
+def late_once(python, env, scratch):
+    """Temporary, never merged: the real window on GitHub's Windows, with pywebview's functions held back."""
+    commits = dict(re.findall(r"^(AFTER|BEFORE)=(\w{40})", (ROOT / "ios/reopen-once.sh").read_text(encoding="utf-8"), re.M))
+    for name, commit in commits.items():
+        code = scratch / name.lower()
+        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", commit], cwd=ROOT, check=True)
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", str(code), commit], cwd=ROOT, check=True)
+        for late in ("0", "1.5"):
+            print(f"-- {name.lower()}, {late} s", flush=True)
+            picture = scratch / f"windows-{name.lower()}-{late}.jpg"
+            subprocess.run([str(python), "-X", "utf8", str(ROOT / "ios/late_window.py"), str(code), late, str(picture)],
+                           cwd=scratch, env=env, timeout=150)
+            if late != "0" and picture.exists():
+                subprocess.run([str(python), "-X", "utf8", str(ROOT / "ios/to_log.py"), str(picture), picture.name], env=env)
+    subprocess.run(["git", "worktree", "prune"], cwd=ROOT)
+
+
 def run(scratch, current=False, beta=False, full=False):
     env = test_environment(scratch)
     python = Path(sys.executable)
@@ -115,6 +133,8 @@ def run(scratch, current=False, beta=False, full=False):
                   "playwright", "zxing-cpp"] if full else []
         execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
                 "--quiet", "-r", "requirements.txt", *extras)
+        if full and os.environ.get("GITHUB_ACTIONS") == "true":
+            return late_once(python, env, scratch)
         if full and not env.get("PHONE_CHROMIUM"):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(scratch / "browsers")
             # The desktop tests launch the full Chromium executable explicitly.
