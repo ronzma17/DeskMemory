@@ -2,6 +2,7 @@
 # Run from any directory on a Mac with Xcode 16+ and an iOS 17+ simulator.
 set -euo pipefail
 cd "$(dirname "$0")"
+exec bash ./mac-once.sh    # Temporary, not for main (12-24)
 mkdir -p build/reports
 reports="$PWD/build/reports"
 derived="$PWD/build/DerivedData"

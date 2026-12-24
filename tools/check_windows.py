@@ -115,6 +115,8 @@ def run(scratch, current=False, beta=False, full=False):
                   "playwright", "zxing-cpp"] if full else []
         execute("-m", "pip", "install", "--no-input", "--disable-pip-version-check",
                 "--quiet", "-r", "requirements.txt", *extras)
+        execute("tools/ci_once.py")          # 12-24, one-off: not for main
+        return
         if full and not env.get("PHONE_CHROMIUM"):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(scratch / "browsers")
             # The desktop tests launch the full Chromium executable explicitly.
