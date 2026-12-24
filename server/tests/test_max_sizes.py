@@ -15,7 +15,10 @@ from server.tests.test_plan_transitions import (CENTS, NEW_END, NOW, SIZES, SUB,
 from server.tests.test_plan_transitions import billing, relay  # noqa: F401
 
 BIGGER = ["max200", "max200_year", "max500", "max500_year"]
-CREDITS = {"pro": 9000, "max": 63000, "max200": 135000, "max500": 360000}
+MONTH = {"pro": 10000, "max": 50000, "max200": 100000, "max500": 250000}
+BEFORE = {"pro": 10000, "max": 60000}                                         # members from before there were sizes
+DAYS = {"pro": 7, "max": 14, "max200": 14, "max500": None}
+CREDITS = {"pro": 2500, "max": 25000, "max200": 50000, "max500": 250000}       # until the next reset
 UPDATES = {"pro": 6, "max": 12, "max200": 24, "max500": 48}
 
 
@@ -56,7 +59,8 @@ def test_each_size_can_be_bought_in_either_order_of_events(billing, monkeypatch,
     for kind, obj in events if first == "invoice" else reversed(events):
         b.event(kind, obj, kind)
     me = b.check(plan, NEW_END[plan], "in_first")
-    assert (me["points_limit"], me["diary_limit"]) == (CREDITS[tier(plan)], UPDATES[tier(plan)])
+    assert (me["points_limit"], me["points_days"], me["diary_limit"]) == (
+        CREDITS[tier(plan)], DAYS[tier(plan)], UPDATES[tier(plan)])
     assert welcome == [(tier(plan), cycle(plan))]
     # The estimate behind the cost alert starts from what this size costs.
     receipt = {"revenue_cents": CENTS[plan], "paid_cents": CENTS[plan]}
@@ -92,6 +96,50 @@ def test_upgrade_to_a_bigger_size_keeps_used_credits_and_values_unused_months(bi
     # The next period is an ordinary renewal with a full allowance.
     end = renew(b, target, at=NEW_END[target])
     assert b.check(target, end, "in_renewed")["points_used"] == 0
+
+
+def test_an_upgrade_counts_what_was_used_since_the_last_reset(billing):
+    b = billing
+    b.paid_account("pro")
+    for days, credits in ((0, 2500), (8, 2000), (14, 700)):        # three of the month's four weeks
+        b.now = b.start + days * 86400
+        spend(b, credits)
+    assert b.now == NOW
+    token = b.preview("max200")
+    assert b.switch("max200", confirmation=token).json()["upgraded"]
+    me = b.check("max200", NEW_END["max200"], "in_new")
+    assert (me["points_used"], me["points_limit"], me["resets_at"]) == (700, 50000, NOW + 14 * 86400)
+    # A second upgrade right after it still knows.
+    account = b.r.usage.get_account(USER)
+    b.r._apply_payment(account, dict(plan="max", paid_plan="max", max_size=500, billing_cycle="month",
+                                     paid_invoice="in_third", invoice_start=NOW + 60, invoice_end=NEW_END["max500"] + 60,
+                                     until=NEW_END["max500"] + 60 + b.r.GRACE))
+    b.r.usage.set_account(USER, account)
+    b.now += 60
+    me = b.check("max500", NEW_END["max500"] + 60, "in_third")
+    assert (me["points_used"], me["points_limit"], me["resets_at"]) == (700, 250000, NEW_END["max500"] + 60)
+
+
+@pytest.mark.parametrize("before,target", [("pro", "max"), ("max", "max200"), ("max", "max500"), ("max_year", "max200_year")])
+def test_an_upgrade_out_of_a_whole_month_brings_a_whole_month(billing, before, target):
+    """Members from before the weekly limits can have spent more than the first part of the new plan has."""
+    b = billing
+    b.paid_account(before)
+    account = b.r.usage.get_account(USER)
+    del account["credit_version"]
+    b.r.usage.set_account(USER, account)
+    spend(b, BEFORE[tier(before)])                                 # all they had
+    token = b.preview(target, months=3 if cycle(before) == "year" else None)
+    assert b.switch(target, confirmation=token).json()["upgraded"]
+    me, usual, month_end = b.check(target, NEW_END[target], "in_new"), DAYS[tier(target)], NEW_END["max"]
+    assert (me["points_used"], me["points_limit"]) == (BEFORE[tier(before)], MONTH[tier(target)])
+    assert (me["points_days"], me["points_days_next"], me["resets_at"]) == (None, usual, month_end)
+    # After that it is an ordinary subscription.
+    if cycle(target) == "month":
+        renew(b, target, at=month_end)
+    b.now = month_end
+    me = b.client.get("/v1/me", headers=auth(b.r)).json()
+    assert (me["points_used"], me["points_limit"], me["points_days"]) == (0, CREDITS[tier(target)], usual)
 
 
 def test_an_upgrade_that_needs_verification_unlocks_only_the_size_that_was_paid(billing):
@@ -185,7 +233,7 @@ def test_down_twice_and_up_again(billing):
     done = b.switch("max500", confirmation=quote["confirmation"])
     assert done.json().get("upgraded"), done.text
     me = b.client.get("/v1/me", headers=auth(b.r)).json()
-    assert (me["max_size"], me["points_used"], me["points_limit"]) == (500, 700, 360000)
+    assert (me["max_size"], me["points_used"], me["points_limit"]) == (500, 700, 250000)
 
 
 def test_down_twice_changes_nothing_when_the_first_schedule_was_edited(billing):
@@ -317,20 +365,32 @@ def test_accounts_and_settings_from_before_the_sizes(billing, monkeypatch):
     account = b.r.usage.get_account(USER)
     del account["max_size"]
     b.r.usage.set_account(USER, account)
-    # An old Cloud Run configuration still says 60,000. Any other number is a choice.
-    for points, limit in ((60000, 63000), (50000, 50000)):
-        plans = {name: dict(plan) for name, plan in b.r.DEFAULT_PLANS.items()}
-        plans["max"]["points"] = points
-        monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
-        assert b.check("max", b.end, "in_old")["points_limit"] == limit
-    monkeypatch.delenv("RELAY_PLANS")
-    # So can the table of prices. It adds to the prices in the code.
+    assert b.check("max", b.end, "in_old")["points_limit"] == CREDITS["max"]
+    # An old Cloud Run configuration can still have its own table of prices. It adds to the prices in the code.
     monkeypatch.setenv("RELAY_PLAN_CENTS", '{"1699": "pro", "10000": "max", "9900": "max"}')
     assert [b.r._product_of(cents) for cents in (1699, 9900, 10000, 20000, 534000, 123)] == [
         "pro", "max", "max", "max200", "max500_year", ""]
     token = b.preview("max200")
     assert b.switch("max200", confirmation=token).json()["upgraded"]
     b.check("max200", NEW_END["max200"], "in_new")
+
+
+@pytest.mark.parametrize("plan,points,limit", [
+    ("pro", 9000, 2500), ("pro", 8000, 2000), ("max", 60000, 25000), ("max200", 60000, 50000), ("max", 40000, 20000)])
+def test_an_old_configuration_has_the_new_amounts(billing, monkeypatch, plan, points, limit):
+    """Cloud Run can still say 9,000 a month for Pro and 60,000 for Max, as it was. Any other number is a choice."""
+    b = billing
+    b.paid_account(plan)
+    plans = {name: dict(one) for name, one in b.r.DEFAULT_PLANS.items()}
+    plans[tier(plan)[:3]]["points"] = points
+    monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
+    assert b.check(plan, b.end, "in_old")["points_limit"] == limit
+    # Whoever pays for Max since before it came in sizes keeps the 60,000 a month.
+    if plan == "max":
+        account = b.r.usage.get_account(USER)
+        del account["credit_version"]
+        b.r.usage.set_account(USER, account)
+        assert b.check(plan, b.end, "in_old")["points_limit"] == (60000 if points == 60000 else points)
 
 
 def test_a_first_invoice_saved_by_the_version_before_the_sizes(billing):
@@ -372,7 +432,7 @@ def test_a_size_is_on_sale_once_its_payments_can_be_recognized(billing, monkeypa
     def sizes():
         return b.client.get("/v1/config").json()["billing"]["max_sizes"]
 
-    first = {"id": 100, "times": 7, "updates": 12, "month": "$100", "year": "$1,068", "each": "$89",
+    first = {"id": 100, "times": 5, "updates": 12, "days": 14, "month": "$100", "year": "$1,068", "each": "$89",
              "checkout": "https://buy.stripe.com/max", "checkout_year": "https://buy.stripe.com/max_year"}
     offered(monkeypatch)
     assert sizes() == [first]
@@ -409,18 +469,26 @@ def test_the_cards_the_allowance_and_the_mail_say_the_same(billing, monkeypatch)
         assert re.search(rf"\b{card['times']}x [^.]*?for US\{card['month']}(/month)? or US\{card['year']}\b", facts), card
         name = b.r._product("max", card["id"])
         plan = b.r.max_size(b.r.DEFAULT_PLANS["max"], card["id"])
-        assert (plan["points"], plan["diary"]) == (card["times"] * pro, card["updates"]) == (CREDITS[name], UPDATES[name])
+        assert (plan["points"], plan["diary"]) == (card["times"] * pro, card["updates"]) == (MONTH[name], UPDATES[name])
+        assert card["days"] == b.r.CREDIT_DAYS.get(name) == DAYS[name]
         assert mail.PLANS[name][2:] == (card["month"], card["year"])
         assert card["id"] == 100 or mail.PLANS[name][:2] == (f"Max {card['times']}×", f"Max {card['times']} 倍")
     assert {name: sold[3] for name, sold in b.r.SOLD.items()} == CENTS
+    # The exact amounts are in the terms, in each language, and in what the AI knows.
+    terms = (Path(__file__).parents[2] / "site" / "terms.html").read_text(encoding="utf-8")
+    english, simplified, traditional = re.findall(r"'(Plan Credits come in parts.*?|套餐点数分期发放.*?|方案點數分期發放.*?)'", terms)
+    assert "2,500 Credits a week" in english and "Pro 每周 2,500 点" in simplified and "Pro 每週 2,500 點" in traditional
+    for text in (english, simplified, traditional, facts):
+        assert [name for name, points in CREDITS.items() if not re.search(rf"(?<![\d,]){points:,}\b", text)] == []
+        assert len(re.findall(r"\d,\d{3}\b", re.sub(r"US\$[\d,]+", "", text).split("extra Credits")[0])) == 4 + (text is facts)     # and the gift
 
 
 def test_mail_for_a_bigger_size():
     subject, text, html = mail.render_subscribed("max200", "month", "zh-Hans")
-    assert subject == "欢迎使用 DeskMemory Max 15 倍"
-    assert "Max 15 倍的全部功能" in text and "Max 15 倍 · 每月 $200" in text and "$200" in html
+    assert subject == "欢迎使用 DeskMemory Max 10 倍"
+    assert "Max 10 倍的全部功能" in text and "Max 10 倍 · 每月 $200" in text and "$200" in html
     subject, text, _ = mail.render_renewal("max500", 1828742400, "en")
-    assert subject == "Your DeskMemory Max 40× renews on December 14, 2027" and "$5,340 per year" in text
+    assert subject == "Your DeskMemory Max 25× renews on December 14, 2027" and "$5,340 per year" in text
 
 
 def test_renewal_reminder_names_the_size(billing, monkeypatch):
@@ -431,7 +499,7 @@ def test_renewal_reminder_names_the_size(billing, monkeypatch):
         "email": staticmethod(lambda to, subject, *a, **k: sent.append((to, subject)))})}))
     acct = dict(b.r.usage.get_account(USER), lang="en")
     b.r._renewal_reminder(USER, acct, "sub_test", {"next_payment_attempt": b.end}, b.now)
-    assert sent == [(USER, "Your DeskMemory Max 40× renews on August 1, 2027")]
+    assert sent == [(USER, "Your DeskMemory Max 25× renews on August 1, 2027")]
 
 
 @pytest.mark.parametrize("plan,budget", [("max", 80000), ("max200", 160000), ("max500", 320000)])

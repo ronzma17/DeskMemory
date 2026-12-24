@@ -64,8 +64,8 @@ def invoice(end, key="in_2", cents=1699):
             "lines": {"data": [{"period": {"end": end}, "price": {"unit_amount": cents}}]}}
 
 
-@pytest.mark.parametrize("price,limit", [(17988, 9000), (106800, 63000), (1699, 9000), (10000, 63000)])
-def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit):
+@pytest.mark.parametrize("price,limit,days", [(17988, 2500, 7), (106800, 25000, 14), (1699, 2500, 7), (10000, 25000, 14)])
+def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit, days):
     r, c = billing
     edge = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
     clock = SimpleNamespace(time=lambda: edge - 1)
@@ -78,7 +78,7 @@ def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, pr
     def me():
         return c.get("/v1/me", headers=headers).json()
     before = me()
-    assert before["points_used"] == 123 and before["resets_at"] == r._month_end(edge - 1)
+    assert before["points_used"] == 123 and before["resets_at"] == edge - 1 + days * 86400
     assert before["billing_cycle"] == ("year" if price in r.YEAR_CENTS else "month")
     clock.time = lambda: edge
     after = me()

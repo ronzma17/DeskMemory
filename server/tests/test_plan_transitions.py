@@ -303,8 +303,8 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     assert form["expand[]"] == "latest_invoice"
     assert b.current["billing_cycle_anchor"] == b.now
     me = b.check(target, NEW_END[target] + 30, "in_new")
-    assert (me["points_used"], me["points_limit"], me["credits"]) == (300, 63000, 500)
-    assert me["resets_at"] == b.r._month_end(b.now)
+    assert (me["points_used"], me["points_limit"], me["credits"]) == (300, 25000, 500)
+    assert me["resets_at"] == b.now + 14 * 86400
     # A delayed invoice can have a *later end* than the newly purchased term.
     b.event("invoice.paid", b.invoices["in_new"], "paid")
     b.event("invoice.paid", b.invoices["in_new"], "paid")

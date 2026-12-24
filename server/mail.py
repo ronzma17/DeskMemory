@@ -134,11 +134,11 @@ SUB = {
 # The name in English and in Chinese, and the price of a month and of a year. The bigger sizes of Max are called
 # by their Credits next to Pro's, as in the app.
 PLANS = {"pro": ("Pro", "Pro", "$16.99", "$179.88"), "max": ("Max", "Max", "$100", "$1,068"),
-         "max200": ("Max 15×", "Max 15 倍", "$200", "$2,136"), "max500": ("Max 40×", "Max 40 倍", "$500", "$5,340")}
+         "max200": ("Max 10×", "Max 10 倍", "$200", "$2,136"), "max500": ("Max 25×", "Max 25 倍", "$500", "$5,340")}
 
 
 def _fill(words: dict, plan: str, cycle: str, code: str, **values) -> dict:
-    """The sentences with the plan's name and price in them. "Max 15 倍" is followed by no space in Chinese."""
+    """The sentences with the plan's name and price in them. "Max 10 倍" is followed by no space in Chinese."""
     english, chinese, month, year = PLANS.get(plan) or PLANS["pro"]
     values.update(plan=english if code == "en" else chinese, price=year if cycle == "year" else month)
     return {k: re.sub(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])", "", v.format(**values)) if isinstance(v, str) else v

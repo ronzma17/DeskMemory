@@ -43,11 +43,14 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Earlier gifts and uninterrupted renewals on the same plan and cycle keep their original limits.
   New limits apply upon resubscribing or switching plans or billing cycles. Extra Credits do not raise these limits.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits).
-  Annual prepayment: Pro US$179.88 ($14.99/month). Max has 7x the Credits of Pro for US$100/month or US$1,068/year.
-  Where Settings > Subscription offers them, bigger sizes of Max have 15x for US$200 or US$2,136 and 40x for US$500
+  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month.
+  Annual prepayment: Pro US$179.88 ($14.99/month). Max has 5x the Credits of Pro for US$100/month or US$1,068/year.
+  Where Settings > Subscription offers them, bigger sizes of Max have 10x for US$200 or US$2,136 and 25x for US$500
   or US$5,340. Every size has the same features. The bigger ones only add Credits and AI updates.
-  Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
+  Plan Credits reset every week on Pro (2,500), every two weeks on Max 5x and 10x (25,000 and 50,000) and every
+  month on Max 25x (250,000), counted from the subscription day and time (UTC). The last week or two weeks of a
+  month last until its next monthly date. Older subscriptions reset monthly until changed. Settings > Subscription
+  shows the next reset.
   Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
   13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.
   On desktop 1.0.2 to 1.0.6, Online costs 20 Credits per distinct query in the final sourced result, including AI.

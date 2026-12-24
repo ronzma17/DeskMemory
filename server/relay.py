@@ -163,13 +163,20 @@ MAX_MODELS = PRO_MODELS + ["claude-opus-5-5"]                  # 12-12: Opus onl
 DEFAULT_PLANS = {
     "free": {"points": 0, "per": "month", "models": []},
     "welcome": {"points": 1000, "per": "gift", "models": WELCOME_MODELS, "diary": 2},
-    "pro": {"points": 9000, "per": "month", "models": PRO_MODELS, "diary": 6},
-    "max": {"points": 63000, "per": "month", "models": MAX_MODELS, "diary": 12},
+    "pro": {"points": 10000, "per": "month", "models": PRO_MODELS, "diary": 6},
+    "max": {"points": 50000, "per": "month", "models": MAX_MODELS, "diary": 12},
 }
 # Max comes in three sizes, called after the price of a month in dollars. All of them are Max. A bigger one
 # has more Credits (so many times those of Pro) and more AI updates a day. site/plans.js says the same. An
 # account without a size has the first.
-MAX_SIZES = {100: {"times": 7, "diary": 12}, 200: {"times": 15, "diary": 24}, 500: {"times": 40, "diary": 48}}
+MAX_SIZES = {100: {"times": 5, "diary": 12}, 200: {"times": 10, "diary": 24}, 500: {"times": 25, "diary": 48}}
+# A paid month's Credits come in parts, each with its own limit and reset: one a week on Pro, one every two weeks
+# on Max, one for the whole month on the biggest Max, which isn't here. What is left of a part doesn't carry over.
+# The last one lasts until the month is over (7 to 10 days on Pro), so no month brings more than its Credits.
+CREDIT_DAYS = {"pro": 7, "max": 14, "max200": 14}
+# What a month of Max brought before it came in sizes. Members from then keep it for as long as they renew the same
+# plan and billing cycle.
+OLD_MAX_POINTS = 60000
 DIARY_V2_MICROS = {"welcome": 10000, "pro": 40000, "max": 80000}
 LEGACY_DIARY_RUNS = {"welcome": 8, "pro": 30, "max": 50}
 PAID = ("pro", "max")
@@ -301,9 +308,10 @@ def plans(*, legacy_diary=False) -> dict:
             plan["diary"] = max(0, min(limit, int(configured_runs)))
         plan["models"] = list(dict.fromkeys(CARBON if m == "gemini-4-argon" else m
                                             for m in plan.get("models", [])))
-    if (configured.get("max") or {}).get("points") == 60000:
-        # Max before it came in sizes. An older Cloud Run configuration can still say so.
-        configured["max"]["points"] = DEFAULT_PLANS["max"]["points"]
+    for name, before in (("pro", 9000), ("max", OLD_MAX_POINTS)):
+        # The amounts before Max came in sizes. An older Cloud Run configuration can still say so.
+        if (configured.get(name) or {}).get("points") == before:
+            configured[name]["points"] = DEFAULT_PLANS[name]["points"]
     return configured
 
 
@@ -549,7 +557,7 @@ def _credit_month(ts, offset, day):
 
 
 def _credit_window(acct, now):
-    """One monthly allowance inside a verified term, or a provisional Checkout.
+    """One monthly allowance inside a verified term, or a provisional Checkout, and the part of it that counts now.
 
     The invoice end is authoritative. Grace keeps the final allowance until
     renewal is confirmed. A paid year can never create a thirteenth allowance.
@@ -585,11 +593,23 @@ def _credit_window(acct, now):
     seed = acct.get("credit_seed") or _credit_seed(acct.get("paid_invoice") or start)
     key = f"{seed}-{index}"
     carry = acct.get("credit_carry") or {}
+    carried = carry.get("index") == index
+    # Members from before Credits came in parts keep one allowance a month for as long as they renew the same
+    # plan and billing cycle, like their AI update limits.
+    usual = CREDIT_DAYS.get(_own(acct)) if acct.get("credit_version") == 2 else None
+    days = None if carried and carry.get("whole") else usual
+    parts, part, ends = 1, 0, right
+    if days:
+        parts, length = 28 // days, days * 86400
+        part = min(parts - 1, max(0, int((now - left) // length)))
+        if part < parts - 1:
+            ends = min(right, left + (part + 1) * length)
     # Old UTC counters are reused, never copied. A Pro -> Max upgrade also
     # keeps the amount already spent but starts a new cost and reset period.
-    points = carry["key"] if carry.get("index") == index else key
+    points = carry["key"] if carried and not part else f"{key}.{part}" if part else key
     return dict(credit_period=key, credit_start=left, credit_end=right,
-                billing_cycle=cycle, points_period=points, credit_index=index)
+                billing_cycle=cycle, points_period=points, credit_index=index,
+                credit_parts=parts, credit_days=days, credit_days_next=usual, points_end=ends)
 
 
 def _points_period(plan, now=None):
@@ -655,6 +675,8 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     p = dict(available.get(name) or available["free"])
     if name == "max":
         p = max_size(p, acct.get("max_size"))
+        if acct.get("credit_version") != 2 and p["points"] == DEFAULT_PLANS["max"]["points"]:
+            p["points"] = OLD_MAX_POINTS
     if revised:
         p["diary_version"] = 2
     if name == "welcome":
@@ -680,6 +702,7 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
     p.update(name=name, why=why, until=until)
     if name in PAID and why == "paid" and p["per"] == "month":
         p.update(_credit_window(acct, now))
+        p["points"] //= p.get("credit_parts", 1)
     if why == "paid" and name in PAID:
         p["cost_budget"] = cost_alerts.budget(p, acct or {})
         p["has_cost_receipt"] = bool((acct or {}).get("cost_receipt"))
@@ -1251,7 +1274,8 @@ def _over(limit: int, period: str) -> str:
     if period == "credits":
         return "the purchased points are used up"
     if period.startswith(("m", "cycle-")):
-        return f"this month's {limit} points are used up (see your plan for the reset date)"
+        # Older apps look for "the ... points are used up".
+        return f"the {limit} points are used up for now (see your plan for the reset date)"
     return f"today's {limit} free points are used up (resets at 00:00 UTC); Pro has more"
 
 
@@ -2065,7 +2089,8 @@ def _max_sizes(links) -> list[dict]:
             if (not all(urls) or known and not {month, year} <= known
                     or _beta_service() and not (_test_key() and all(_test_link(url, "payment") for url in urls))):
                 continue
-        rows.append({"id": size, "times": one["times"], "updates": one["diary"], "month": dollars(SOLD[month][3]),
+        rows.append({"id": size, "times": one["times"], "updates": one["diary"], "days": CREDIT_DAYS.get(month),
+                     "month": dollars(SOLD[month][3]),
                      "year": dollars(SOLD[year][3]), "each": dollars(SOLD[year][3] // 12),
                      "checkout": urls[0], "checkout_year": urls[1]})
     return rows
@@ -2826,14 +2851,16 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
 
 def _status(user: str, plan: dict, tz: int = 0) -> dict:
     used = get_usage().used(user, _points_period(plan))
-    reset = plan.get("credit_end") or next_reset(plan["per"], plan["until"])
-    if plan.get("credit_end") and reset <= time.time():
+    reset = plan.get("points_end") or next_reset(plan["per"], plan["until"])
+    if plan.get("points_end") and reset <= time.time():
         reset = None  # grace, waiting for the paid invoice
     reward = get_usage().used(user, "lesson-left")
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
             "points_used": used, "points_limit": plan["points"] + reward, "lesson_left": reward, "per": plan["per"],
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": reset,
+            # the limit is for this many days (a week, two weeks) and not for the month, now and from the next month on
+            "points_days": plan.get("credit_days"), "points_days_next": plan.get("credit_days_next"),
             "diary_used": get_usage().used(user, diary_day(tz)),
             "diary_budget_reached": bool(diary_limit(plan) and plan["models"] and
                 get_usage().used(user, "cost-" + diary_day(tz)) + DIARY_MIN_MICROS > _diary_cap(plan)),
@@ -4129,7 +4156,10 @@ def _upgrade_carry(acct, plan, size, cycle, start):
             and start < (acct.get("invoice_end") or acct.get("until") or 0)):
         old = _credit_window(acct, start)
         key = old["points_period"] if old and acct.get("credit_seed") else period_key("month", start)
-        return {"index": 0, "key": key}
+        # What was spent out of a whole month can't be set against a part of one: it could use that up and leave
+        # the bigger plan with nothing. The first month of the new plan then comes whole too.
+        whole = {} if old.get("credit_parts", 1) > 1 else {"whole": True}
+        return {"index": 0, "key": key, **whole}
     return None
 
 
@@ -4138,10 +4168,7 @@ def _apply_payment(acct, fields):
     nxt = acct.get("next_plan") or {}
     plan, size, cycle = fields["paid_plan"], fields.get("max_size"), fields["billing_cycle"]
     changed = _own(acct) != _product(plan, size)
-    # A paid switch starts new terms. Ordinary renewals, credit resets and
-    # failed or scheduled switches do not change an existing entitlement.
-    if changed or (acct.get("billing_cycle") and acct["billing_cycle"] != cycle):
-        acct["diary_version"] = 2
+    switched = changed or (acct.get("billing_cycle") and acct["billing_cycle"] != cycle)
     acct.pop("paid_downgrade", None)
     if (nxt.get("schedule") and fields["invoice_start"] == nxt.get("at")
             and _product(plan, size, cycle) == _product(nxt.get("plan"), nxt.get("size"), nxt.get("cycle"))):
@@ -4159,6 +4186,10 @@ def _apply_payment(acct, fields):
         acct["credit_seed"] = (_credit_seed(fields["paid_invoice"]) if time.time() >= _cycle_cutover() else None)
         acct["credit_carry"] = carry
         acct.pop("checkout_start", None)
+    # A paid switch starts new terms. Ordinary renewals, credit resets and
+    # failed or scheduled switches do not change an existing entitlement.
+    if switched:
+        acct.update(diary_version=2, credit_version=2)
     acct.update(fields)
     for k in ("pending_upgrade", "switch_request", "failed_invoice", "scheduled_payment", "next_plan"):
         acct.pop(k, None)
@@ -4477,7 +4508,7 @@ async def stripe_webhook(request: Request):
             if acct.get("stripe_customer") != customer:
                 acct.pop("last_upgrade", None)
             acct.update(plan=plan, paid_plan=plan, max_size=size, why="paid", until=end, ever_subscribed=True,
-                        checkout_start=start, credit_carry=carry, diary_version=2,
+                        checkout_start=start, credit_carry=carry, diary_version=2, credit_version=2,
                         credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
                         credit_day=datetime.fromtimestamp(start, timezone.utc).day,
                         cost_receipt=cost_alerts.receipt(obj, obj.get("amount_subtotal")),

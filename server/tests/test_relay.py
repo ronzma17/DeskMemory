@@ -945,12 +945,13 @@ def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
 
 def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
     """12-08: a $100 checkout -> Max; a $5 one-off -> 3,000 points that are used only
-    after the month's points are gone. A lower tier cannot displace a paid Max term early."""
+    after the plan's points are gone. A lower tier cannot displace a paid Max term early."""
     import base64
     r, c, _ = relay
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     plans = json.loads(r.env("RELAY_PLANS"))
     plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    plans["pro"]["points"] = 40
     monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
 
     def post(body):
@@ -975,7 +976,7 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
           "subscription": "sub_9", "status": "paid", "lines": {"data": [
           {"price": {"unit_amount": 1699}, "period": {"start": cutoff, "end": r._month_end(cutoff)}}]}}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
-    # a $5 pack, then use more than the plan has (pro here: 10 points a month)
+    # a $5 pack, then use more than the plan has (pro here: 40 points a month, 10 a week)
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_4",
         "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
     assert c.get("/v1/me", headers=t).json()["credits"] == 3000
@@ -2713,7 +2714,7 @@ def test_suggestions_free_window_cooldown_and_paid_opt_in(relay, monkeypatch):
     assert update(source="member").json() == {"pairs": pairs, "points": 1}
     period = r.period_key("month")
     assert r.usage.used(user, period) == 1
-    r.usage.charge(user, 8999, period)
+    r.usage.charge(user, 11999, period)
     r.usage.charge(user, 100, "credits-bought")
     now += 14400
     assert update(source="member").status_code == 429
@@ -2756,7 +2757,7 @@ def test_public_search_is_separate_metered_and_has_no_memory_tools(relay, monkey
     assert "private chat" not in str(data)
     grounded.clear()
     assert c.post(url, headers=auth(r), json=req).json()["points"] == 1
-    r.usage.charge(user, 8970, r.period_key("month"))
+    r.usage.charge(user, 11970, r.period_key("month"))
     assert c.post(url, headers=auth(r), json=req).status_code == 429
     assert len(sent) == 1
 
@@ -3017,5 +3018,5 @@ def test_dynamic_web_tariff(relay, monkeypatch, queries, indices, reply, expecte
     assert result["points"] == result["points_used"] == expected
     assert result["pricing"] == "per_query_v1" and result["web_queries"] == expected // 20
     assert result["usd"] >= 0.014
-    r.usage.charge(user, 9000 - expected - 19, r.period_key("month"))
+    r.usage.charge(user, 10000 - expected - 19, r.period_key("month"))
     assert ask().status_code == 429 and len(sent) == 1

@@ -11,6 +11,7 @@ USER = "a@example.com"
 WEB = "/v1/web-search"
 QUERY = {"confirmed": True, "pricing": "per_query_v1", "allow_pause": True, "query": "Example match result"}
 START = 1797890000
+CREDITS = 10000              # a month of Pro
 
 
 @pytest.fixture(params=["sqlite", "firestore"])
@@ -42,7 +43,7 @@ def session(relay, request, monkeypatch):
 @pytest.mark.parametrize("left", [0, 1, 19, 20, 39, 40, 41])
 def test_strict_threshold_and_topup(session, left):
     s = session
-    s.u.charge(USER, 9000-left, "test-0")
+    s.u.charge(USER, CREDITS-left, "test-0")
     res = s.ask()
     if left < 20:
         assert res.status_code == 429 and res.json()["required_points"] == 20
@@ -54,7 +55,7 @@ def test_strict_threshold_and_topup(session, left):
     data = res.json()
     assert res.status_code == 429 and data["required_points"] == 40 and data["points"] == 0
     assert not {"response", "web_queries"} & data.keys() and "Private result" not in res.text
-    assert s.me()["points_used"] == 9000-left and len(s.calls) == 1
+    assert s.me()["points_used"] == CREDITS-left and len(s.calls) == 1
     assert s.ask().status_code == 429  # starting again cannot keep spending the provider budget
     resume = {"resume_id": data["resume_id"], "allow_pause": True}
     assert s.ask(resume).status_code == 429
@@ -64,7 +65,7 @@ def test_strict_threshold_and_topup(session, left):
     s.r.add_credits(USER, 2)
     done = s.ask(resume).json()
     assert done["resumed"] and done["web_queries"] == 2 and "Private result" in str(done["response"])
-    assert done["points"] == 40 and done["points_used"] == 9000
+    assert done["points"] == 40 and done["points_used"] == CREDITS
     assert done["credits"] == 1 and done["credits_spent"] == 40-left
     replay = s.ask(resume).json()
     assert replay["replayed"] and not replay["points"] and not replay["credits_spent"]
@@ -73,18 +74,18 @@ def test_strict_threshold_and_topup(session, left):
 
 def test_anniversary_credits_unlock_only_on_manual_continue(session):
     s = session
-    s.u.charge(USER, 8980, "test-0")
+    s.u.charge(USER, CREDITS-20, "test-0")
     ticket = s.ask().json()["resume_id"]
     s.clock.now = s.me()["resets_at"]
     assert s.me()["points_used"] == 0
     result = s.ask({"resume_id": ticket}).json()
     assert result["points"] == result["points_used"] == 40 and len(s.calls) == 1
-    assert s.u.used(USER, "test-0") == 8980
+    assert s.u.used(USER, "test-0") == CREDITS-20
 
 
 def test_receipt_is_private_and_bound_to_identity_and_endpoint(session):
     s = session
-    s.u.charge(USER, 8980, "test-0")
+    s.u.charge(USER, CREDITS-20, "test-0")
     token = s.ask().json()["resume_id"]
     body = {"resume_id": token}
     assert s.c.post("/v1/step", json=body).status_code == 410
@@ -97,7 +98,7 @@ def test_receipt_is_private_and_bound_to_identity_and_endpoint(session):
 
 def test_no_reward_loss_on_pause(session):
     s = session
-    s.u.charge(USER, 8980, "test-0")
+    s.u.charge(USER, CREDITS-20, "test-0")
     s.u.award_lesson(USER, ["lesson"], "network", "day", 3)
     ticket = s.ask().json()["resume_id"]
     assert s.me()["lesson_left"] == 3
@@ -108,7 +109,7 @@ def test_no_reward_loss_on_pause(session):
 
 def test_topup_allows_a_different_lower_cost_question_without_unlocking_old_result(session, monkeypatch):
     s = session
-    s.u.charge(USER, 8980, "test-0")
+    s.u.charge(USER, CREDITS-20, "test-0")
     ticket = s.ask().json()["resume_id"]
     s.r.add_credits(USER, 20)
     original = s.r.forward

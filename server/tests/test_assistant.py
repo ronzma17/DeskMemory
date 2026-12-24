@@ -123,7 +123,8 @@ def test_search_refuses_before_spending(paid, monkeypatch):
     r, c = paid
     for query in ("", " ", "x" * 301, None, 5):
         assert c.post("/v1/public-search", json={"query": query}).status_code == 400
-    r.usage.charge(USER, 8981, r._points_period(r.plan_of(USER, r.account(USER))))
+    plan = r.plan_of(USER, r.account(USER))
+    r.usage.charge(USER, plan["points"] - 19, r._points_period(plan))
     res = c.post("/v1/public-search", json={"query": "x"})
     assert res.status_code == 429 and res.json()["quota"] == "points"
     assert c.post("/v1/public-search", json={"query": "x"}, headers=auth(r, "free@example.com")).status_code == 402

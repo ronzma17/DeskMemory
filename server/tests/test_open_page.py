@@ -70,7 +70,8 @@ def test_only_public_addresses_and_short_questions(pages):
     for words in ("", " ", "x" * 301, None, 5):
         assert open_page(look_for=words).status_code == 400
     assert open_page(headers=auth(r, "free@example.com")).status_code == 402
-    r.usage.charge(USER, 8_996, r._points_period(r.plan_of(USER, r.account(USER))))
+    plan = r.plan_of(USER, r.account(USER))
+    r.usage.charge(USER, plan["points"] - 4, r._points_period(plan))
     refused = open_page()
     assert refused.status_code == 429 and refused.json()["required_points"] == 5 and not asked
 

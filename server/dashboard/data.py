@@ -9,7 +9,8 @@ LIMIT = 5000
 FIELDS = ("created", "plan", "max_size", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
           "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
           "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes",
-          "refunded_term", "credit_seed", "credit_carry", "credit_day", "checkout_start", "invoice_start")
+          "refunded_term", "credit_seed", "credit_carry", "credit_day", "credit_version", "checkout_start",
+          "invoice_start")
 
 
 def _accounts(u, fields):
