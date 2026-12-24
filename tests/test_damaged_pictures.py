@@ -2,20 +2,21 @@
 only zeros inside. One such file stopped cloud backup from being turned on, for good: "ValueError:
 not a DeskMemory encrypted file". It has to lose its picture only, never hold up all the others."""
 import io
+import zipfile
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
-from deskmemory import cloud, delta, merge, restore, uploads
-from deskmemory.crypto import load_key, open_image, write_encrypted
+from deskmemory import cloud, delta, drive, merge, packs, restore, uploads
+from deskmemory.crypto import decrypt_bytes, load_key, open_image, write_encrypted
 from deskmemory.privacy import Settings, load_settings, save_settings
 from deskmemory.store import Store
 from deskmemory.web import Api
 
 from test_cloud import fake_cloud  # noqa: F401  (fixture)
-from test_packs import memory, shot
+from test_packs import memory, pack_files, picture, shot, snaps
 
 DAY = 86400
 T0 = 1_800_000_000.0
@@ -152,3 +153,132 @@ def test_a_damaged_added_file_doesnt_stop_the_merge(tmp_path, damage):
         assert merge.merge(src, src_dir, dst, dst_dir)["uploads"] == 1
         (uid, name), = dst.conn.execute("SELECT id, name FROM uploads")
         assert name == "signed.txt" and uploads.read(dst, dst_dir, uid)[1] == b"the signed contract"
+
+
+@DAMAGE
+def test_a_damaged_picture_never_goes_up(tmp_path, fake_cloud, damage):
+    """Older versions can't restore a pack with one in it, so it stays out of Drive."""
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    good = ["shots/d1/a.thumb.jpg.enc", "shots/d1/sn_a.jpg.enc", "uploads/1.enc"]
+    bad = ["shots/d1/b.thumb.jpg.enc", "shots/d1/sn_b.jpg.enc", "uploads/2.enc"]
+    for t, rel in enumerate((good[0], good[1], bad[0], bad[1]), 1):
+        shot(d, key, s, float(t), rel, f"screen {t}")
+    for text in (b"kept file", b"damaged file"):
+        uploads.add_file(s, d, text, "note.txt", 9.0)
+    for rel in bad:
+        damage(d / rel)
+    r = cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    assert r["screenshots"] == 3 and set(packs.uploaded(s)) == set(good)
+    pack, = pack_files(files)
+    names = zipfile.ZipFile(io.BytesIO(files[pack])).namelist()
+    assert {n.removesuffix(".webp") for n in names} == {"FORMAT", *good}
+    r = cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0 + DAY)
+    assert r["screenshots"] == 0 and pack_files(files) == [pack] and len(snaps(files)) == 2
+    s.close()
+    out = cloud.restore(tmp_path / "new", "tok", "url", Settings())
+    assert out["screenshots"] == 3 and out["text_only"] == 2 and not out.get("incomplete")
+
+
+@pytest.mark.parametrize("lost", ["edit", "base"])
+@DAMAGE
+def test_a_damaged_kept_change_doesnt_stop_the_upload(tmp_path, fake_cloud, damage, lost):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    base, edit = an_edit(d, key, s, 1.0)
+    uploads.keep_shots(s, [2])
+    shot(d, key, s, 9.0, "shots/d1/a.thumb.jpg.enc", "another one")
+    damage(d / (edit if lost == "edit" else base))
+    r = cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    assert r["name"] and set(packs.uploaded(s)) == {"shots/d1/a.thumb.jpg.enc"}
+    s.close()
+
+
+@pytest.mark.parametrize("lost", ["edit", "base"])
+@DAMAGE
+def test_everything_at_once_goes_up_without_the_damaged_change(tmp_path, fake_cloud, damage, lost):
+    """Settings > More > upload all screenshots."""
+    d, key, s = memory(tmp_path)
+    base, edit = an_edit(d, key, s, 1.0)
+    damage(d / (edit if lost == "edit" else base))
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0, full=True)
+    s.close()
+    new = tmp_path / "new"
+    out = cloud.restore(new, "tok", "url", Settings())
+    assert out["screenshots"] == 1 and out["text_only"] == 1 and not (new / edit).exists()
+    assert (new / base).read_bytes() == (d / base).read_bytes()
+
+
+def an_old_pack(files, data_dir, rels):
+    """Up to 1.0.7 a damaged file went into a pack as it was."""
+    blob = io.BytesIO()
+    with zipfile.ZipFile(blob, "w") as z:
+        z.writestr("FORMAT", "DeskMemory pack v1\n")
+        for rel in rels:
+            z.writestr(rel, (data_dir / rel).read_bytes())
+    files[pack_files(files)[0]] = blob.getvalue()
+
+
+@DAMAGE
+def test_a_damaged_picture_already_in_drive_doesnt_stop_a_restore(tmp_path, fake_cloud, damage):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rels = [f"shots/d1/sn_{x}.jpg.enc" for x in "abc"]
+    for t, rel in enumerate(rels, 1):
+        shot(d, key, s, float(t), rel, f"Receipt R-{t}")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    s.close()
+    damage(d / rels[0])
+    an_old_pack(files, d, rels)
+    new = tmp_path / "new"
+    out = cloud.restore(new, "tok", "url", Settings())
+    assert out["screenshots"] == 2 and out["text_only"] == 1 and not out.get("incomplete")
+    s2 = Store(new / "screenmemory.db")
+    try:
+        assert paths(s2) == {1.0: "", 2.0: rels[1], 3.0: rels[2]} and s2.search("R-1")
+        assert (new / rels[1]).read_bytes() == (d / rels[1]).read_bytes()
+        # The restored memory is complete: it goes up, and the damaged file leaves Drive with its pack.
+        for day in range(1, 4):
+            cloud.cloud_backup(s2, new, new / "screenmemory.db", Settings(), now=T0 + day * DAY)
+        inside = [n for p in pack_files(files) for n in zipfile.ZipFile(io.BytesIO(files[p])).namelist()]
+        assert sorted(n for n in inside if n != "FORMAT") == rels[1:]
+    finally:
+        s2.close()
+
+
+def test_a_pack_of_which_nothing_can_be_read_is_not_taken_for_damage(tmp_path, fake_cloud):
+    """Every picture unreadable is a wrong key, not a power cut: stop, and forget no picture."""
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rels = [f"shots/d1/sn_{x}.jpg.enc" for x in "ab"]
+    for t, rel in enumerate(rels, 1):
+        shot(d, key, s, float(t), rel, "x")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    s.close()
+    for rel in rels:
+        write_encrypted(b"0" * 32, d / rel, picture())
+    an_old_pack(files, d, rels)
+    with pytest.raises(drive.DriveError, match="damaged pack"):
+        cloud.restore(tmp_path / "new", "tok", "url", Settings())
+    assert not (tmp_path / "new").exists()
+
+
+@DAMAGE
+def test_a_file_damaged_later_never_replaces_its_good_copy_in_drive(tmp_path, fake_cloud, damage):
+    files, _ = fake_cloud
+    d, key, s = memory(tmp_path)
+    rels = [f"shots/d1/sn_{x}.jpg.enc" for x in "abc"]
+    for t, rel in enumerate(rels, 1):
+        shot(d, key, s, float(t), rel, f"screen {t}")
+    cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0)
+    first = pack_files(files)[0]
+    damage(d / rels[0])
+    s.delete_captures([3])                        # a deleted screenshot: its pack is built anew
+    (d / rels[2]).unlink()
+    for day in range(1, 4):
+        cloud.cloud_backup(s, d, d / "screenmemory.db", Settings(), now=T0 + day * DAY)
+    assert packs.uploaded(s)[rels[0]] == first and first in files
+    s.close()
+    new = tmp_path / "new"
+    assert cloud.restore(new, "tok", "url", Settings())["screenshots"] == 2
+    assert decrypt_bytes(key, (new / rels[0]).read_bytes()) == picture()
