@@ -43,9 +43,9 @@ def beta(monkeypatch, tmp_path):
 def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypatch):
     _, client = beta
 
-    def probe(*check, billing=True):
+    def probe(*check, billing=True, reload=False):
         """Ready but for these settings, which it names."""
-        assert client.get(PROBE).json() == {"beta": True, "stripe_test": True, "billing_ready": billing,
+        assert client.get(PROBE).json() == {"beta": True, "stripe_test": True, "billing_ready": billing, "reload": reload,
                                             "full_checkout_ready": not check, "check": list(check)}
 
     def know(products):
@@ -81,6 +81,11 @@ def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypat
         monkeypatch.setenv("RELAY_CREDIT_PACKS", json.dumps(wrong))
         assert "RELAY_CREDIT_PACKS" in client.get(PROBE).json()["check"]
     monkeypatch.setenv("RELAY_CREDIT_PACKS", json.dumps(packs))
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "ON")
+    probe("RELAY_CREDIT_RELOAD")
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "on")
+    probe(reload=True)
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "")
     # The bigger sizes of Max may be missing, but never half set up.
     bigger = ("max200", "max200_year", "max500", "max500_year")
     for i, name in enumerate(bigger):
@@ -121,15 +126,17 @@ def test_live_or_unknown_key_cannot_read_write_delete_or_advertise_links(beta, m
     monkeypatch.setenv("STRIPE_SECRET_KEY", key)
     monkeypatch.setenv("RELAY_CHECKOUT_URL", "https://buy.stripe.com/test_demo")
     monkeypatch.setenv("RELAY_INTRO_COUPON", "discount")
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "on")
     for call in (lambda: r.stripe_get("prices"), lambda: r.stripe_api("checkout/sessions", {}),
                  lambda: r.stripe_api("subscriptions/sub_mock", {}, "DELETE")):
         with pytest.raises(r.HTTPException) as err:
             call()
         assert err.value.status_code == 503
-    assert not r.billing()["checkout"] and not r.billing()["intro"]
+    assert not r.billing()["checkout"] and not r.billing()["intro"] and not r.billing()["reload"]
     probe = client.get(PROBE).json()
     assert probe.pop("check")[0] == "STRIPE_SECRET_KEY"
-    assert probe == {"beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False}
+    assert probe == {"beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False,
+                     "reload": False}
 
 
 def test_config_separates_recurring_rates_from_upgrade_invoices(beta, monkeypatch):
