@@ -7195,6 +7195,7 @@ function paintWebButtons() {
 const autoWeb = () => !!me?.signed_in && Array.isArray(me.features) && me.features.includes("auto_web");
 const webOn = () => pref("webMode", "auto") !== "off";
 const chatWeb = () => chatAnswers()?.web ?? webOn();
+const chatModel = () => (pj ? chatAnswers().model : $("model").value) || "auto";
 function webAbout() {
   if (!webOn()) return localPrice(
     "Web is off. The AI answers from your own records and what it already knows.\nClick to turn it on.",
@@ -7719,7 +7720,7 @@ function renderChat(typed, still) {
   $("cWeb").onclick = pj ? () => setChat({ web: !chatAnswers().web }) : toggleWebSearch;
   paintWebButtons();
   $("cAttach").onclick = () => $("file").click();
-  $("cModelBtn").onclick = () => modelMenu($("cModelBtn"), pj && { now: chatAnswers().model || "auto", pick: id => setChat({ model: id === "auto" ? "" : id }) });
+  $("cModelBtn").onclick = () => modelMenu($("cModelBtn"), pj && { now: chatModel(), pick: id => setChat({ model: id === "auto" ? "" : id }) });
   paintModel();
   showAttached();
   $("cNew").onclick = () => { if (blockAI()) return; stopSpeaking(); newChat(); renderChat(); };
@@ -7813,7 +7814,7 @@ function putMore(wait, added) {
 async function addMore(q, now) {
   if (blockAI() || noNet()) return;
   const cid = chatId, mine = thread, att = attachment, more = { q, att: att?.name }, wait = thread.find(x => x.pending); if (!wait) return;
-  const body = { c: cid, text: q, attach: att || undefined, now, model: chatAnswers()?.model || $("model").value || "auto",
+  const body = { c: cid, text: q, attach: att || undefined, now, model: chatModel(),
     web: autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off" };
   attachment = null; showAttached(); emptyComposer(cid, q);
   putMore(wait, [...wait.added || [], more]);
@@ -8240,7 +8241,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
   if (fromTop || fromQuick) leaveProject();
   if (fromTop) { newChat(); setPage("chats"); }
   const cid = chatId, mine = thread, project = projId();    // this chat, even if you open another one
-  const web = autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off", model = chatAnswers()?.model || $("model").value || "auto";
+  const web = autoWeb() && chatWeb() && !declinesWeb(q) ? "auto" : "off", model = chatModel();
   if (asking[cid]) return;
   asking[cid] = true;                                       // before the first wait: Enter twice asks once
   $("q").value = "";
@@ -8551,7 +8552,7 @@ function wireProjFiles(box) {
   box.ondrop = e => { if (e.dataTransfer?.files.length) { e.preventDefault(); e.stopPropagation(); addProjFiles([...e.dataTransfer.files]).catch(showErr); } };
   box.onclick = async e => {
     const b = e.target.closest("[data-act]"), f = pj.files.find(x => x.id === b?.closest(".pjrow").dataset.id); if (!f) return;
-    if (b.dataset.act === "drop") { if (await projSend("drop", { item: f.id })) { renderChat(); if (f.text != null) toastLink(t("tdDeleted"), t("tdUndo"), async () => { if (await projSend("file", { set: f })) renderChat(); }); } return; }
+    if (b.dataset.act === "drop") { if (await projSend("drop", { item: f.id })) { renderChat(); toastLink(t("tdDeleted"), t("tdUndo"), async () => { if (await projSend("file", { set: f })) renderChat(); }); } return; }
     if (f.text != null) return projNote(f);
     const there = (await api("/api/uploads")).items.find(x => x.name === f.name && Math.round(x.ts) === f.ts && x.disk);
     if (!there) return toast(t("fMissing"));
@@ -14764,7 +14765,7 @@ function paintModel() {
   const id = sel.value || "auto";
   const mod = ((me && me.models) || []).find(x => x.id === id) || { id };
   const name = modelName(id);
-  document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = pj && el.closest("#cModelBtn") ? modelName(chatAnswers().model || "auto") : name; });
+  document.querySelectorAll("[data-modelname]").forEach(el => { el.textContent = pj && el.closest("#cModelBtn") ? modelName(chatModel()) : name; });
   const tip = modelLabel(mod);
   for (const b of [$("modelBtn"), $("cModelBtn")]) if (b) b.title = tip;
 }
