@@ -38,12 +38,15 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   are included for 30 days from the claim, independent of Credits. Pick Haiku, Flash-Lite or Sonnet
   in Ask and Chat. Only Pro and Max can change the diary model.
   New Gift, Pro and Max plans include up to 2, 6 and 12 AI organization runs per
-  day respectively, shared across updates and subject to a daily cost budget.
+  day respectively (24 or 48 on the bigger sizes of Max), shared across updates and
+  subject to a daily cost budget.
   Earlier gifts and uninterrupted renewals on the same plan and cycle keep their original limits.
   New limits apply upon resubscribing or switching plans or billing cycles. Extra Credits do not raise these limits.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
   Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits).
-  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Max monthly US$100 (60,000 Credits).
+  Annual prepayment: Pro US$179.88 ($14.99/month). Max has 7x the Credits of Pro for US$100/month or US$1,068/year.
+  Where Settings > Subscription offers them, bigger sizes of Max have 15x for US$200 or US$2,136 and 40x for US$500
+  or US$5,340. Every size has the same features. The bigger ones only add Credits and AI updates.
   Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
   Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
   13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.

@@ -17,12 +17,12 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 ## 2. 创建隔离的 Stripe 沙盒
 
 1. 使用独立的 Stripe 沙盒、测试邮箱、临时 Firestore 项目、独立的 relay 和 Webhook secret。不要让正式站点指向测试数据库。测试客户端使用独立的 DESKMEMORY_HOME，核实 settings.json 的 ai_relay_url 和实际登录服务器。不要贴出任何密钥或完整付款链接。
-2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对四个订阅价格 ID 与对应链接一致。
-3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。
+2. 创建美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对四个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
+3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
 4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填正常月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后 16.99。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
 5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
-6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
+6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。Max 每一档分开配置，更大的两档用 RELAY_MAX200_PORTAL_CONFIG 和 RELAY_MAX500_PORTAL_CONFIG。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
 7. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
 
 ### 新人礼包（购买订阅前）
@@ -63,6 +63,7 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 | Pro 升 Max | 在已付费 Pro 当期中途，分别测试月转月、月转年、年转月、年转年 | Pro 月付按剩余已付费时间抵扣，年付只抵尚未开始的完整订阅月。先看应付金额，返回不扣费。确认后沿用同一订阅 ID，按确认时刻重算一个月或一年，核对扣款、发票起止和下次续费日。账单付清才切换 |
 | 验证与拒付 | 触发额外验证，测试付款失败、验证过期、网络超时和重复点击 | 未付保留原 Pro 到期日和权益，继续付款使用同一账单。验证过期可重试。付款成功后重放旧发票不得回退套餐 |
 | Max 降 Pro | 同样覆盖四种周期，预约后再撤销一次，并模拟撤销失败 | 当下保留 Max 且无新扣款。撤销成功才清除预约。到原 Max 实际期末，首张 Pro 发票付清才开通 Pro。不能把续费宽限期加到切换日 |
+| Max 换档 | 分别从 Pro、Max 100 升到 200 和 500，再从 500 预约降到 200、100 和 Pro。降到 200 生效后，再预约降到 Pro。200 或 500 月付改年付 | 升档立即生效，本月已用点数带过去。降档到期才换，新的一期点数从零开始。月付改年付也沿用本月已用点数。发票金额、`max_size` 和点数上限一致 |
 | 停止续费 | 确认后立即刷新，再从门户恢复 | 状态与 Stripe 一致，已付费时长不变 |
 | 余额与退款 | 订阅到期后用加购余额提问。模拟重复下单并让退款第一次失败 | 余额仍可用于基础模型，不解锁订阅权益。退款未确认时显示处理中。核对 Stripe 重试、告警和账单，确认只退一次 |
 | 重投 | 购买一笔 5 美元点数包，重发同一测试通知，重启服务再重发 | 总共只增加 3000，核对会话、发票、事件与余额。另购第二笔应再加 3000 |
@@ -84,6 +85,8 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 在 Windows 和 macOS 上都核对升级前的报价、成功弹窗和「设置 → 订阅 → 账单余额与抵扣明细」。用首行月付示例验证，重启后应能看到升级时剩余 64.89 美元。若无其他交易，下一张 100 美元账单抵扣后应付 35.11 美元。点「刷新」，当前可用余额应为零，最近一次升级记录仍显示当时的 64.89 美元。AI 点数单独显示。查询失败应提示重试，不能显示为零。只有新版确认的年付升级才生成这条历史记录，旧发票可从「管理订阅」查看。
 
 在本地固定服务端时钟验证跨月确认。假设年付从 2027-01-31 12:00:00 UTC 开始，2 月 28 日 11:59:59 预览升 Max 月付，12:00:00 再确认。两次应付都为零，但抵扣额已变，旧报价应失效，要求重新确认且不生成账单。下一个订阅月从 3 月 31 日 12:00:00 开始。短月只影响当月，闰年二月使用 29 日。仅推进 Stripe 测试时钟不会改变服务端时间。
+
+Max 年付升到更大的一档，用同样的方法计算。例如 Max 100 年付 1068，购买后一天升 Max 200 年付，剩余 11 个完整月，抵扣 979.00，应付 1157.00。
 
 [Stripe 测试说明](https://docs.stripe.com/testing) · [支付状态](https://docs.stripe.com/api/checkout/sessions/object) · [回调重投](https://docs.stripe.com/webhooks)
 
