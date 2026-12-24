@@ -3785,12 +3785,14 @@ class Api:
         return (f"[Attached file: {str(attach.get('name', 'file'))[:80]}]\n" + str(attach["text"])[:ATTACH_CHARS]
                 if attach and attach.get("text") else "")
 
+    _turn_no = itertools.count()     # a turn is known by its time, and the clock of Windows moves in steps of 16 ms
+
     def _new_turn(self, question: str, attach: dict | None) -> dict:
         """An attached text file stays with the chat, the way the AI gets it (redacted)."""
         from . import addresses
         links, text = {}, self._attached(attach)
         addresses.hide(text, links)
-        return {"q": question, "att": (attach or {}).get("name", ""), "ts": time.time(),
+        return {"q": question, "att": (attach or {}).get("name", ""), "ts": time.time() + next(self._turn_no) * 1e-6,
                 **({"file": addresses.Addresses().given(text)} if text else {}),
                 **({"links": list(links.values())[:200]} if links else {})}
 

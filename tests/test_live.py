@@ -290,7 +290,11 @@ def test_stopping_with_more_on_its_way(desk):
     assert turn["added"] == [{"q": "And dinner?", "att": ""}] and len(desk.relay.calls) == 1
 
 
-def test_typed_right_after_stopping(desk, monkeypatch):
+@pytest.mark.parametrize("clock", ["goes on", "stands still"])      # on Windows it moves in steps of 16 ms
+def test_typed_right_after_stopping(desk, monkeypatch, clock):
+    if clock == "stands still":
+        now = time.time()
+        monkeypatch.setattr(time, "time", lambda: now)
     desk.relay.knows = False                       # the server's reply takes a while
     monkeypatch.setattr(live, "PATIENCE", 5)
     desk.relay.replies = [desk.relay.held(says("At noon, or", 4, stopped=True)), says("At seven.")]
