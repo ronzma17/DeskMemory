@@ -114,6 +114,7 @@ def reply(*content, **usage):
 
 THOUGHT = {"type": "thinking", "thinking": "", "signature": "abc"}
 USE = {"type": "tool_use", "id": "t1", "name": "search_screen", "input": {"query": "x"}}
+SWITCH = {"type": "fallback", "from": {"model": OPUS}, "to": {"model": "claude-opus-5"}}
 
 
 def test_claudes_thinking_comes_back_with_its_call():
@@ -136,8 +137,27 @@ def test_claudes_thinking_comes_back_with_its_call():
         assert anthropic.to_messages(OPUS, sent)["messages"][1]["content"][0] == USE
     assert "thoughtSignature" not in str(anthropic.from_message(reply(THOUGHT, USE)))
     # After a switch inside Claude the new model can't use the thinking of the old one.
-    switched = reply({"type": "fallback", "from": {"model": OPUS}, "to": {"model": "claude-opus-5"}}, THOUGHT, USE)
-    assert "thoughtSignature" not in str(anthropic.from_message(switched, carry=True))
+    assert "thoughtSignature" not in str(anthropic.from_message(reply(SWITCH, THOUGHT, USE), carry=True))
+
+
+def test_another_model_goes_on_in_the_middle_of_an_answer():
+    """Claude's filters can cut an answer off while it is being written. What the first model had said stays, what it
+    had asked for doesn't, and both are paid for."""
+    first = {"type": "message", "model": OPUS, "input_tokens": 30, "output_tokens": 200, "cache_read_input_tokens": 9000,
+             "cache_creation_input_tokens": 500, "cache_creation": {"ephemeral_1h_input_tokens": 400}}
+    last = {"type": "fallback_message", "model": "claude-opus-5", "input_tokens": 230, "output_tokens": 70,
+            "cache_read_input_tokens": 9500}
+    counts = {k: v for k, v in last.items() if k not in ("type", "model")}
+    message = {"content": [{"type": "text", "text": "At "}, THOUGHT, USE, SWITCH, {"type": "text", "text": "noon."}],
+               "stop_reason": "end_turn", "usage": {**counts, "iterations": [first, last]}}
+    out = anthropic.from_message(message, carry=True)
+    assert out["candidates"][0]["content"]["parts"] == [{"text": "At "}, {"text": "noon."}]
+    assert out["usageMetadata"] == {"promptTokenCount": 30 + 230 + 9000 + 9500 + 500, "cachedContentTokenCount": 18500,
+                                    "cacheWriteTokenCount": 500, "cacheHourTokenCount": 400, "candidatesTokenCount": 270}
+    # It hadn't written anything yet, or it wasn't even asked: then only the one that answered is paid for.
+    for tries in ([dict(first, output_tokens=0), last], [last], [dict(last, type="message")] * 2):
+        only = anthropic.from_message(dict(message, usage={**counts, "iterations": tries}))["usageMetadata"]
+        assert (only["promptTokenCount"], only["candidatesTokenCount"]) == (230 + 9500, 70)
 
 
 def test_claude_answers_without_the_extras_when_it_refuses_them(monkeypatch, capsys):

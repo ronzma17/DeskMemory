@@ -150,20 +150,26 @@ def from_message(msg: dict, *, carry: bool = False) -> dict:
             parts.append(calls[-1])
         elif kind in ("thinking", "redacted_thinking"):
             thoughts.append((len(calls), b))
-        elif kind == "fallback":               # another model took over here, and can't use the thinking before it
-            carry = False
+        elif kind == "fallback":               # another model went on here. It knows only the text before it
+            parts, calls, carry = [p for p in parts if "text" in p], [], False
     if carry and calls and thoughts:
         calls[0]["thoughtSignature"] = CARRIED + json.dumps(thoughts, separators=(",", ":"))
     if not parts:
         parts = [{"text": ""}]
-    u = msg.get("usage") or {}
-    read, write = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
-    hour = int((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0)
+    usage = msg.get("usage") or {}
+    tries, used = usage.get("iterations") or [], [usage]
+    if any(t.get("type") == "fallback_message" for t in tries):
+        used += [t for t in tries[:-1] if t.get("output_tokens")]       # `usage` is only that of the last model
+
+    def total(field):
+        return sum(int(u.get(field) or 0) for u in used)
+    read, write = total("cache_read_input_tokens"), total("cache_creation_input_tokens")
+    hour = sum(int((u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0) for u in used)
     return {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": msg.get("stop_reason", "")}],
-            "usageMetadata": {"promptTokenCount": int(u.get("input_tokens") or 0) + read + write,
+            "usageMetadata": {"promptTokenCount": total("input_tokens") + read + write,
                               "cachedContentTokenCount": read, "cacheWriteTokenCount": write,
                               **({"cacheHourTokenCount": hour} if hour else {}),
-                              "candidatesTokenCount": int(u.get("output_tokens") or 0)}}
+                              "candidatesTokenCount": total("output_tokens")}}
 
 
 def count_tokens(model: str, body: dict, key: str) -> int | None:
