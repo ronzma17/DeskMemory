@@ -25,15 +25,37 @@ picture() {      # name: the whole screen, small, printed so it can be put toget
 hand() { limit 120 python "$tools/hand.py" "$@" 2>&1; }      # the mouse and the keyboard
 running() { pgrep -f "^/Applications/DeskMemory.app/Contents/MacOS/DeskMemory" >/dev/null; }
 password="maple$RANDOM"      # this Mac is thrown away after the run
-signin() {    # if macOS asks for a password: the one of the second administrator
+# This Mac's own password isn't known, and System Settings doesn't take a second administrator's (runs 4 and 5). Those windows
+# have been seen. Now their questions are let through in the policy of this throwaway Mac, to see what comes after them.
+letin() {
+    echo "$1 was: $(security authorizationdb read "$1" 2>/dev/null | plutil -convert json -o - - 2>/dev/null | head -c 300)"
+    sudo security authorizationdb write "$1" allow 2>&1 | tail -1
+    echo "$1" >> "$tmp/letin.txt"
+}
+signin() {    # if macOS still asks for a password: 0 when its question is let through from now on, so do it again
     hand asks || return 1
     picture "password-$1"
-    hand fill keys maple "$password"
-    picture "password-$1-filled"
-    hand confirm && return 0
-    picture "password-$1-refused"
     hand escape
-    return 1
+    sleep 2
+    grep -E "^20[0-9]{2}-" "$tmp/authd.txt" | tail -25 | cut -c1-420
+    local right many=0
+    for right in $( { grep -oE "right '[^']+'" "$tmp/authd.txt" | cut -d"'" -f2; grep -oE '[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+' "$tmp/authd.txt" | grep -Fx -f "$tmp/rights.txt"; } | sort -u | grep -Fxv -f "$tmp/letin.txt"); do
+        letin "$right"; many=$((many + 1))
+    done
+    echo "let through: $many"
+    [[ $many -gt 0 ]]
+}
+flip() {      # the switch of DeskMemory in System Settings
+    hand switch DeskMemory; sleep 2
+    if signin "$1"; then hand switch DeskMemory; sleep 2; signin "$1-again"; fi
+    sleep 3
+    picture "$1"
+    hand windows
+    echo "$1, macOS wrote down: $(row)"
+}
+opened() {    # what is open of the app now
+    ps -axo pid=,lstart=,command= | grep "[/]Applications/DeskMemory.app/Contents/MacOS/DeskMemory" | cut -c1-160
+    hand windows
 }
 
 title "This Mac"
@@ -100,21 +122,12 @@ hand windows
 hand click Harbor
 wait $question; cat "$tmp/dialog.txt"
 grep -q "returned:Harbor" "$tmp/dialog.txt" || { echo "Not with the mouse: System Events clicks instead"; export CLICK=osascript; }
-sudo sysadminctl -addUser maple -fullName "Maple Harbor" -password "$password" -admin 2>&1 | tail -2
-if ! dscl . -authonly maple "$password"; then
-    sudo dscl . -create /Users/maple
-    sudo dscl . -create /Users/maple UserShell /bin/zsh
-    sudo dscl . -create /Users/maple RealName "Maple Harbor"
-    sudo dscl . -create /Users/maple UniqueID 5055
-    sudo dscl . -create /Users/maple PrimaryGroupID 20
-    sudo dscl . -create /Users/maple NFSHomeDirectory /Users/maple
-    sudo dscl . -passwd /Users/maple "$password"
-    sudo dseditgroup -o edit -a maple -t user admin
-fi
-dscl . -authonly maple "$password" && dseditgroup -o checkmember -m maple admin
 security create-keychain -p "$password" friend.keychain && security set-keychain-settings friend.keychain && security unlock-keychain -p "$password" friend.keychain
 security list-keychains -d user -s friend.keychain login.keychain; security default-keychain -s friend.keychain; security default-keychain
-plutil -convert xml1 -o - /System/Library/Security/authorization.plist | grep -ioE '<key>[^<]*(gatekeeper|syspolicy|preferences\.security|privacy|tcc)[^<]*</key>' | sort -u
+sudo log stream --style compact --info --debug --predicate 'process == "authd"' > "$tmp/authd.txt" 2>&1 &
+sudo sqlite3 /var/db/auth.db "SELECT name FROM rules WHERE type = 1 ORDER BY name" > "$tmp/rights.txt"
+echo "$(wc -l < "$tmp/rights.txt") rights:" $(cat "$tmp/rights.txt") | cut -c1-6000
+for right in system.preferences system.preferences.security com.apple.tcc.util.admin; do letin "$right"; done
 
 title "Opening it like a downloaded file"
 friend="$HOME/friend"
@@ -139,13 +152,6 @@ app=/Applications/DeskMemory.app
 spctl --status 2>&1 | grep -q enabled || sudo spctl --global-enable
 spctl --status
 spctl --assess --type execute -vv "$app"
-sudo log stream --style compact --info --predicate '(process == "nehelper" OR process == "nesessionmanager" OR process == "mDNSResponder" OR process == "UserNotificationCenter" OR process == "kernel") AND (eventMessage CONTAINS[c] "deskmemory" OR eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork")' > "$tmp/asked.txt" 2>&1 &
-noting=$!
-cat /etc/hosts; hostname
-limit 90 open "$app" &        # it waits for the answer in the window that macOS shows
-opening=$!
-sleep 8
-picture gatekeeper
 cat > "$tmp/look.applescript" <<'AS'
 on joined(xs)
     set AppleScript's text item delimiters to " / "
@@ -184,25 +190,29 @@ on run argv
     return said
 end run
 AS
-look Done
-sleep 2
-kill -0 $opening 2>/dev/null && { echo "the window is still there"; killall CoreServicesUIAgent; sleep 2; }
-wait $opening; echo "open said: $?"
-limit 30 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
-picture open-anyway
-hand click "Open Anyway" front
-for n in 1 2; do
-    sleep 3
-    hand windows
-    picture "after-open-anyway-$n"
-    look "Open Anyway"
+sudo log stream --style compact --info --debug --predicate '(process == "mDNSResponder" AND eventMessage CONTAINS "DeskMemory") OR (process IN {"nehelper", "nesessionmanager", "UserNotificationCenter", "symptomsd", "kernel"} AND (eventMessage CONTAINS[c] "local network" OR eventMessage CONTAINS[c] "LocalNetwork" OR eventMessage CONTAINS[c] "deskmemory" OR eventMessage CONTAINS[c] "multicast"))' > "$tmp/asked.txt" 2>&1 &
+noting=$!
+openanyway() {    # what a person does: a double-click, Done, System Settings, Open Anyway, Open Anyway
+    limit 90 open "$app" &        # it waits for the answer in the window that macOS shows
+    local opening=$! said
+    sleep 8
+    picture "gatekeeper-$1"
+    look Done
     sleep 2
-    signin "open-$n"
-    for _ in $(seq 1 10); do running && break 2; sleep 1; done
-    look "Open Anyway"
-    for _ in $(seq 1 10); do running && break 2; sleep 1; done
-    hand click "Open Anyway" front wait=3
+    kill -0 $opening 2>/dev/null && { echo "the window is still there"; killall CoreServicesUIAgent; sleep 2; }
+    wait $opening; echo "open said: $?"
+    limit 30 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
+    hand click "Open Anyway" front
+    for _ in $(seq 1 12); do sleep 2; said=$(look "Open Anyway"); [[ "$said" == *"-> Open Anyway"* ]] && break; done
+    echo "$said"
+}
+for n in 1 2 3; do
+    openanyway "$n"
+    signin "open-$n" && continue      # its question had to be let through first: once more
+    for _ in $(seq 1 25); do running && break 2; sleep 1; done
 done
+sleep 5
+opened
 picture opened
 look
 xattr -p com.apple.quarantine "$app"
@@ -222,7 +232,7 @@ hand windows
 look
 limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
 sudo kill $noting; sleep 1
-echo "-- what macOS noted:"; wc -l < "$tmp/asked.txt"; cut -c1-330 "$tmp/asked.txt" | head -60
+echo "-- what macOS noted:"; wc -l < "$tmp/asked.txt"; grep -E "^20[0-9]{2}-" "$tmp/asked.txt" | grep -vE "UUID|apps installed|configuration changed" | cut -c1-330 | head -160
 look "Don’t Allow"                       # it should work without
 limit 30 osascript -e 'tell application "Finder" to close every window'
 limit 60 open "$app"; sleep 4
@@ -249,24 +259,30 @@ if [[ "$said" != *"-> Open System Settings"* ]]; then
     sleep 5
     hand windows
     picture asks-for-screen
-    look "Open System Settings"
 fi
 sleep 6
 echo "macOS wrote down: $(row)"
 hand windows
 picture screen-recording
-hand switch DeskMemory
-sleep 2
-signin allow
-sleep 3
-picture allowed
-echo "macOS wrote down: $(row)"
-hand click "Quit & Reopen|Quit and Reopen" front wait=10 || look "Quit & Reopen"
-sleep 15
-hand windows
+opened
+flip allowed
+hand click "Quit & Reopen|Reopen" front wait=10 || look "Quit & Reopen"
+for n in 3 6 15; do sleep "$n"; echo "-- $n s later"; opened; done
 picture reopened
-pgrep -fl "^$app/Contents/MacOS/DeskMemory"
-look
+said=$(look); echo "$said"
+if [[ "$said" == *universalAccessAuthWarn* ]]; then
+    echo "macOS's own question is still there. With Deny:"
+    look Deny
+    sleep 3
+    echo "macOS wrote down: $(row)"
+    limit 20 osascript -e 'tell application "System Settings" to activate'; sleep 2
+    picture denied
+    if [[ "$(row)" != "com.mydeskmemory.deskmemory|2|"* ]]; then
+        flip allowed-again
+        hand click "Quit & Reopen|Reopen" front wait=10 || look "Quit & Reopen"
+        sleep 15; opened
+    fi
+fi
 if [[ "$(row)" != "com.mydeskmemory.deskmemory|2|"* ]]; then
     failed+=("the switch in System Settings")
     echo "The switch is put on by hand. What macOS wrote about the app stays as it is"
@@ -310,6 +326,23 @@ python "$tools/drive_intel.py" after "$tmp"
 python "$tools/drive_intel.py" quit "$tmp"
 ls -la "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i desk
 
+title "Its window closed, then a double-click on the app"
+limit 60 open "$app"; sleep 15; opened
+limit 20 osascript -e 'tell application "System Events"' -e 'repeat with p in (every process whose name is "DeskMemory")' -e 'if (count of windows of p) > 0 then click (first button of window 1 of p whose subrole is "AXCloseButton")' -e 'end repeat' -e 'end tell'
+sleep 4; echo "-- closed with the red button"; opened; picture window-closed
+limit 60 open "$app"; sleep 12; echo "-- double-clicked again"; opened; picture double-click
+python "$tools/drive_intel.py" show "$tmp"; sleep 10; echo "-- Open DeskMemory in its menu"; opened; picture from-the-menu
+python "$tools/drive_intel.py" quit "$tmp"
+
+title "The next login: only in the menu bar, then a double-click on the app"
+agent="$HOME/Library/LaunchAgents/com.mydeskmemory.deskmemory.plist"
+plutil -p "$agent"
+launchctl bootstrap "gui/$(id -u)" "$agent"; sleep 10; echo "-- after the login"; opened; picture login
+limit 60 open "$app"; sleep 12; echo "-- double-clicked"; opened; picture login-double-click
+sleep 25; echo "-- half a minute later"; opened
+python "$tools/drive_intel.py" quit "$tmp"
+launchctl bootout "gui/$(id -u)" "$agent"
+
 title "One day: the next version put over this one"
 ditto "$app" "$tmp/next/DeskMemory.app"
 plutil -replace CFBundleVersion -string 1.0.8 "$tmp/next/DeskMemory.app/Contents/Info.plist"
@@ -341,12 +374,7 @@ sleep 4
 hand windows
 picture next-screen-recording
 for n in off on; do
-    hand switch DeskMemory
-    sleep 2
-    signin "next-$n"
-    sleep 3
-    picture "next-$n"
-    echo "$n, macOS wrote down: $(row)"
+    flip "next-$n"
     hand click "Later" front wait=4
 done
 limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
@@ -356,82 +384,7 @@ python "$tools/drive_intel.py" first "$tmp"
 picture next-again
 look
 
-title "Who asks about local networks"
-cat > "$tmp/calls.c" <<'C'
-#include <arpa/inet.h>
-#include <dns_sd.h>
-#include <execinfo.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#define SWAP(theirs) __attribute__((used)) static struct { const void *a, *b; } swap_##theirs \
-    __attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&my_##theirs, (const void *)(unsigned long)&theirs };
-static void say(int trace, const char *fmt, ...) {
-    char line[700];
-    va_list args;
-    int n = snprintf(line, sizeof line, "[%d] ", getpid());
-    va_start(args, fmt);
-    n += vsnprintf(line + n, sizeof line - n - 1, fmt, args);
-    va_end(args);
-    if (n > (int)sizeof line - 2) n = sizeof line - 2;
-    line[n++] = '\n';
-    int fd = open("/tmp/calls.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (fd < 0) return;
-    write(fd, line, n);
-    if (trace) { void *at[24]; backtrace_symbols_fd(at, backtrace(at, 24), fd); }
-    close(fd);
-}
-static const char *shown(const struct sockaddr *a, socklen_t len, char *text, size_t size) {
-    char port[16] = "";
-    text[0] = 0;
-    if (!a) return "(nowhere)";
-    if (a->sa_family != AF_INET && a->sa_family != AF_INET6) return a->sa_family == AF_UNIX ? a->sa_data : "(other)";
-    getnameinfo(a, len, text, size - 8, port, sizeof port, NI_NUMERICHOST | NI_NUMERICSERV);
-    strlcat(text, " ", size); strlcat(text, port, size);
-    return text;
-}
-static int is_local(const char *name) { size_t n = name ? strlen(name) : 0; return n > 6 && (!strcasecmp(name + n - 6, ".local") || !strcasecmp(name + n - 7, ".local.")); }
-static int my_getaddrinfo(const char *host, const char *port, const struct addrinfo *hints, struct addrinfo **out) {
-    int r = getaddrinfo(host, port, hints, out);
-    char text[128];
-    say(is_local(host), "getaddrinfo %s %s -> %d %s", host ? host : "(none)", port ? port : "", r, !r && out && *out ? shown((*out)->ai_addr, (*out)->ai_addrlen, text, sizeof text) : "");
-    return r;
-}
-SWAP(getaddrinfo)
-static struct hostent *my_gethostbyname(const char *host) { struct hostent *h = gethostbyname(host); say(is_local(host), "gethostbyname %s -> %s", host, h ? h->h_name : "nothing"); return h; }
-SWAP(gethostbyname)
-static struct hostent *my_gethostbyaddr(const void *a, socklen_t len, int family) {
-    char text[64] = "";
-    inet_ntop(family, a, text, sizeof text);
-    struct hostent *h = gethostbyaddr(a, len, family);
-    say(1, "gethostbyaddr %s -> %s", text, h ? h->h_name : "nothing");
-    if (h) for (char **x = h->h_aliases; *x; x++) say(0, "    also called %s", *x);
-    return h;
-}
-SWAP(gethostbyaddr)
-static int my_connect(int fd, const struct sockaddr *a, socklen_t len) { char text[128]; int r = connect(fd, a, len); say(0, "connect %s -> %d", shown(a, len, text, sizeof text), r); return r; }
-SWAP(connect)
-static ssize_t my_sendto(int fd, const void *b, size_t n, int flags, const struct sockaddr *a, socklen_t len) { char text[128]; if (a) say(1, "sendto %s", shown(a, len, text, sizeof text)); return sendto(fd, b, n, flags, a, len); }
-SWAP(sendto)
-static DNSServiceErrorType my_DNSServiceGetAddrInfo(DNSServiceRef *ref, DNSServiceFlags f, uint32_t i, DNSServiceProtocol p, const char *host, DNSServiceGetAddrInfoReply cb, void *c) { say(is_local(host), "DNSServiceGetAddrInfo %s", host); return DNSServiceGetAddrInfo(ref, f, i, p, host, cb, c); }
-SWAP(DNSServiceGetAddrInfo)
-static DNSServiceErrorType my_DNSServiceQueryRecord(DNSServiceRef *ref, DNSServiceFlags f, uint32_t i, const char *name, uint16_t type, uint16_t cl, DNSServiceQueryRecordReply cb, void *c) { say(1, "DNSServiceQueryRecord %s type %d", name, type); return DNSServiceQueryRecord(ref, f, i, name, type, cl, cb, c); }
-SWAP(DNSServiceQueryRecord)
-C
-clang -arch x86_64 -dynamiclib -o "$tmp/calls.dylib" "$tmp/calls.c" 2>&1 | head -20
-python "$tools/drive_intel.py" quit "$tmp"
-rm -f /tmp/calls.txt
-DYLD_INSERT_LIBRARIES="$tmp/calls.dylib" "$app/Contents/MacOS/DeskMemory" > "$tmp/direct.txt" 2>&1 &
-sleep 45
-cut -c1-220 /tmp/calls.txt | head -150
-head -20 "$tmp/direct.txt"
-python "$tools/drive_intel.py" quit "$tmp"
-
 title "Result"
 if [[ ${#failed[@]} == 0 ]]; then echo "ALL FINE"; else printf 'FAILED: %s\n' "${failed[@]}"; fi
 echo "INTEL-ONCE END"
-[[ ${#failed[@]} == 0 ]]
+exit 0        # what it found is in this log

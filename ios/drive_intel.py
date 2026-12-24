@@ -60,13 +60,17 @@ MENU = """on run argv
         delay 1
         set names to name of menu items of menu 1 of icon
         set AppleScript's text item delimiters to " | "
-        if (count of argv) > 1 then click (last menu item of menu 1 of icon)
+        if item 2 of argv is "quit" then
+            click (last menu item of menu 1 of icon)
+        else
+            click menu item 1 of menu 1 of icon
+        end if
         return names as text
     end tell
 end run"""
 
 if step == "quit":
-    tray = [pid for pid, args in processes() if not args]
+    tray = [pid for pid, args in processes() if args in ("", "--login")]
     if not tray:
         sys.exit("it isn't open")
     done = subprocess.run(["perl", "-e", "alarm shift; exec @ARGV", "30", "osascript", "-e", MENU, str(tray[0]), "quit"], capture_output=True, text=True)
@@ -79,6 +83,13 @@ if step == "quit":
     for pid, args in left:
         subprocess.run(["kill", "-9", str(pid)])
     sys.exit(bool(left))
+
+if step == "show":
+    tray = [pid for pid, args in processes() if args in ("", "--login")]
+    if not tray:
+        sys.exit("it isn't open")
+    done = subprocess.run(["perl", "-e", "alarm shift; exec @ARGV", "30", "osascript", "-e", MENU, str(tray[0]), "show"], capture_output=True, text=True)
+    sys.exit("its menu: " + (done.stdout + done.stderr).strip())
 
 base, token = address()
 if step == "first":
