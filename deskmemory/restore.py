@@ -23,13 +23,13 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import accounts, busy, consent, outside
+from . import accounts, busy, connect, consent, outside
 
 READY = "RESTORE_READY"
 DONE = "restored.json"
 # this PC's own things, copied into the restored folder: still signed in, same app lock
 KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "applock.json", consent.FILE,
-             *(accounts.FILE.format(x) for x in outside.ACCOUNTS))
+             *(accounts.FILE.format(x) for x in outside.ACCOUNTS), connect.FILE)
 
 
 def pending_dir(data_dir: Path) -> Path:

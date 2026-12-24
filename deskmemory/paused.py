@@ -67,6 +67,18 @@ class PausedAsks:
         if isinstance(uid, str) and re.fullmatch(r"[a-f0-9]{32}", uid):
             (self.folder / (uid + ".enc")).unlink(missing_ok=True)
 
+    def forget_app(self, key, conn):
+        """Drop those that hold something from an app the user has disconnected (connect.py)."""
+        self.generation += 1                       # one that is about to be saved, too
+        for path in self.folder.glob("*.enc"):
+            try:
+                state = json.loads(decrypt_bytes(subkey(key, "ask-checkpoint"), path.read_bytes()))
+                apps = ((state["checkpoint"] or {}).get("answer") or {}).get("apps") or []
+            except (OSError, KeyError, TypeError, InvalidTag, ValueError):
+                continue
+            if any(x["c"] == conn for x in apps):
+                path.unlink(missing_ok=True)
+
     def load(self, key, uid, owner, chat):
         if not owner or not isinstance(uid, str) or not re.fullmatch(r"[a-f0-9]{32}", uid):
             return None

@@ -87,8 +87,9 @@ class Server:
         return socket.create_connection(("127.0.0.1", self.port), seconds)
 
     def close(self) -> None:
-        self.socket.shutdown(socket.SHUT_RDWR)
-        self.socket.close()
+        if self.socket.fileno() >= 0:
+            self.socket.shutdown(socket.SHUT_RDWR)
+            self.socket.close()
 
     def _serve(self) -> None:
         while True:
