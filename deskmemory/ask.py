@@ -194,11 +194,6 @@ class GeminiProvider:
                     # Only an explicit Continue may attempt a held response.
                     raise
                 if isinstance(self, RelayProvider) and self.assistant:
-                    if self.patient and e.code == 503 and "in progress" in str(e) and self.waited < PATIENT:
-                        # The answers of the others hold the rest of the Credits until they are done.
-                        self._wait(10)
-                        self.waited += 10
-                        continue
                     # The server has already tried another model when one was busy. Once more, if a moment later
                     # can be better or the reply got lost on the way.
                     if attempt or getattr(e, "quota", None) or e.code not in (429, 500, 502, 503) and not getattr(e, "lost", False):
@@ -243,6 +238,16 @@ class RelayProvider(GeminiProvider):
 
     def _send(self, url: str, body: dict) -> dict:
         """A request that the user can stop. What it has cost until then is charged like any other reply."""
+        while True:
+            try:
+                return self._send_once(url, body)
+            except ProviderError as e:         # the answers of the others hold the rest of the Credits until they are done
+                if not self.patient or e.code != 503 or "in progress" not in str(e) or self.waited >= PATIENT:
+                    raise
+            self._wait(10)
+            self.waited += 10
+
+    def _send_once(self, url: str, body: dict) -> dict:
         if not self.live:
             return self._post(url, body)
         if not self.can_stop:
