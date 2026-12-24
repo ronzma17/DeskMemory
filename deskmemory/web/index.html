@@ -12639,7 +12639,8 @@ function planBadge() {
 }
 // no AI summary (free plan, not signed in, or not written yet): the day in numbers, made here
 function localSummary(f) {
-  const top = f.activities.slice(0, 3).map(a => `${a.name} (${mins(a.seconds)})`);
+  const top = f.activities.filter(a => a.seconds >= 30).slice(0, 3)      // less than that reads "0 min"
+    .map(a => `${a.name} (${mins(a.seconds)})`);
   const sep = LANG === "en" ? ", " : "、";
   return esc(t("localSum", mins(f.active_s)) + (top.length ? t("localTop", top.join(sep)) : "")
     + (f.files || f.sites ? t("localFiles", f.files || 0, f.sites || 0) : ""));
