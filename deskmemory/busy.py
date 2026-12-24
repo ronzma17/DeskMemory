@@ -251,3 +251,33 @@ class background:
             except Exception:
                 pass
         return False
+
+
+class Quiet:
+    """While a game is in front, the whole program keeps to a few processor cores at the lowest priority.
+    The text recognition starts as many threads as there are cores, and this is the only way to reach them:
+    it would otherwise take all of them at once for a moment."""
+
+    CORES = 2
+
+    def __init__(self) -> None:
+        self.before = None
+
+    def set(self, on: bool) -> None:
+        if not IS_WIN or on == (self.before is not None):
+            return
+        import psutil
+        me = psutil.Process()
+        if on:
+            try:
+                self.before = me.cpu_affinity(), me.nice()
+            except (psutil.Error, OSError):
+                return
+            cores, nice = self.before[0][-self.CORES:], psutil.IDLE_PRIORITY_CLASS
+        else:
+            (cores, nice), self.before = self.before, None
+        for change, to in ((me.cpu_affinity, cores), (me.nice, nice)):
+            try:
+                change(to)
+            except (psutil.Error, OSError, ValueError):
+                pass
