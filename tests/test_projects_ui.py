@@ -208,7 +208,8 @@ def test_what_you_type_stays_while_the_window_saves(browser, tmp_path, monkeypat
         switch.click()
         page.click("#pjMemNew input")
         page.keyboard.type("Ask Amy about ", delay=5)
-        page.wait_for_function("pj.project.own && !document.querySelector('.busy')")
+        while not page.evaluate("pj.project.own && !document.querySelector('.busy')"):            # wait_for_function can't: the page's CSP
+            page.wait_for_timeout(50)
         page.wait_for_timeout(400)
         page.keyboard.type("the samples", delay=5)
         page.keyboard.press("Enter")
