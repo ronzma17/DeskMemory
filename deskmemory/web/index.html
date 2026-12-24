@@ -155,6 +155,7 @@
   .chat { display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
   .me { align-self: flex-end; max-width: 75%; background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
   .me .att { display: block; font-size: 12px; opacity: .75; margin-top: 4px; }
+  .me .by { display: block; font-size: 12px; opacity: .7; margin-bottom: 3px; }       /* the main chat wrote it */
   .me.more { margin-top: -10px; }                  /* what you added to the question above it */
   .me.queued { background: color-mix(in srgb, var(--ink) 9%, var(--panel)); color: var(--ink); }       /* the AI hasn't got it yet */
   .bot + .me.queued { margin-top: 0; }
@@ -573,9 +574,9 @@
   #nChats .nbusy { display: none; margin-left: auto; }
   #nChats.busy .nbusy { display: inline-flex; } #nChats.busy .tier { display: none; }
   #nChats .nbusy .dots { --tb: 1.05em; margin-left: 0; }
-  #nChats.hasans::after { content: ""; position: absolute; left: 22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #E0533D;
+  #nChats.hasans::after, #nProjects.hasans::after { content: ""; position: absolute; left: 22px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #E0533D;
     box-shadow: 0 0 0 2px var(--bg, #F6F3EC); }
-  #nChats.busy svg { animation: chatbob 1s ease-in-out infinite; }
+  #nChats.busy svg, #nProjects.busy svg { animation: chatbob 1s ease-in-out infinite; }
   @keyframes chatbob { 50% { transform: translateY(-2px); } }
   .chi.fresh .cht b::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #E0533D; margin-right: 6px; vertical-align: 2px; }
   .chi .cht span .dots { --tb: 1.1em; margin-left: .3em; }
@@ -2405,6 +2406,10 @@
   .pjteam > button { display:flex; align-items:center; gap:10px; width:100%; padding:9px 12px; border:0; border-top:1px solid var(--line); background:none; color:var(--ink); font:inherit; font-size:14px; text-align:left; cursor:pointer; }
   .pjteam > button:first-of-type { border-top:0; } .pjteam > button:hover { background:color-mix(in srgb,var(--ink) 5%,transparent); }
   .pjteam b { flex:1; min-width:0; font-weight:600; } .pjteam .foundKind { margin:0; min-width:72px; text-align:center; } .pjteam svg { color:var(--muted); flex:none; }
+  .pjgo { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; padding:9px 12px; border-top:1px solid var(--line); }
+  .pjwait { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; width:fit-content; max-width:100%; padding:9px 14px; border:1.5px dashed var(--edge); border-radius:10px; color:var(--muted); font-size:13.5px; }
+  .pjwait .pjgo { padding:0; border:0; }
+  .pjsum { display:flex; align-items:center; gap:10px; align-self:stretch; color:var(--muted); font-size:12.5px; font-weight:650; } .pjsum::before, .pjsum::after { content:""; flex:1; height:1px; background:var(--line); }
   .pjreport { border-left:3px solid var(--fk); padding:1px 0 1px 12px; margin:14px 0; }
   .pjreport > .meta { display:flex; align-items:center; gap:8px; margin-bottom:3px; font-size:13px; }
 
@@ -5608,6 +5613,21 @@ const PROJECT_TEXT = {
     pjReported: "“{0}” is done",
     pjAsks: "“{0}” needs your reply",
     pjReply: "Reply",
+    pjNotDone: "“{0}” couldn’t be finished",
+    pjAsked: "“{0}” had a question",
+    pjByMain: "From the main chat",
+    pjTogether: "Everything together",
+    pjLine: "In line",
+    pjYes: "Needs your OK",
+    pjPoints: "Out of Credits",
+    pjFailed: "Not finished",
+    pjStart: "Start",
+    pjStartAll: "Start all {0}",
+    pjNotNeeded: "Not needed",
+    pjWaitLine: "In line. It starts as soon as it’s its turn.",
+    pjWaitYes: "It starts once you say so.",
+    pjWaitPoints: "Not enough Credits. It starts when there are some again.",
+    pjGoesOn: "Goes on by itself when Credits are back",
     pjEdit: "Edit",
     pjNewFiles: "Files (optional)",
   },
@@ -5742,6 +5762,21 @@ const PROJECT_TEXT = {
     pjReported: "「{0}」做完了",
     pjAsks: "「{0}」在等你回复",
     pjReply: "去回复",
+    pjNotDone: "「{0}」没做完",
+    pjAsked: "「{0}」问过你",
+    pjByMain: "主对话交代的",
+    pjTogether: "汇总",
+    pjLine: "排队中",
+    pjYes: "等你同意",
+    pjPoints: "点数不足",
+    pjFailed: "没做完",
+    pjStart: "开始",
+    pjStartAll: "开始这 {0} 个",
+    pjNotNeeded: "不用了",
+    pjWaitLine: "排队中，轮到它就开始。",
+    pjWaitYes: "你同意后才开始。",
+    pjWaitPoints: "点数不足，有点数后自动开始。",
+    pjGoesOn: "有点数后自动接着做",
     pjEdit: "编辑",
     pjNewFiles: "资料（可选）",
   },
@@ -5876,6 +5911,21 @@ const PROJECT_TEXT = {
     pjReported: "「{0}」做完了",
     pjAsks: "「{0}」在等你回覆",
     pjReply: "去回覆",
+    pjNotDone: "「{0}」沒做完",
+    pjAsked: "「{0}」問過你",
+    pjByMain: "主對話交代的",
+    pjTogether: "彙整",
+    pjLine: "排隊中",
+    pjYes: "等你同意",
+    pjPoints: "點數不足",
+    pjFailed: "沒做完",
+    pjStart: "開始",
+    pjStartAll: "開始這 {0} 個",
+    pjNotNeeded: "不用了",
+    pjWaitLine: "排隊中，輪到它就開始。",
+    pjWaitYes: "你同意後才開始。",
+    pjWaitPoints: "點數不足，有點數後自動開始。",
+    pjGoesOn: "有點數後自動接著做",
     pjEdit: "編輯",
     pjNewFiles: "資料（選填）",
   },
@@ -7135,8 +7185,12 @@ const asking = {}, unseen = {}, stopping = {};
 const chatBusy = () => !!asking[chatId] || thread.some(x => x.pending);
 function markChatsNav() {
   const b = $("nChats"); if (!b) return;
-  b.classList.toggle("busy", Object.keys(asking).length > 0);
-  b.classList.toggle("hasans", Object.keys(unseen).length > 0 && !Object.keys(asking).length);
+  const inside = id => !!chatList.find(c => c.id === id)?.project, busy = Object.keys(asking).some(id => !inside(id));
+  b.classList.toggle("busy", busy);
+  b.classList.toggle("hasans", !busy && Object.keys(unseen).some(id => !inside(id)));
+  const theirs = chatList.filter(c => c.project), works = theirs.some(c => PJ_GROUP[projChat(c)] === "busy");
+  $("nProjects").classList.toggle("busy", works);
+  $("nProjects").classList.toggle("hasans", !works && theirs.some(c => ["ask", "new"].includes(PJ_GROUP[projChat(c)])));
 }
 const later = ms => new Promise(r => setTimeout(r, ms));
 // The app goes on with an answer whatever the page does, and keeps it in the chat. This finds it there, with
@@ -7144,7 +7198,7 @@ const later = ms => new Promise(r => setTimeout(r, ms));
 async function keptAnswer(cid, ts, patient) {
   for (;;) {
     const c = await Promise.race([api(`/api/chat?id=${encodeURIComponent(cid)}`).catch(() => undefined), later(10000)]);
-    const turns = c?.turns || [], i = turns.findIndex(x => x.ts > ts - .1);
+    const turns = c?.turns || [], known = turns.findIndex(x => x.ts === ts), i = known >= 0 ? known : turns.findIndex(x => x.ts > ts - .1 && !x.from);
     if (i < 0 && (c !== undefined || !patient && !document.body.classList.contains("locked"))) return null;
     if (i >= 0 && !turns[i].pending) return { ...turns[i], next: turns[i + 1]?.pending && turns[i + 1] };
     await later(1500);
@@ -7294,18 +7348,19 @@ async function showChats(id) {
     const c = await api(`/api/chat?id=${encodeURIComponent(id)}`).catch(() => null);
     if (stale()) return;
     if (!Array.isArray(c?.turns)) return failed();
-    if (c) { chatId = c.id; thread = c.turns; }
+    if (c) { chatId = c.id; thread = c.turns; threadAt = chatMark(there); }
   } else if (!id && !thread.length) newChat();
   else if (thread.some(x => x.pending) && !asking[chatId]) {          // answered while you were away?
     const c = await api(`/api/chat?id=${encodeURIComponent(chatId)}`).catch(() => null);
     if (stale()) return;
     if (!Array.isArray(c?.turns)) return failed();
-    if (c) thread = c.turns;
+    if (c) { thread = c.turns; threadAt = chatMark(l.chats.find(x => x.id === chatId)); }
   }
   delete unseen[chatId]; markChatsNav();
   if (there?.state === "new") { there.state = ""; projSend("seen", { chat: id }); }
   renderChat();
   if (l.naming) watchTitles(chatId);
+  if (pj) watchTeam().catch(showErr);
 }
 // 12-11: a screenshot whose own picture clean-up removed (text only) is shown with the closest
 // picture still kept of the same window (the server's "near"), blurred a little and marked
@@ -7432,6 +7487,9 @@ function chatWaitText(stage) {
     search_past_chats: ["Looking through earlier chats", "正在查找以前的对话", "正在查找以前的對話"],
     search_this_chat: ["Looking back in this chat", "正在往前翻这个对话", "正在往前翻這個對話"],
     read_project_files: ["Reading the project’s files", "正在看项目资料", "正在看專案資料"],
+    start_chats: ["Handing out the work", "正在安排其他对话", "正在安排其他對話"],
+    message_chat: ["Writing to another chat", "正在转告其他对话", "正在轉告其他對話"],
+    read_chat: ["Reading another chat", "正在看其他对话", "正在看其他對話"],
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
@@ -7529,6 +7587,7 @@ function paintPause(card, x, fresh, unavailable = false) {
     !ready && reset && (!x.expires_at || at < x.expires_at) && localPrice(`Resets ${when(at)}`, `${when(at)} 重置`, `${when(at)} 重設`),
     x.expires_at && localPrice(`Resume by ${when(x.expires_at)}`,
       `可在 ${when(x.expires_at)} 前继续`, `可在 ${when(x.expires_at)} 前繼續`),
+    !ready && pj?.project.resume && !pj.project.paused && chatList.find(c => c.id === chatId)?.state === "points" && t("pjGoesOn"),
   ].filter(Boolean).join(" · ");
   button.hidden = !mine || !!expired;
   button.disabled = !!asking[chatId];
@@ -7579,7 +7638,7 @@ async function resumeTurn(x) {
         document.hidden || document.body.classList.contains("locked") || !canContinue(x, fresh)) return;
     ++chatLoadSeq;
     stopSpeaking();
-    pending = {q:x.q, added:x.added, taken:x.added?.length, att:x.att, ts:Date.now()/1000, pending:true};
+    pending = {q:x.q, added:x.added, taken:x.added?.length, att:x.att, by:x.by, sum:x.sum, ts:Date.now()/1000, pending:true};
     mine[k] = pending;
     markChatsNav();
     renderChat();
@@ -7591,7 +7650,7 @@ async function resumeTurn(x) {
       toast(reply?.error === "resume_busy" ? t("answering") : t("tryLater"));
       return;
     }
-    const turn = {q:x.q, added:x.added, att:x.att, ts:x.ts, ...reply};
+    const turn = {q:x.q, added:x.added, att:x.att, by:x.by, sum:x.sum, ts:x.ts, ...reply};
     if (turn.paused) pauseOwners.set(turn, owner);
     mine[k] = turn;
     if (cid === chatId && mine !== thread && (thread[k]?.pending || thread[k]?.resume_id === x.resume_id)) thread[k] = turn;
@@ -7611,7 +7670,7 @@ async function resumeTurn(x) {
 }
 // "q" is all you said in a turn. "added" are the parts that came while the AI was working on it: a bubble each.
 const firstAsked = x => x.q.slice(0, x.q.length - (x.added || []).reduce((n, y) => n + y.q.length + 2, 0));
-const myWords = (x, more = "") => `<div class="me${more}">${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
+const myWords = (x, more = "") => `<div class="me${more}">${x.by === "main" ? `<small class="by">${t("pjByMain")}</small>` : ""}${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
 // What the AI hasn't got yet waits below the line that says what it is doing. "taken": how many of "added" it has.
 const inHand = x => (x.added || []).slice(0, x.taken || 0).map(y => myWords(y, " more")).join("");
 function inLine(x) {
@@ -7632,9 +7691,10 @@ function paintLine() {
 }
 function turnHtml(x, k) {
   if (x.from) return reportHtml(x, k);
-  const asked = myWords({ q: firstAsked(x), att: x.att });
+  const asked = x.sum ? `<div class="pjsum">${t("pjTogether")}</div>` : myWords({ q: firstAsked(x), att: x.att, by: x.by });
   if (x.pending) return asked + inHand(x) + `<div class="bot">${chatWait(x.ts)}</div>` + inLine(x);
   const mine = asked + (x.added || []).map(y => myWords(y, " more")).join("");
+  if (x.waits) return mine + waitsHtml();
   if (x.paused && (x.resume_id || x.previewPause)) return mine + pauseCard(x, k);
   if (x.error && x.quota === "points") {
     const message = x.points
@@ -7797,7 +7857,10 @@ function wireComposer(box) {
     send(e.ctrlKey || e.metaKey);
   };
   $("cForm").onsubmit = (e) => { e.preventDefault(); send(false); };
-  $("chatScroll").onclick = (e) => { if (e.target.closest(".askNow")) hurry(); };
+  $("chatScroll").onclick = (e) => {
+    if (e.target.closest(".askNow")) hurry();
+    const go = e.target.closest("[data-go]"); if (go) projSend(go.dataset.go, { chats: go.dataset.chats.split(" ") }).catch(showErr);
+  };
   button.onclick = (e) => {
     if (button.dataset.does !== "stop") return;
     e.preventDefault();
@@ -7893,7 +7956,8 @@ async function stopAnswer() {
 }
 // keep a question in view, the newest one unless told otherwise: at the top once its answer is longer than the screen
 function follow(k) {
-  const sc = $("chatScroll"), asked = sc && [...sc.querySelectorAll(".me:not(.more)")], me = asked?.at(k ?? -1); if (!sc) return;
+  const sc = $("chatScroll"), asked = sc && [...sc.querySelectorAll(".me:not(.more), .pjsum")]; if (!sc) return;
+  const me = asked.at(k === undefined ? -1 : thread.slice(0, k).filter(x => !x.from).length);
   sc.scrollTop = me ? me.offsetTop - 8 : sc.scrollHeight;           // .chat is position: relative
 }
 const inView = el => {
@@ -8286,7 +8350,9 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
     delete asking[cid];
     return renderChat();
   }
-  const wait = { q, att: att && att.name, ts: Date.now() / 1000, pending: true };
+  // A task that hasn't begun in this chat gets this along with it, and begins now.
+  const task = mine[mine.length - 1]?.waits && mine.pop(), wait = { ...(task || { q, att: att && att.name }), ts: Date.now() / 1000, pending: true, waits: false };
+  if (task) { putMore(wait, [...task.added || [], { q, att: att?.name }]); wait.taken = wait.added.length; }
   mine.push(wait);
   if (!chatList.some(c => c.id === cid)) chatList.splice(chatList.filter(c => c.pinned).length, 0, { id: cid, title: q.slice(0, 80), updated: Date.now() / 1000, busy: true, ...(project ? { project, state: "busy" } : {}) });
   markChatsNav();
@@ -8306,7 +8372,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
       if (!blockAI()) toast(t("gfP4"));
       return;
     }
-    turn = { q: wait.q, added: wait.added, att: wait.att, ...r };
+    turn = { q: wait.q, added: wait.added, att: wait.att, by: wait.by, ...r };
   } catch (e) {                                              // a browser waits only so long for one reply
     turn = await keptAnswer(cid, wait.ts) || { q: wait.q, added: wait.added, error: e.message || "Request error" };
   }
@@ -8315,7 +8381,7 @@ async function ask(q, fromQuick = false, online = false, fromTop = false) {
 // An answer has come, or it won't. wait: its place in `mine`, the chat as it was when the question was asked.
 async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u }) {
   if (turn.paused) pauseOwners.set(turn, JSON.stringify([owner,preview]));
-  if (!turn.error && !turn.stopped && (typeof turn.answer !== "string" || !turn.answer.trim())) turn.error = "Invalid response error";
+  if (!turn.error && !turn.stopped && !turn.waits && (typeof turn.answer !== "string" || !turn.answer.trim())) turn.error = "Invalid response error";
   if (turn.error && owner === me?.user && preview === me?.preview && !turn.quota) {
     const kind = netKind(turn.error);
     const scene = askFailure(turn.error)[0];
@@ -8331,7 +8397,7 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   if (next) goOn(cid, mine, next);
   if (!turn.error && netState === "server") setNet("");
   const here = page === "chats" && chatId === cid;
-  if (!here) unseen[cid] = true;                            // came while you were elsewhere: a dot on Chats
+  if (!here && !turn.waits) unseen[cid] = true;             // came while you were elsewhere: a dot on Chats
   markChatsNav();
   if (here && pj) await projSend("seen", { chat: cid });
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
@@ -8339,6 +8405,7 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   const line = document.querySelector("#chatScroll .chatWait"), still = here && wait.byItself && !!line && !inView(line);
   if (page === "chats") renderChat(here && !still && !turn.error && !turn.stopped && turn, still);
   if (chatList.some(c => c.id === cid && c.title === mine[0]?.q?.trim().slice(0, 80))) watchTitles(cid);   // a link says little, its answer more
+  if (pj) watchTeam().catch(showErr);
   if (turn.noting) watchNoted(cid, turn.ts);
   if (turn.owing) watchCost(cid, turn.ts).catch(() => {});
   // Keep completed answers visible. An interrupted search also retains its
@@ -8383,7 +8450,9 @@ const PJ_ICONS = {
 const pjSvg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const PJ_RULES = pjSvg(`<path d="M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3.5"/>`), PJ_TUNE = pjSvg(`<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>`);
 const projIcon = (p, small = "") => `<i class="pjico${small}" style="--pc:${esc(p.color)}" aria-hidden="true">${pjSvg(PJ_ICONS[p.icon] || PJ_ICONS.folder)}</i>`;
-const PJ_STATE = { ask: ["pjAsk", "#e09a1f"], new: ["pjNewAns", "#4c74ff"], busy: ["pjBusy", "#22a06b"], "": ["pjOther", "#8b8794"], done: ["pjDone", "#8b8794"] };
+const PJ_STATE = { ask: ["pjAsk", "#e09a1f"], yes: ["pjYes", "#e09a1f"], points: ["pjPoints", "#e09a1f"], failed: ["pjFailed", "#ff5f7f"], new: ["pjNewAns", "#4c74ff"],
+  busy: ["pjBusy", "#22a06b"], line: ["pjLine", "#22a06b"], "": ["pjOther", "#8b8794"], done: ["pjDone", "#8b8794"] };
+const PJ_GROUP = { ask: "ask", yes: "ask", points: "ask", failed: "ask", new: "new", busy: "busy", line: "busy", "": "", done: "done" };        // projects.STATES
 const pjPill = (state, words = t(PJ_STATE[state][0])) => `<span class="foundKind" style="--fk:${PJ_STATE[state][1]}">${words}</span>`;
 const pjSeg = (key, choices, now) => `<div class="seg rankseg" role="radiogroup" data-seg="${key}">${choices.map(([v, label]) =>
   `<button type="button" role="radio" aria-checked="${v === now}" data-v="${esc(v)}" class="${v === now ? "on" : ""}">${esc(label)}</button>`).join("")}</div>`;
@@ -8393,6 +8462,7 @@ async function projSend(op, more = {}, id = projId()) {
   if (!r?.projects) return null;
   projList = r.projects;
   if (r.open?.project && r.open.project.id === projId()) pj = r.open;
+  if (op !== "seen") watchTeam().catch(showErr);
   return r;
 }
 const projDraw = () => page === "projects" ? drawProjects() : page === "chats" && renderChat();
@@ -8503,7 +8573,7 @@ async function setChat(changes, cid = chatId) {
   return r;
 }
 const depthName = v => v ? t("pj" + v[0].toUpperCase() + v.slice(1)) : t("auto");
-const projChat = c => asking[c.id] ? "busy" : unseen[c.id] ? "new" : c.state || "";
+const projChat = c => asking[c.id] ? "busy" : c.state || (unseen[c.id] ? "new" : "");
 const chatName = (cid = chatId) => cid === pj?.project.main ? t("pjMain") : chatList.find(c => c.id === cid)?.title || t("newChat");
 function projHead() {
   const p = pj.project, tab = (k, label, n) => `<button type="button" role="tab" aria-selected="${projTab === k}" data-v="${k}" class="${projTab === k ? "on" : ""}">${label}${n ? `<i>${n}</i>` : ""}</button>`;
@@ -8517,7 +8587,7 @@ function wireProjHead() {
   $("pjBack").onclick = () => $("nProjects").click();
   $("pjRules").onclick = () => projSettings("rules");
   $("pjSet").onclick = () => projSettings("basic");
-  $("pjTabs").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.v !== projTab) { projTab = b.dataset.v; stopSpeaking(); renderChat(); } };
+  $("pjTabs").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.v !== projTab) { projTab = b.dataset.v; stopSpeaking(); renderChat(); watchTeam().catch(showErr); } };
   if ($("pjGoOn")) $("pjGoOn").onclick = async () => { if (await projSend("set", { set: { paused: false } })) renderChat(); };
 }
 const projStop = () => pj.project.paused ? `<div class="pjstop"><span>${t("pjPaused")}</span><button type="button" class="btn sm dark" id="pjGoOn">${t("pjGoOn")}</button></div>` : "";
@@ -8526,10 +8596,11 @@ function projChats() {
   const p = pj.project, mine = chatList.filter(c => c.project === p.id && c.id !== p.main), main = chatList.find(c => c.id === p.main);
   const row = (c, sub, cls = "") => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${cls}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${esc(cls ? t("pjMain") : c.title || "…")}</b><span>${sub}</span></button>${cls ? "" : `<button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>`}</div>`;
-  const groups = ["ask", "new", "busy", "", "done"].map(k => [k, mine.filter(c => projChat(c) === k)]).filter(([, list]) => list.length);
-  return row({ id: p.main }, main && projChat(main) === "busy" ? `${t("answering")}<i class="dots"></i>` : t("pjMainSub"), " pjmain") +
+  const groups = ["ask", "new", "busy", "", "done"].map(k => [k, mine.filter(c => PJ_GROUP[projChat(c)] === k)]).filter(([, list]) => list.length);
+  const says = c => { const s = projChat(c); return s === "busy" ? `${t("answering")}<i class="dots"></i>` : s === "line" ? t("pjLine") : (["yes", "points", "failed"].includes(s) ? pjPill(s) : "") + fmt(c.updated); };
+  return row({ id: p.main }, !main || ["", "done"].includes(projChat(main)) ? t("pjMainSub") : projChat(main) === "new" ? t("pjNewAns") : says(main), " pjmain") +
     groups.map(([k, list]) => (groups.length > 1 || k ? `<div class="chgrp">${["ask", "new", "busy"].includes(k) ? `<i style="--fk:${PJ_STATE[k][1]}"></i>` : ""}${t(PJ_STATE[k][0])}<span class="n">${list.length}</span></div>` : "") +
-      list.map(c => row(c, k === "busy" ? `${t("answering")}<i class="dots"></i>` : fmt(c.updated))).join("")).join("");
+      list.map(c => row(c, says(c))).join("")).join("");
 }
 // What is set for this chat alone, above it.
 function projBar() {
@@ -8542,11 +8613,80 @@ function projBar() {
     <button type="button" class="btn sm" id="pjChatSet">${PJ_TUNE}${t("pjChatSettings")}</button>`;
 }
 // Under what the main chat said: the chats it has given the work to.
-const teamHtml = x => !x.team?.length ? "" : `<div class="pjteam">${x.team.map(id => chatList.find(c => c.id === id)).filter(Boolean).map(c =>
-  `<button type="button" data-open="${esc(c.id)}">${pjPill(projChat(c) || "done", projChat(c) ? undefined : t("pjDone"))}<b class="ellip">${esc(c.title)}</b>${cxIcon("•")}</button>`).join("")}</div>`;
+function teamHtml(x) {
+  const list = (x.team || []).map(id => chatList.find(c => c.id === id)).filter(Boolean), yes = list.filter(c => projChat(c) === "yes").map(c => c.id);
+  const pill = s => pjPill(s || "done", s ? undefined : t("pjDone"));
+  return !list.length ? "" : `<div class="pjteam">${list.map(c => `<button type="button" data-open="${esc(c.id)}">${pill(projChat(c))}<b class="ellip">${esc(c.title)}</b>${cxIcon("•")}</button>`).join("")}${yes.length ? goHtml(yes) : ""}</div>`;
+}
+// Nothing begins before you agree: for the chats of one answer, or for the one that is open.
+const goHtml = ids => `<div class="pjgo"><button type="button" class="btn sm" data-go="cancel" data-chats="${esc(ids.join(" "))}">${t("pjNotNeeded")}</button>
+  <button type="button" class="btn sm dark" data-go="start" data-chats="${esc(ids.join(" "))}">${ids.length > 1 ? t("pjStartAll", ids.length) : t("pjStart")}</button></div>`;
+// Below a task that hasn't begun yet: why not.
+function waitsHtml() {
+  const state = chatList.find(c => c.id === chatId)?.state, yes = state === "yes" || state === "points" && !pj?.project.resume;
+  const why = pj?.project.paused ? "pjPaused" : yes ? "pjWaitYes" : state === "points" ? "pjWaitPoints" : "pjWaitLine";
+  return `<div class="bot"><div class="pjwait"><span>${t(why)}</span>${yes ? goHtml([chatId]) : ""}</div></div>`;
+}
 // What one of them came back with, or what it needs to know from you.
-const reportHtml = (x, k) => `<div class="bot" data-k="${k}"><div class="pjreport" style="--fk:${PJ_STATE[x.from.asks ? "ask" : "new"][1]}"><div class="meta">${t(x.from.asks ? "pjAsks" : "pjReported", esc(x.from.title))} · ${fmt(x.ts, false)}
-    <button type="button" class="sbtn" data-open="${esc(x.from.chat)}">${t(x.from.asks ? "pjReply" : "pjOpen")}</button></div><div class="answer">${answerHtml(x)}</div></div></div>`;
+function reportHtml(x, k) {
+  const { chat, title, asks, failed } = x.from, there = chatList.find(c => c.id === chat);
+  const waits = asks && there?.state === "ask" && !thread.slice(k + 1).some(y => y.from?.chat === chat);
+  return `<div class="bot" data-k="${k}"><div class="pjreport" style="--fk:${PJ_STATE[failed ? "failed" : waits ? "ask" : "new"][1]}">
+    <div class="meta">${t(failed ? "pjNotDone" : waits ? "pjAsks" : asks ? "pjAsked" : "pjReported", esc(title))} · ${fmt(x.ts, false)}
+      ${there ? `<button type="button" class="sbtn" data-open="${esc(chat)}">${t(waits ? "pjReply" : "pjOpen")}</button>` : ""}</div>
+    <div class="answer">${x.error ? statusLine(...askFailure(x.error)) : answerHtml(x)}</div></div></div>`;
+}
+// The chats of a project go on by themselves (team.py). The page looks every few seconds while one of them works, and
+// now and then when none does. teamTimer 0: there are none. threadAt: how the open chat was when its turns were loaded.
+let teamTimer = null, teamSeq = 0, threadAt = "";
+const chatMark = c => c ? `${c.updated} ${c.state === "new" ? "" : c.state}` : "";
+async function watchTeam() {
+  const seq = ++teamSeq;
+  clearTimeout(teamTimer);
+  if (document.hidden || document.body.classList.contains("locked")) return;                 // it goes on when you come back
+  const l = await api(`/api/chats?p=1${document.hasFocus() ? "&w=1" : ""}`).catch(() => null), chats = l?.chats || [];
+  if (l?.news?.length) teamSays(l.news);
+  if (!chatList.length && chats.length) chatList = (await api("/api/chats").catch(() => null))?.chats || [];
+  while (typing) await later(200);                         // an answer is just coming out word by word
+  if (seq !== teamSeq) return;
+  const works = chats.some(c => PJ_GROUP[c.state] === "busy");
+  teamTimer = !l || chats.length ? setTimeout(() => watchTeam().catch(showErr), works ? 2500 : 15000) : 0;
+  if (!l || !chatList.length) return;
+  const was = new Map(chatList.map(c => [c.id, c])), now = new Map(chats.map(c => [c.id, c])), mine = now.get(chatId);
+  const here = page === "chats" && pj && projTab === "chats", seen = here && mine?.state === "new" && !asking[chatId] && document.hasFocus();
+  if (seen) mine.state = "";
+  const changed = chats.some(c => ["state", "updated", "title", "project"].some(k => was.get(c.id)?.[k] !== c[k])) || chatList.some(c => c.project && !now.has(c.id) && !asking[c.id]);
+  chatList = [...chatList.filter(c => !now.has(c.id) && (!c.project || asking[c.id])), ...chats];
+  markChatsNav();
+  if (page === "projects" && changed && !document.querySelector(".pjcard.dragging")) return showProjects();
+  if (!here) return;
+  if (seen) projSend("seen", { chat: chatId });
+  if (was.get(chatId)?.project && !mine && !asking[chatId]) return showChats(pj.project.main);          // it was only made for work that is off
+  const sc = $("chatScroll"), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
+  const more = mine && !asking[chatId] && chatMark(mine) !== threadAt && await newTurns(mine);
+  if ((more || changed) && page === "chats" && pj) renderChat(false, true);
+  if (more && atEnd) $("chatScroll").scrollTop = $("chatScroll").scrollHeight;
+}
+// Something may have come into the open chat that this page hasn't asked for: a report, a task, the answer to one.
+async function newTurns(c) {
+  const now = await api(`/api/chat?id=${encodeURIComponent(c.id)}`).catch(() => null);
+  if (!Array.isArray(now?.turns) || c.id !== chatId || asking[c.id]) return false;
+  const had = new Map(thread.map(x => [x.ts, x])), is = (x, y, k) => (x[k] || "") === (y[k] || "");
+  const same = (x, y) => x && !x.pending && !y.pending && is(x, y, "answer") && is(x, y, "resume_id") && ["error", "waits", "stopped"].every(k => !x[k] === !y[k]);
+  const turns = now.turns.map(x => same(had.get(x.ts), x) ? had.get(x.ts) : x.pending ? { ...x, byItself: true } : x);
+  threadAt = chatMark(c);
+  if (turns.length === thread.length && turns.every((x, i) => x === thread[i])) return false;
+  thread = turns;
+  return true;
+}
+// What the corner of the screen would say if the app weren't in front of you.
+function teamSays(news) {
+  const others = news.filter(x => !(page === "chats" && projTab === "chats" && [x.chat, x.main].includes(chatId))), last = others.at(-1);
+  if (last) toastLink(others.slice(-3).map(x => x.text).join(" · "), t(last.ask ? "pjReply" : "pjOpen"),
+    () => openProject(last.project, others.length > 1 ? last.main : last.chat).catch(showErr));
+}
+for (const [on, event] of [[window, "focus"], [document, "visibilitychange"]])
+  on.addEventListener(event, () => { if (teamTimer !== 0 && !document.hidden) watchTeam().catch(showErr); });
 // The other two tabs. They fill the page below the head.
 function drawProjTab(main) {
   main.innerHTML = `<div class="chatpage inproj"><div class="pjhead">${projHead()}</div>${projStop()}<div class="pjbody">${projTab === "files" ? projFiles() : projTasks()}</div></div>`;
@@ -15478,6 +15618,7 @@ function showLock() {
     const w = lockWaiting; lockWaiting = null; w.done();
     if (note) setTimeout(() => toast(note), 400);
     if (w.wasIn) mini.resume();
+    if (teamTimer !== 0) watchTeam().catch(showErr);
     if (w.wasIn) { const b = document.querySelector("nav.side button.on"); b ? b.click() : showToday().catch(showErr); }
   };
   const draw = (info) => {
@@ -19331,16 +19472,19 @@ function frowMenu(e, frow) {
 async function chatText(id) {
   const c = id === chatId ? { title: (chatList.find(x => x.id === id) || {}).title, turns: thread } : await api(`/api/chat?id=${encodeURIComponent(id)}`);
   const title = c.title || (chatList.find(x => x.id === id) || {}).title || "DeskMemory";
-  return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending).map(x =>
-    `**${t("chYou")}:** ${x.q}\n\n**DeskMemory:** ${plainAnswer(x.stopped ? [x.answer, chatStopped()].filter(Boolean).join("\n\n") : x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
+  const other = x => x.from && t(x.from.failed ? "pjNotDone" : x.from.asks ? "pjAsks" : "pjReported", x.from.title);
+  return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending && !x.waits).map(x =>
+    `${other(x) || x.sum ? "" : `**${t(x.by === "main" ? "pjByMain" : "chYou")}:** ${x.q}\n\n`}**${other(x) || "DeskMemory"}:** ${plainAnswer(x.stopped ? [x.answer, chatStopped()].filter(Boolean).join("\n\n") : x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
 }
 function chatMenu(btn) {
   closeChatMenu();
   const id = btn.dataset.menu, row = btn.closest(".chi");
   const m = document.createElement("div");
   m.id = "chMenuBox"; m.setAttribute("role", "menu");
-  const chat = chatList.find(x => x.id === id) || {}, pinned = chat.pinned, done = chat.state === "done";
-  m.innerHTML = [...(pj ? [["set", "✎", "pjChatSettings"], ["done", "☑", done ? "pjReopen" : "pjMarkDone"]] : [["pin", "📌", pinned ? "chUnpin" : "chPin"]]), ["ren", "✎", "chRename"],
+  const chat = chatList.find(x => x.id === id) || {}, pinned = chat.pinned, state = projChat(chat), done = state === "done";
+  const work = ["yes", "line", "points"].includes(state) ? [...(state === "yes" ? [["start", "✓", "pjStart"]] : []), ["cancel", "✕", "pjNotNeeded"]] :
+    state === "busy" ? [] : [["done", "☑", done ? "pjReopen" : "pjMarkDone"]];
+  m.innerHTML = [...(pj ? [["set", "✎", "pjChatSettings"], ...work] : [["pin", "📌", pinned ? "chUnpin" : "chPin"]]), ["ren", "✎", "chRename"],
     ["move", "📂", "pjMove"], ...(pj ? [["out", "↶", "pjOut"]] : []), ["copy", "⧉", "chCopy"], ["save", "⤓", "chSave"], ["del", "🗑", "vDel"]]
     .map(([k, ic, lab]) => `<button role="menuitem" data-k="${k}" class="${k === "del" ? "bad" : ""}"><span class="cxi">${cxIcon(ic)}</span><span class="cxl">${t(lab)}</span></button>`).join("");
   document.body.appendChild(m);
@@ -19354,6 +19498,7 @@ function chatMenu(btn) {
     if (k === "pin") { const r0 = await api("/api/chats/pin", { id, on: !pinned }).catch(failed); if (r0) { chatList = r0.chats; renderChat(); } return; }
     if (k === "ren") return renameChat(row, id);
     if (k === "set") return chatSettings(id);
+    if (k === "start" || k === "cancel") return projSend(k, { chats: [id] });
     if (k === "move") return moveToProject(id);
     if (k === "done" || k === "out") {
       const r1 = await (k === "done" ? projSend("done", { chat: id, on: !done }) : projSend("move", { chats: [id] }, "")); if (!r1) return;
@@ -21066,6 +21211,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   startGuides().catch(()=>{});
   setTimeout(() => cloudAsk().catch(() => {}), 9000);    // signed in, cloud backup off, never asked
   acctStart();                                            // one computer at a time
+  setTimeout(() => watchTeam().catch(showErr), 3000);     // chats of a project may be at work
   setTimeout(() => jobResume().catch(() => {}), 2500);    // a backup / restore still running, or a restore waiting for the restart
   setTimeout(() => diskAsk().catch(() => {}), 40000);    // the drive is nearly full
 

@@ -369,8 +369,8 @@ class Team:
 
     # ---- what the user does
     def allow(self, project: str, chats: list[str]) -> None:
-        for job in self.jobs(project, state="yes"):
-            if job["chat"] in chats:
+        for job in self.jobs(project):
+            if job["chat"] in chats and job["state"] in ("yes", "points"):
                 self._set(job, state="line", at=time.time(), after=0, tries=0)
         self.wake()
 
@@ -627,7 +627,8 @@ class Team:
         lang = self.api._settings().ui_lang
         text = NOTICES[kind][list(SUM).index(lang) if lang in SUM else 0].format(name)
         if self.api.looking():
-            self._news.append({"at": time.time(), "text": text, "ask": kind == "ask", "project": project["id"], "chat": chat or project["main"]})
+            self._news.append({"at": time.time(), "text": text, "ask": kind == "ask", "project": project["id"],
+                               "chat": chat or project["main"], "main": project["main"]})
         else:
             self._notices.append((project["name"], text, " ".join(re.sub(r"[#*`|>]+", " ", said).split())[:90]))
 
