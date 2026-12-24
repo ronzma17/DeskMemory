@@ -18,7 +18,20 @@ from .config import DEFAULT_RELAY, Config
 from .store import Store
 
 
+def ask_the_system_about_certificates() -> None:
+    """Whether a server is who it says it is: let Windows or macOS decide, like a browser does. Python alone knows
+    only the root certificates that Windows has fetched before, and on a Mac without Homebrew none at all."""
+    try:
+        import truststore
+    except ImportError:
+        if getattr(sys, "frozen", False):                      # it's missing from the package: don't ship that
+            raise
+        return                                                 # from the source, before pip install -r requirements.txt
+    truststore.inject_into_ssl()
+
+
 def main(argv: list[str] | None = None) -> int:
+    ask_the_system_about_certificates()
     parser = argparse.ArgumentParser(prog="deskmemory")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
