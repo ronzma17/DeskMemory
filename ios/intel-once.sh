@@ -3,7 +3,7 @@
 # tries it there the way a person would, with made-up text. It changes system settings, so it refuses to run anywhere else.
 set -o pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo "Only for GitHub's own Macs"; exit 1; }
-SOURCE=e36ee96b7aed6a30da421f6f3a150f3241639f95     # the commit the app is made from
+SOURCE=66d5f1a4b7d39631c34192842958feb53ee8387b     # the commit the app is made from: v1.0.7
 cd "$(dirname "$0")/.."
 if [[ "$(uname -m)" != x86_64 ]]; then
     arch -x86_64 /usr/bin/true 2>/dev/null || sudo softwareupdate --install-rosetta --agree-to-license
@@ -17,7 +17,7 @@ check() { local what=$1; shift; if "$@"; then echo "OK   $what"; else echo "FAIL
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 look() { limit 60 osascript "$tmp/look.applescript" "$@" 2>&1; }      # what the system's own windows say, and a click on one of their buttons
 picture() {      # name: the whole screen, small, printed so it can be put together from the log
-    screencapture -x -t jpg "$tmp/$1.jpg" 2>/dev/null || { echo "no picture $1"; return; }
+    limit 30 screencapture -x -t jpg "$tmp/$1.jpg" 2>/dev/null || { echo "no picture $1"; return; }
     sips -s format jpeg -s formatOptions 60 "$tmp/$1.jpg" --out "$tmp/$1.small.jpg" >/dev/null 2>&1
     python3 "$tools/to_log.py" "$tmp/$1.small.jpg" "$1.jpg"
 }
@@ -97,7 +97,7 @@ friend="$HOME/friend"
 mkdir -p "$friend"
 cp "$zip" "$friend/DeskMemory.zip"
 xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$friend/DeskMemory.zip"
-open -a "Archive Utility" "$friend/DeskMemory.zip"
+limit 60 open -a "Archive Utility" "$friend/DeskMemory.zip"
 for _ in $(seq 1 60); do sleep 1; codesign --verify --deep --strict "$friend/DeskMemory.app" 2>/dev/null && break; done
 sleep 2
 limit 20 osascript -e 'quit app "Archive Utility"' 2>/dev/null
@@ -115,7 +115,8 @@ app=/Applications/DeskMemory.app
 spctl --status 2>&1 | grep -q enabled || sudo spctl --global-enable
 spctl --status
 spctl --assess --type execute -vv "$app"
-open "$app"; echo "open: $?"
+limit 90 open "$app" &        # it waits for the answer in the window that macOS shows
+opening=$!
 sleep 8
 picture gatekeeper
 cat > "$tmp/look.applescript" <<'AS'
@@ -157,16 +158,24 @@ on run argv
 end run
 AS
 look Done
-killall CoreServicesUIAgent 2>/dev/null       # in case its window is still there
 sleep 2
-open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
+kill -0 $opening 2>/dev/null && { echo "the window is still there"; killall CoreServicesUIAgent; sleep 2; }
+wait $opening; echo "open said: $?"
+limit 30 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"; sleep 8
 picture open-anyway
-limit 20 osascript -e 'quit app "System Settings"' 2>/dev/null
-pgrep -fl "$app/Contents/MacOS/DeskMemory" && { echo "It opened although it was blocked"; }
+limit 100 osascript -e 'tell application "System Events" to tell process "System Settings"' -e 'repeat with e in (entire contents of window 1)' -e 'try' \
+    -e 'if (role of e is "AXButton") and ((name of e is "Open Anyway") or (description of e is "Open Anyway")) then' -e 'click e' -e 'return "clicked Open Anyway"' -e 'end if' \
+    -e 'end try' -e 'end repeat' -e 'return "no Open Anyway button"' -e 'end tell' 2>&1
+sleep 4
+picture after-open-anyway
+look
+limit 20 osascript -e 'tell application "System Events" to key code 53'          # whoever tries it for real goes on with a password here
+sleep 1; killall CoreServicesUIAgent "System Settings" 2>/dev/null; sleep 1
+pgrep -fl "$app/Contents/MacOS/DeskMemory" && { ps -axo pid,stat,command | grep "[/]DeskMemory.app/"; pkill -9 -f "^$app/Contents/MacOS/DeskMemory"; sleep 1; }
 xattr -dr com.apple.quarantine "$app"
 
 title "The first start"
-start() { rm -f "$tmp/app.out" "$tmp/app.err"; open --stdout "$tmp/app.out" --stderr "$tmp/app.err" "$app"; echo "open: $?"; }
+start() { rm -f "$tmp/app.out" "$tmp/app.err"; limit 60 open --stdout "$tmp/app.out" --stderr "$tmp/app.err" "$app"; echo "open: $?"; }
 start
 python "$tools/drive_intel.py" first "$tmp"
 [[ $? == 0 ]] || failed+=("first start")
@@ -200,7 +209,7 @@ TXT
 xattr -w com.apple.TextEncoding "utf-8;134217984" "$tmp/notes.txt"
 defaults write com.apple.TextEdit NSFixedPitchFontSize 24
 defaults write com.apple.TextEdit NSFixedPitchFont Helvetica
-open -a TextEdit "$tmp/notes.txt"
+limit 60 open -a TextEdit "$tmp/notes.txt"
 sleep 6
 picture text-on-screen
 look Allow
@@ -212,7 +221,7 @@ look
 echo "-- what it said:"; tail -30 "$tmp/app.out" "$tmp/app.err" 2>/dev/null
 echo "-- its log:"; cat "$HOME/Library/Application Support/DeskMemory/deskmemory.log" 2>/dev/null | tail -20
 limit 20 osascript -e 'quit app "TextEdit"' 2>/dev/null
-open "$app"; sleep 6
+limit 60 open "$app"; sleep 6
 picture window-again
 check "Quit in its menu, while recording" python "$tools/drive_intel.py" quit "$tmp"
 start; sleep 3

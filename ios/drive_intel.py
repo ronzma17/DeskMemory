@@ -92,6 +92,7 @@ if step == "first":
         print("update check:", e)
     print("window:", run("osascript", "-e", 'tell application "System Events" to get {name, size} of windows of (processes whose name is "DeskMemory")').strip())
 elif step == "agree":
+    print("language:", ask("/api/settings", {"lang": "zh-Hans"}).get("lang"))
     print("agree:", ask("/api/capture/consent", {"enabled": True}))
 elif step in ("record", "after"):
     wanted = {"Harbor": "Maple Harbor", "88231": "88231", "搬家": "搬家", "李小满": "李小满", "TW-5520": "TW-5520", "出貨": "出貨"}
