@@ -375,6 +375,24 @@ def activate(pid: int) -> bool:
         return False
 
 
+_delegate = None      # NSApplication itself only keeps a weak link to it
+
+
+def on_reopen(show) -> None:
+    """A double-click on the app while it is running (12-24). macOS starts no second copy then, it only
+    tells the first one. With the window closed that is the menu bar icon, and nothing happened."""
+    global _delegate
+    import AppKit
+
+    class DeskMemoryReopen(AppKit.NSObject):
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+            show()
+            return False          # nothing left for macOS to do
+
+    _delegate = DeskMemoryReopen.alloc().init()
+    AppKit.NSApplication.sharedApplication().setDelegate_(_delegate)
+
+
 def mini_bounds(area, height, frame=None):
     """Quick Search bar, in points, Cocoa coordinates (origin bottom-left). area = (x, y, w, h)
     of the screen without menu bar and Dock; frame = the bar's current frame to keep its top-left."""

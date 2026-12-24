@@ -82,6 +82,7 @@ class WindowModes:
                 mode = now.split(" ")[0]
                 if mode in _MODES:
                     try:
+                        window.restore()        # in front now, but if it was minimized it is still in the Dock
                         window.run_js(f'window.deskMode("{mode}")')
                     except Exception as e:
                         print(f"[window] {mode}: {e}", flush=True)
