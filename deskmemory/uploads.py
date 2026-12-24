@@ -348,6 +348,7 @@ def delete(store, data_dir: Path, uid: int) -> bool:
 def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
     """Two memories become one (merge.py): uploaded files come along, re-encrypted for the
     other memory's key. The same file (name, size, day) twice is added once."""
+    from .delta import DAMAGED
     ensure(src)
     ensure(dst)
     have = {(n, s, round(t)) for n, s, t in dst.conn.execute("SELECT name, size, ts FROM uploads")}
@@ -356,7 +357,11 @@ def merge(src, src_dir: Path, dst, dst_dir: Path) -> int:
     for uid, ts, added, name, size, rel, text in src.conn.execute(f"SELECT {COLS} FROM uploads ORDER BY id").fetchall():
         if (name, size, round(ts)) in have or not (Path(src_dir) / rel).exists():
             continue
-        raw = decrypt_bytes(src.key, (Path(src_dir) / rel).read_bytes())
+        try:
+            raw = decrypt_bytes(src.key, (Path(src_dir) / rel).read_bytes())
+        except DAMAGED as e:                                  # 12-24: like one that is gone
+            print(f"[merge] a damaged file you added is left out: {type(e).__name__}")
+            continue
         nid = _store_file(dst, dst_dir, raw, name, ts, added, text, "")
         moved.append((rel, f"uploads/{nid}.enc"))
         n += 1
