@@ -2,10 +2,14 @@
 before there were sizes keep working."""
 from copy import deepcopy
 import json
+from pathlib import Path
+import re
+from types import SimpleNamespace
 
 import pytest
 
-from server import cost_alerts, mail
+from deskmemory import web
+from server import cost_alerts, mail, memory_scope
 from server.tests.test_plan_transitions import (CENTS, NEW_END, NOW, SIZES, SUB, USER, auth, cycle, first_purchase,
                                                 invoice, pack, stamp, subscription)
 from server.tests.test_plan_transitions import billing, relay  # noqa: F401
@@ -390,7 +394,19 @@ def test_the_cards_the_allowance_and_the_mail_say_the_same(billing, monkeypatch)
     b = billing
     offered(monkeypatch, *BIGGER)
     pro = b.r.DEFAULT_PLANS["pro"]["points"]
-    for card in b.r.billing()["max_sizes"]:
+    cards = b.r.billing()["max_sizes"]
+    # The website and the app's preview each have their own copy
+    plans = (Path(__file__).parents[2] / "site" / "plans.js").read_text(encoding="utf-8")
+    site = [json.loads(re.sub(r"(\w+):", r'"\1":', row)) for row in re.findall(r"\{id: \d+, times.*?\}", plans)]
+    preview = web.Api.billing(SimpleNamespace(_preview=lambda: "max"))["max_sizes"]
+
+    def shown(rows):
+        return [{key: value for key, value in row.items() if not key.startswith("checkout")} for row in rows]
+
+    assert shown(site) == shown(preview) == shown(cards)
+    facts = " ".join(memory_scope.PRODUCT_FACTS.split())      # what the AI answers when asked about the plans
+    for card in cards:
+        assert re.search(rf"\b{card['times']}x [^.]*?for US\{card['month']}(/month)? or US\{card['year']}\b", facts), card
         name = b.r._product("max", card["id"])
         plan = b.r.max_size(b.r.DEFAULT_PLANS["max"], card["id"])
         assert (plan["points"], plan["diary"]) == (card["times"] * pro, card["updates"]) == (CREDITS[name], UPDATES[name])

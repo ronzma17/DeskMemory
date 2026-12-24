@@ -38,6 +38,14 @@ def test_account_retains_payment_details_for_app(api, monkeypatch):
     assert view["billing_until"] != view["plan_until"]
 
 
+@pytest.mark.parametrize("size", [100, 200, 500, None])
+def test_the_size_of_max_reaches_the_app(api, monkeypatch, size):
+    """None: a server from before Max came in sizes. The page then takes it as the smallest."""
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda *_: {
+        "user": "test@example.invalid", "plan": "max", "why": "paid", **({"max_size": size} if size else {})})
+    assert api.me()["max_size"] == size
+
+
 def test_upgrade_history_is_scoped_to_the_signed_in_session(api, monkeypatch):
     replies = Mock(side_effect=[{"last_upgrade": UPGRADE, "admin": True}, {"last_upgrade": None}])
     monkeypatch.setattr(ask.RelayProvider, "me", replies)
@@ -101,6 +109,16 @@ def test_client_keeps_preview_and_confirmation_separate(api):
     assert api.billing_switch(dict(request, amount_due=0)) == {"upgraded": True}
     api._relay_post.assert_called_with("/v1/billing/switch", request)
     assert api._me is None
+
+
+@pytest.mark.parametrize("now", ["pro", "max", "max200", "max500"])
+def test_the_relay_hears_which_size_the_change_starts_from(api, now):
+    """Without it the relay takes the app for one from before the sizes, and "max" for the account's own."""
+    api._relay_post.return_value = {"scheduled": True}
+    api.billing_switch({"to": "max500_year", "from_plan": now})
+    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year", "from_plan": now})
+    api.billing_switch({"to": "max500_year", "from_plan": now + "_year"})
+    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year"})
 
 
 @pytest.mark.parametrize("response", [

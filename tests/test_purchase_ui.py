@@ -10,10 +10,13 @@ import pytest
 def receipts():
     if not shutil.which("node"):
         pytest.skip("node unavailable")
-    html = (Path(__file__).parents[1] / "deskmemory/web/index.html").read_text(encoding="utf8")
+    root = Path(__file__).parents[1]
+    html = (root / "deskmemory/web/index.html").read_text(encoding="utf8")
     start = html.index("async function openCheckout(")
-    return (html[html.index("function packReviewText()"):html.index("function wirePacks()")]
+    return ((root / "site/plans.js").read_text(encoding="utf8")
+            + html[html.index("function packReviewText()"):html.index("function wirePacks()")]
             + html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
+            + html[html.index("const maxSizes ="):html.index("const yearNote =")]
             + html[html.index("const balanceLabel ="):html.index("const nextName =")]
             + html[html.index("const payRef ="):html.index("function promoText(")]
             + html[html.index("const hasAccountPromo ="):html.index("\n", html.index("const hasAccountPromo ="))]
@@ -43,6 +46,13 @@ const document={hidden:false,body:{matches:()=>locked,appendChild(box){creates++
     remove(){receipt=null;} }; }
 };
 """)
+
+
+SIZES = """
+const [small,middle,big]=DeskPlans.sizes.map(s=>({...s,checkout:"https://pay.test/"+s.id,checkout_year:"https://pay.test/"+s.id+"y"}));
+billing={checkout:"test",max_checkout:small.checkout,max_year:small.checkout_year,max_sizes:[small,middle,big]};
+const at=size=>({...max,max_size:size});
+"""
 
 
 def run(js, steps):
@@ -126,6 +136,62 @@ opened=null;
 await openCheckout("pack:0");
 assert.match(opened,/prefilled_email=tester%2Balias%40example.invalid/);
 assert.ok(!opened.includes("prefilled_promo_code"));
+""")
+
+
+def test_each_size_of_max_has_its_own_link_and_only_the_smallest_takes_a_promo_code(receipts):
+    run(receipts, SIZES + """
+me=account={...free,user:"tester@example.invalid"};
+promo={code:"TEST20",owner:me.user};
+for (const size of [small,middle,big]) for (annualPlans of [false,true]) {
+  maxPick=size.id;
+  await openCheckout("max");
+  assert.ok(opened.startsWith((annualPlans ? size.checkout_year : size.checkout)+"?client_reference_id="),opened);
+  assert.equal(opened.includes("prefilled_promo_code=TEST20"),size===small);
+  assert.equal(payWait.size,size.id);
+  payWaitStop();
+}
+assert.equal(promoLimit()," Not valid for Max 15× or Max 40×.");
+billing.max_sizes=[small];
+assert.equal(promoLimit(),"");
+""")
+
+
+def test_a_size_that_is_no_longer_sold_never_opens_another_ones_payment(receipts):
+    run(receipts, SIZES + """
+let notice;
+globalThis.alertBox=text=>{notice=text};
+account=me;
+maxPick=500;
+assert.equal(maxSize().id,500);
+liveBilling={...billing,max_sizes:[small,middle]};
+await openCheckout("max");
+assert.equal(opened,undefined);
+assert.equal(payWait,null);
+assert.equal(notice,"buySoon");
+""")
+
+
+def test_a_bigger_max_is_celebrated_by_name_and_a_smaller_one_is_not(receipts):
+    run(receipts, SIZES + """
+me=pro;
+payWaitStart("upgrade");
+account=at(200);
+await payCheck();
+assert.match(receipt.innerHTML,/payDone Max 15×/);
+receipt.button.onclick();
+payWaitStart("upgrade");
+account=at(500);
+await payCheck();
+assert.match(receipt.innerHTML,/payDone Max 40×/);
+receipt.button.onclick();
+payWaitStart("upgrade");
+for (const size of [500,200,undefined]) {
+  account=at(size);
+  await payCheck();
+  assert.ok(!receipt && payWait);
+}
+assert.equal(creates,2);
 """)
 
 

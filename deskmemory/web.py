@@ -1104,6 +1104,7 @@ class Api:
                 if not admin:
                     self.store.set_meta("dev:preview", "")
         return {**base, "signed_in": True, "user": info.get("user"), "plan": info.get("plan"),
+                "max_size": info.get("max_size"),
                 "ai": info.get("ai", bool(allowed)),     # False: free plan, AI features show "Pro"
                 "why": info.get("why"), "plan_until": info.get("plan_until"),
                 "intro_eligible": info.get("intro_eligible"), "billing_cycle": info.get("billing_cycle", "month"),
@@ -1539,9 +1540,13 @@ class Api:
     def billing(self) -> dict:
         if self._preview():                     # buttons enabled, pointing nowhere real
             demo = "https://example.com/deskmemory-preview"
+            sizes = [{"id": size, "times": times, "updates": updates, "month": month, "year": year, "each": each,
+                      "checkout": demo, "checkout_year": demo} for size, times, updates, month, year, each in (
+                (100, 7, 12, "$100", "$1,068", "$89"), (200, 15, 24, "$200", "$2,136", "$178"),
+                (500, 40, 48, "$500", "$5,340", "$445"))]
             return {"price": "$16.99/month", "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
-                    "max_checkout": demo, "credits": [{"points": 3000, "price": "$5", "url": demo},
-                                                      {"points": 13000, "price": "$20", "url": demo}]}
+                    "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": 3000, "price": "$5", "url": demo},
+                                                                          {"points": 13000, "price": "$20", "url": demo}]}
         return self._billing_real()
 
     # 12-10: one long job at a time. A restore and an account merge both build the same
@@ -2383,7 +2388,7 @@ class Api:
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
         payload = {"to": str(body.get("to", ""))}
-        if body.get("from_plan") in ("pro", "max"):
+        if body.get("from_plan") in ("pro", "max", "max200", "max500"):
             payload["from_plan"] = body["from_plan"]
         if "confirmation" in body:
             payload["confirmation"] = body["confirmation"]
