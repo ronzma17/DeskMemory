@@ -12,7 +12,8 @@ account however they sign in. What is stored (inside the account record):
 Email codes (6 digits) live in their own record "code:<who>", so asking
 for a code for some random address creates no account. A code is stored hashed, lasts
 10 minutes, allows 5 tries, and at most 5 can be sent per hour per address and
-code type, at least 60 seconds apart. Signup and reset share one code.
+code type, at least 60 seconds apart. Signup and reset share one code. The relay also
+counts them for each network and for the whole day.
 
 Rules that keep strangers out:
 * An email address is proved by a code sent TO it, before a password is set on it.
@@ -152,8 +153,9 @@ class Senders:
     """Real email when configured (RELAY_MAIL_KEY, RELAY_MAIL_FROM: Resend, resend.com),
     otherwise "dev": tests can inspect the in-memory outbox."""
 
-    def __init__(self, env):
-        self.env = env
+    def __init__(self, env, count=lambda: None):
+        self.env, self.count = env, count            # count(): one more mail is out
+        self.free_plan = False                       # Resend's free plan sends 100 mails a day, its answers show it
         self.sent: list[tuple[str, str, str]] = []   # (kind, to, text): what dev mode "sent"
 
     def email(self, to: str, subject: str, text: str, html: str | None = None, *, private: bool = False,
@@ -163,6 +165,7 @@ class Senders:
             self.sent.append(("email", to, text))
             # The subject contains a verification code. Keep it out of server logs.
             print("[auth] (dev) email saved to test outbox", flush=True)
+            self.count()
             return
         sender = self.env("RELAY_MAIL_FROM", "DeskMemory <noreply@mydeskmemory.com>").strip()   # 12-14: own domain, verified in Resend
         if "<" not in sender and " " in sender:          # "DeskMemory hi@x.com" -> "DeskMemory <hi@x.com>"
@@ -180,7 +183,8 @@ class Senders:
                                               # Python's default "Python-urllib" agent (403, "error code: 1010")
                                               "User-Agent": "DeskMemory-relay/1.0"})
         try:
-            urllib.request.urlopen(req, timeout=15).read()
+            answer = urllib.request.urlopen(req, timeout=15)
+            answer.read()
         except Exception as e:                       # 12-12: say why in the log, and a clear answer to the app
             if private:
                 raise AuthError(503, "Notification delivery failed", need="mail") from None
@@ -192,6 +196,8 @@ class Senders:
                     pass
             print(f"[auth] email to {to} NOT sent: {getattr(e, 'code', '')} {e} {said}", flush=True)
             raise AuthError(503, "We couldn't send the email just now. Try again in a few minutes.", need="mail") from None
+        self.free_plan = "x-resend-daily-quota" in (getattr(answer, "headers", None) or {})
+        self.count()
 
 
 # ---- the logic, given a place to keep records (get/code_update) and senders ----------------------
@@ -319,14 +325,20 @@ class Auth:
             raise AuthError(409, "This email already has an account. Sign in instead.", need="signin")
         raise AuthError(409, "This email already has an account that signs in with Google.", need="google")
 
-    def email_code(self, email: str, purpose: str, lang: str = "en") -> dict:
-        """Step 1 of "create account" and "forgot password": prove you own the address."""
+    def email_code(self, email: str, purpose: str, lang: str = "en", allow=lambda: None) -> dict:
+        """Step 1 of "create account" and "forgot password": prove you own the address. allow() comes right before
+        the mail and raises when none may go out: then nothing was asked for, and the next try needs no wait."""
         email = normal_email(email)
         if purpose not in ("signup", "reset"):
             raise AuthError(400, "signup or reset")
         if purpose == "signup":
             self._not_taken(email)
-        self._send_code("mail:" + email, "email", self._mail_code(email, purpose, lang))
+        send = self._mail_code(email, purpose, lang)
+
+        def deliver(code):
+            allow()
+            send(code)
+        self._send_code("mail:" + email, "email", deliver)
         return {"sent": True}            # the same answer whether or not the account exists
 
     # -- the app-lock PIN on a computer (12-09) --

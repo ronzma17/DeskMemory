@@ -34,6 +34,7 @@ import math
 import re
 import hmac
 import http.client
+import ipaddress
 import json
 import os
 import sqlite3
@@ -61,11 +62,22 @@ MAX_BODY = 200_000            # bytes: a normal question round is 2-20 KB
 ASSISTANT_BODY = 1_500_000    # with a long chat, its files and what was looked up for the question
 ASSISTANT_OUTPUT = 20_000     # tokens, the thinking included
 TOKEN_DAYS = 90               # a sign-in ends when its computer hasn't been heard from for this long
+CODES_PER_NETWORK = 20        # sign-up and password codes one network can ask for in 24 hours
+MAILS_DAILY = 1000            # they stop when the service has sent this many mails in a day (RELAY_MAIL_DAILY)...
+FREE_MAILS_DAILY = 90         # ...or this many on Resend's free plan: of its 100 a day, ten stay for members' mails
 SIGN_IN_AGAIN = "sign in again (missing, wrong or expired token)"
 
 
 def env(name: str, default: str = "") -> str:
     return os.environ.get(name, default)
+
+
+def _whole(name: str, default: int) -> int:
+    """A whole number from the settings, not below 0. The default when it isn't set."""
+    try:
+        return max(0, int(env(name)))
+    except ValueError:
+        return default
 
 
 def _beta_service() -> bool:
@@ -1833,7 +1845,7 @@ def get_auth():
     if _auth is None or _auth.get.__self__ is not get_usage():   # usage swapped (tests)
         m = _authmod()
         u = get_usage()
-        _auth = m.Auth(u.get_account, m.Senders(env), code_update=u.code_update)
+        _auth = m.Auth(u.get_account, m.Senders(env, _count_mail), code_update=u.code_update)
     return _auth
 
 
@@ -1871,15 +1883,63 @@ def _auth_call(fn):
         return JSONResponse({"detail": str(e), "need": e.need}, status_code=e.status)
 
 
+def _mails_most() -> int:
+    """How many mails go out in a day (UTC) before sign-up and password codes stop. 0 = no limit."""
+    return _whole("RELAY_MAIL_DAILY", FREE_MAILS_DAILY if get_auth().send.free_plan else MAILS_DAILY)
+
+
+def _may_send_code(network: str, lang: str) -> None:
+    """These codes go to any address somebody types in, so one network gets a number of them in 24 hours, and all
+    together end with the mails of the day. Signing in with Google needs none."""
+    now, most = time.time(), _mails_most()
+    m = _authmod()
+    none_left = m.AuthError(429, m._mail().no_more(lang), need="wait")
+    if most and get_usage().used("_service", "mails-" + period_key("day", now)) >= most:
+        raise none_left
+
+    def one_more(rec):
+        sends = [t for t in rec.get("sends", []) if now - t < 86400]
+        if len(sends) >= CODES_PER_NETWORK:
+            raise none_left
+        return {"sends": sends + [now]}, None
+    get_usage().code_update(_hashed("code:net", network), one_more)
+
+
+def _count_mail() -> None:
+    """One more mail is out. The owner hears about it when the mails of the day are running out."""
+    try:
+        day = period_key("day")
+        n, most = get_usage().charge("_service", 1, "mails-" + day), _mails_most()
+    except Exception as exc:                      # never fail a request whose mail is out
+        print(f"[mail] not counted ({type(exc).__name__})", flush=True)
+        return
+    if not most or n < most * 0.8:
+        return
+    sent = f"今天（UTC {day}）已经发出 {n} 封邮件"
+    back = "UTC 0 点（太平洋时间下午 4 点，夏令时 5 点）"
+    rest = ("Google 登录、已登录用户的验证码和会员邮件不受影响。\n\n"
+            + ("现在用的是 Resend 免费版，每天最多发 100 封。新用户变多时，需要在 Resend 升级。\n"
+               if get_auth().send.free_plan else "")
+            + "每天的上限可以在 Cloud Run 用 RELAY_MAIL_DAILY 改，0 表示不设上限。\n"
+              "如果不像正常注册，可以先暂停新注册，做法见 docs/RELAY_OPERATIONS.md 的「分功能维护」。")
+    if n >= most:
+        _tell_owner("mails-out", f"[DeskMemory] 验证码停发了，今天已发 {n} 封邮件",
+                    f"{sent}，到了每天的上限。注册和找回密码的验证码先停发，{back}自动恢复。\n{rest}")
+    else:
+        _tell_owner("mails-low", f"[DeskMemory] 今天已发 {n} 封邮件，快到上限了",
+                    f"{sent}，大多是注册和找回密码的验证码。发到 {most} 封时，这两种验证码会停发，{back}恢复。\n{rest}")
+
+
 @app.post("/v1/auth/email-code")
 async def auth_email_code(request: Request):
-    b = await _body(request)
+    b, network = await _body(request), client_network(request)
     if b.get("purpose") == "signup" and (notice := await run_in_threadpool(_paused, "signup")):
         return notice
     if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
         _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
-    return await _aside(_auth_call, lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
-                                                                  str(b.get("lang", "en"))[:20]))
+    lang = str(b.get("lang", "en"))[:20]
+    return await _aside(_auth_call, lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")), lang,
+                                                                  lambda: _may_send_code(network, lang)))
 
 
 CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
@@ -2233,21 +2293,34 @@ def _send_cost_alert(backend, user, plan, period, total, budget):
             return
         subject, text = cost_alerts.message(user, plan, period, total, budget,
                                             {"cost_receipt": plan.get("has_cost_receipt")})
-        if _beta_service():
-            subject = "[Beta] " + subject
         print(json.dumps({"severity": "WARNING", "event": "subscription_cost_threshold",
                           "member": cost_alerts.user_code(user), "tier": plan["name"],
                           "cost_micros": total, "net_micros": budget}), flush=True)
-        # Never route financial alerts to the general support or reports inbox.
-        owners = admins()
-        fallback = next(iter(owners)) if len(owners) == 1 else env("RELAY_BILLING_TO")
-        target = _reply_address(env("RELAY_COST_ALERT_TO", fallback))
-        if not target or (env("K_SERVICE") and not env("RELAY_MAIL_KEY")):
-            raise RuntimeError("cost alert mailbox unavailable")
-        get_auth().send.email(target, subject, text, private=True, category="billing")
+        _mail_owner(subject, text, "billing")
         _alert_delivery(backend, user, period, complete=True)
     except Exception as exc:
         print(f"[cost-alert] delivery deferred ({type(exc).__name__})", flush=True)
+
+
+def _mail_owner(subject, text, category):
+    # Never route financial alerts to the general support or reports inbox.
+    owners = admins()
+    fallback = next(iter(owners)) if len(owners) == 1 else env("RELAY_BILLING_TO")
+    target = _reply_address(env("RELAY_COST_ALERT_TO", fallback))
+    if not target or (env("K_SERVICE") and not env("RELAY_MAIL_KEY")):
+        raise RuntimeError("alert mailbox unavailable")
+    get_auth().send.email(target, ("[Beta] " if _beta_service() else "") + subject, text, private=True, category=category)
+
+
+def _tell_owner(what, subject, text):
+    """At most one mail a day for each `what`. A failure is only logged, and tried again after five minutes."""
+    try:
+        period = f"{what}-{period_key('day')}"
+        if _alert_delivery(get_usage(), "_service", period):
+            _mail_owner(subject, text, "service")
+            _alert_delivery(get_usage(), "_service", period, complete=True)
+    except Exception as exc:
+        print(f"[owner] {what}: not sent ({type(exc).__name__})", flush=True)
 
 
 def _record_member_cost(backend, user, plan, period, usd, points=0, from_pack=0):
@@ -5078,6 +5151,16 @@ def client_ip(request: Request) -> str:
     # whatever the caller sent, so it can't be trusted
     fwd = [x.strip() for x in (request.headers.get("x-forwarded-for") or "").split(",") if x.strip()]
     return fwd[-1] if fwd else (request.client.host if request.client else "?")
+
+
+def client_network(request: Request) -> str:
+    """The caller's address, for counting. An IPv6 customer has a whole range (a /56): its first address counts."""
+    ip = client_ip(request)
+    try:
+        address = ipaddress.IPv6Address(ip)
+    except ValueError:
+        return ip
+    return str(address.ipv4_mapped or ipaddress.IPv6Network((address.packed, 56), strict=False).network_address)
 
 
 def _hashed(kind: str, value: str) -> str:
