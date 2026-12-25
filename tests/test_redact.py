@@ -43,6 +43,16 @@ def test_passwords_for_one_app():
         assert redact_for_ai(text) == text
 
 
+def test_the_secret_address_of_a_calendar():
+    """Google shows it when somebody connects a calendar in Settings > Connections. Whoever has it can read all of the calendar."""
+    for text in ("Secret address in iCal format\nhttps://calendar.google.com/calendar/ical/mia%40example.com/private-0a1b2c3d4e5f60718293a4b5c6d7e8f9/basic.ics\nCopy",
+                 "…google.com/calendar/ical/mia%40example.com/private-0a1b2c3d4e5f6071\n8293a4b5c6d7e8f9/basic.ics\nCopy"):
+        out = redact_for_ai(text)
+        assert "private-[SECRET]/basic.ics\nCopy" in out and "0a1b" not in out and "8293" not in out, out
+    for text in ("https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics", "example.com/private-facade/notes"):
+        assert redact_for_ai(text) == text
+
+
 def test_freight_numbers_untouched():
     for t in ["Container CMAU1234567 / TCNU7075028", "HBL# CNJ260800529 MBL# HLCUSHA2608GMAN5",
               "HS 9403.20.0050 / 9403200000", "Tel 562-951-6018", "FedEx 7946 1234 5678",
