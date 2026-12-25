@@ -1,8 +1,9 @@
 """Settings for DeskMemory (called ScreenMemory until 2026-12-04).
 
 All captured data lives OUTSIDE the code folder (by default in
-%LOCALAPPDATA%\\DeskMemory), so it never ends up in git or in a
-cloud-synced folder like OneDrive.
+%LOCALAPPDATA%\\DeskMemory, or in %USERPROFILE%\\DeskMemory Data for the
+Microsoft Store version), so it never ends up in git or in a cloud-synced
+folder like OneDrive.
 """
 from __future__ import annotations
 
@@ -17,11 +18,25 @@ DEFAULT_RELAY = "https://screenmemory-relay-652175643972.us-west1.run.app"
 
 APP = "DeskMemory"
 OLD_APP = "ScreenMemory"          # the name until 2026-12-04
+# 12-25: the Store version starts a new memory in the user's own folder. What a Store app creates
+# in AppData, Windows puts in the app's private storage and deletes when the app is uninstalled.
+# The memory is one level down, so what the app keeps beside it (the lock, a restore, the memory
+# from before a restore) is in this one folder too. Not "DeskMemory": `git clone` makes a folder
+# of that name there.
+STORE_BASE = "DeskMemory Data"
 
 
 def _base() -> Path | None:
     local = os.environ.get("LOCALAPPDATA")
     return Path(local) if local else None
+
+
+def store_data_dir() -> Path:
+    return Path.home() / STORE_BASE / APP
+
+
+def has_memory(folder: Path) -> bool:
+    return (folder / "screenmemory.db").is_file()
 
 
 def default_data_dir() -> Path:
@@ -36,13 +51,32 @@ def default_data_dir() -> Path:
         new, old = base / APP, base / OLD_APP
         # until the old folder could be renamed (e.g. the old recorder still had it
         # open), keep using it: never two half-memories
-        return old if old.exists() and not new.exists() else new
+        website = old if old.exists() and not new.exists() else new
+        # 12-25: the website version and the Store version each start in their own place, and
+        # carry on with the other's memory when that is the only one on this PC.
+        from .packaged import is_packaged
+        store = store_data_dir()
+        mine, other = (store, website) if is_packaged() else (website, store)
+        return other if has_memory(other) and not has_memory(mine) else mine
     # 3) 12-13: the Mac keeps app data in ~/Library/Application Support (not backed up to
     #    iCloud Drive, next to the Keychain lock mac_native already uses there)
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / APP
     # 4) Fallback for Linux (development only).
     return Path.home() / ".deskmemory"
+
+
+def restored_data_dir(data_dir: Path) -> Path:
+    """Where a restore puts the memory: the data folder itself. Only the Store version, when it
+    carries on with the website version's folder, moves to its own place. Renaming folders in
+    AppData would put both the restored memory and the one before it in the app's private
+    storage, where the website version can't see them and uninstalling deletes them."""
+    from .packaged import is_packaged
+    base = _base()
+    if (base is None or os.environ.get("DESKMEMORY_HOME") or os.environ.get("SCREENMEMORY_HOME")
+            or data_dir not in (base / APP, base / OLD_APP) or not is_packaged()):
+        return data_dir
+    return store_data_dir()
 
 
 def migrate_old_name() -> str:
@@ -53,6 +87,9 @@ def migrate_old_name() -> str:
         return ""
     base = _base()
     if not base:
+        return ""
+    from .packaged import is_packaged
+    if is_packaged():             # see restored_data_dir: the Store version leaves the name as it is
         return ""
     old, new = base / OLD_APP, base / APP
     if not old.exists() or new.exists():
