@@ -8128,27 +8128,43 @@ function refreshPaused(result) {
   toast(localPrice("Try again in " + n + "s. No extra run used.", n + " 秒后可再更新，本次未扣次数。", n + " 秒後可再更新，本次未扣次數。"));
   return true;
 }
-// A summary that was just written comes out bit by bit, like an answer in a chat (typeOut). It is complete by then,
-// so this stays quick: 2.5 s at most. The words to come already have their places: nothing moves as they appear.
-const typedFrom = {};           // "day 2026-12-24" -> when it began: a page drawn again meanwhile goes on from there
-function typeSummary(box, key) {
-  if (!(key in typedFrom)) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { delete typedFrom[key]; return; }
-  const began = typedFrom[key] ||= performance.now(), parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+// A summary appears as the AI writes it. From a server that doesn't say how far the AI is, it comes out bit by bit once
+// it is there, in 2.5 s at most. Words that don't show yet have their places already: nothing moves as they appear.
+const typed = {};               // "day 2026-12-24" -> { n: letters that show, html, ended }: a page drawn again goes on from there
+const sumBox = (key, html, waiting) => `<span data-sum="${key}">${html || loading(t(waiting))}</span>`;
+const dayHtml = s => s?.summary ? md(esc(s.summary)) : "";
+const weekHtml = ({ done = [], next = [] }) => !done.length && !next.length ? "" : `<b>${t("done")}</b>\n${
+  done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${next.length ? `\n\n<b>${t("next")}</b>\n${next.map(x => "· " + esc(x)).join("\n")}` : ""}`;
+async function followSummary(key, busy, toHtml, waiting) {
+  const [what, d] = key.split(" ");
+  for (; busy[d]; await later(200)) {
+    const so = await api(`/api/summary/progress?what=${what}&d=${d}`).catch(() => ({})), html = toHtml(so), at = typed[key];
+    if (!busy[d] || html === (at?.html || "") && (!at || at.ended === so.ended)) continue;
+    if (html) typed[key] = Object.assign(at || { n: 0 }, { html, ended: so.ended }); else delete typed[key];      // it begins again
+    const box = document.querySelector(`[data-sum="${key}"]`);
+    if (box) { box.innerHTML = html || loading(t(waiting)); typeSummary(key, true); }
+  }
+}
+function typeSummary(key, writing) {
+  const box = document.querySelector(`[data-sum="${key}"]`), at = typed[key]; if (!box || !at) return;
+  if (calm()) { if (!writing) delete typed[key]; return; }
+  const parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), caret = document.createElement("span"), run = at.run = {};
   let length = 0;
   while (walk.nextNode()) {
     const shown = walk.currentNode, text = shown.data;
     parts.push({ shown, text, from: length, rest: document.createElement("span") }); length += text.length;
   }
-  const pace = Math.max(1 / 16, length / 2500), caret = document.createElement("span");      // characters in a millisecond
+  if (length !== at.length)                                      // pace: letters in a millisecond
+    Object.assign(at, { length, last: performance.now(), pace: Math.max(1 / 16, (length - at.n) / (at.n ? 1000 : 2500)) });
   caret.className = "caret over";
   for (const { shown, text, rest } of parts) {
     rest.style.visibility = "hidden"; rest.textContent = text;
     shown.data = ""; shown.after(rest);
   }
   const draw = () => {
-    if (!box.isConnected) return;
-    const n = 1 + Math.floor((performance.now() - began) * pace);
+    if (!box.isConnected || at.run !== run) return;
+    const now = performance.now(), n = 1 + Math.floor(at.n = Math.min(length, at.n + (now - at.last) * at.pace));
+    at.last = now;
     while (parts.length && n > parts[0].from) {
       const { shown, text, from, rest } = parts[0];
       const k = n - from + text.slice(n - from).search(/[\s\u3000-\u9fff\uff00-\uffef]|$/);     // never half a word
@@ -8156,8 +8172,9 @@ function typeSummary(box, key) {
       if (k < text.length) break;
       rest.remove(); parts.shift();
     }
-    if (parts.length) requestAnimationFrame(draw);
-    else { caret.remove(); delete typedFrom[key]; }
+    if (parts.length) { requestAnimationFrame(draw); return; }
+    if (!writing || at.ended) caret.remove();
+    if (!writing) delete typed[key];
   };
   draw();
 }
@@ -8174,10 +8191,13 @@ async function showToday(d, again = false) {
   const auto = r.can_write && f.activities.length && !writingDay[f.day] && (again || (!early && (!s || r.stale) && !tried[f.day]));
   renderToday(r, auto || !!writingDay[f.day]);
   if (auto) {
+    const key = "day " + f.day;
     tried[f.day] = true; writingDay[f.day] = true; delete failedDay[f.day];
+    followSummary(key, writingDay, dayHtml, "writingDay");
     let w;
     try { w = await diaryCall(() => api(`/api/today/summary?d=${f.day}`).catch(e => ({ error: e.message })), again); }
     finally { delete writingDay[f.day]; }
+    const at = typed[key]; delete typed[key];
     if (w.signin) {                                   // nobody signed in (or it expired): say so, not "failed"
       r.signin = true; r.can_write = false; loadMe(true).catch(() => {});
       if (todayDay === f.day && page === "today") renderToday(r, false);
@@ -8196,7 +8216,7 @@ async function showToday(d, again = false) {
       else if (k) toast(summaryFailure(w.error, 33), 33);
       return;
     }
-    typedFrom["day " + f.day] = 0;
+    typed[key] = at || { n: 0 };
     showToday(f.day);
   }
 }
@@ -8296,7 +8316,8 @@ function renderToday(r, writing) {
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
   const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
   todayR = r;
-  const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? `<span id="tSum">${md(esc(s.summary))}</span>`
+  const key = "day " + f.day;
+  const sumText = writing ? sumBox(key, typed[key]?.html, "writingDay") : s && s.summary ? sumBox(key, dayHtml(s))
     : f.activities.length ? `<div>${localSummary(f)}</div>${r.signin ? signLine("dayNeedSignin", "tSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>`
       : typeof failedDay[f.day] === "string" ? `<div class="lockline"><span>${esc(netWait(failedDay[f.day]))}</span></div>`
       : failedDay[f.day] ? `<div class="lockline"><span>${esc(sceneText(33))}</span><button class="linkbtn" id="tRetry">${t("retry")}</button></div>` : ""}` : "";
@@ -8328,7 +8349,7 @@ function renderToday(r, writing) {
         ${r.signin ? signLine("loopsSignin", "lSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
   ["tSignin", "lSignin"].forEach(id => { if ($(id)) $(id).onclick = openSignIn; });
   if ($("macScrGo")) $("macScrGo").onclick = () => api("/api/system/open", { what: "mac_screen" }).catch(() => null);
-  if ($("tSum")) typeSummary($("tSum"), "day " + f.day);
+  typeSummary(key, writing);
   drawRank(r);
   document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.onclick = () => {
     if (todayRank === b.dataset.rank) return;
@@ -12468,10 +12489,13 @@ async function showWeek(d, rewrite = false) {
   const auto = !writingWeek[w.monday] && !short && (rewrite || (w.can_write && has && (!w.report || w.stale) && !triedWeek[w.monday]));
   renderWeek(w, auto || !!writingWeek[w.monday]);
   if (auto) {
+    const key = "week " + w.monday;
     triedWeek[w.monday] = true; writingWeek[w.monday] = true; delete failedWeek[w.monday];
+    followSummary(key, writingWeek, weekHtml, "writingWeek");
     let r;
     try { r = await diaryCall(() => api(`/api/week/report?d=${w.monday}`).catch(e => ({ error: e.message })), rewrite); }
     finally { delete writingWeek[w.monday]; }
+    const at = typed[key]; delete typed[key];
     if (r.signin) {
       w.signin = true; w.can_write = false; loadMe(true).catch(() => {});
       if (weekDay === w.monday && page === "week") renderWeek(w, false);
@@ -12490,7 +12514,7 @@ async function showWeek(d, rewrite = false) {
       else if (k) toast(summaryFailure(r.error, 34), 34);
       return;
     }
-    typedFrom["week " + w.monday] = 0;
+    typed[key] = at || { n: 0 };
     showWeek(w.monday);
   }
 }
@@ -12545,9 +12569,10 @@ function renderWeek(w, writing) {
     : diaryFull() ? esc(diaryMessage())
     : typeof failedWeek[w.monday] === "string" ? esc(netWait(failedWeek[w.monday]))
     : failedWeek[w.monday] ? t("draftFailed") : t("draftReady");
-  const report = writing ? `${loading(t("writingWeek"))}`
+  const key = "week " + w.monday;
+  const report = writing ? sumBox(key, typed[key]?.html, "writingWeek")
     : rep && rep.text ? esc(rep.text)
-    : rep ? `<span id="wSum"><b>${t("done")}</b>\n${rep.done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${rep.next.length ? `\n\n<b>${t("next")}</b>\n${rep.next.map(x => "· " + esc(x)).join("\n")}` : ""}</span>`
+    : rep ? sumBox(key, weekHtml(rep))
     : `<span class="meta">${noDraft}</span>`;
   const shift = (n) => { const x = new Date(w.monday + "T00:00:00"); x.setDate(x.getDate() + n); return iso(x); };
   mainFor("week").innerHTML = `<div class="head"><div><div class="meta">${t("weekOf", w.monday, mins(w.active_s))}</div><h1>${t("weekTitle")}<span class="dmWeek">${monthDay(w.monday)} – ${monthDay(shift(6))}</span></h1></div>
@@ -12567,7 +12592,7 @@ function renderWeek(w, writing) {
           ${!rep && !writing && worked && w.can_write && (w.active_s || 0) >= WEEK_MIN_S && typeof failedWeek[w.monday] !== "string" && !diaryFull()
             ? `<div class="row"><button class="btn dark" id="wWrite">${failedWeek[w.monday] ? t("retry") : t("writeWeek")}</button></div>` : ""}`}</aside>`}</div>`;
   paintActivityIcons($("wkChart")?.parentElement);
-  if ($("wSum")) typeSummary($("wSum"), "week " + w.monday);
+  typeSummary(key, writing);
   document.querySelectorAll(".blk[data-id]").forEach(el => el.onclick = () => el.dataset.id && openShot(el.dataset.id));
   if ($("wPro")) $("wPro").onclick = needPro;
   if ($("wSignin")) $("wSignin").onclick = openSignIn;
