@@ -1,5 +1,7 @@
 """Settings > Connections and a question that a mail answers: the real page, with small mail servers and a small Notion of
 our own, and a stand-in for the AI."""
+import json
+import re
 import threading
 import urllib.request
 from datetime import datetime
@@ -11,7 +13,7 @@ from server import memory_scope as scope
 from fake_mail import Mail, mail
 from test_chat_ui_memory import _desktop
 from test_connect import DAY, NOW, mails, pages  # noqa: F401
-from test_live import Relay, looks, says
+from test_live import WRITES, Following, Relay, looks, says
 from test_mailbox import some_mails
 from test_phone_ui import browser, playwright  # noqa: F401
 
@@ -172,6 +174,43 @@ def test_a_mail_answers_a_question(desk, monkeypatch, lang, words):
     mails_read.click()
     expect(desk.locator(".say").last).to_contain_text(desk.evaluate("t('cnGone')"))
     expect(desk.locator("#modal.on")).to_have_count(0)
+
+
+def test_the_answer_appears_while_the_ai_writes_it(desk):
+    expect, relay = playwright.expect, desk.relay
+    label, words, steps = (desk.locator("#chatScroll " + name) for name in (".waitLabel", ".live", ".steps li"))
+    relay.me["features"].append("live")
+    url = "https://pay.example.com/rent/8f3a9c2e7b1d4056?token=Zm9vYmFyYmF6cXV4&id=4711"
+    desk.servers["gmail"].folders["[Gmail]/All Mail"][1].append(Mail(15, mail(
+        "房东 陈先生 <chen@example.com>", "January rent", f"Hi Mia, please pay 1450 yuan here: {url}", NOW - 2 * DAY)))
+    assert connect.add_mailbox(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
+    id = connect.connected(desk.api.data_dir)[0]["id"]
+    first, second, third = relay.replies = [Following({"title": "Looking for the rent"}), Following(), Following(WRITES)]
+    desk.fill("#cIn", "Where do I pay the rent?")
+    desk.press("#cIn", "Enter")
+    expect(label).to_have_text("Looking for the rent")
+    first.tell(WRITES, {"text": "I'll look for the latest mail from your landlord first. " * 3})
+    expect(words).to_be_visible()                                       # that was not the answer
+    first.end(looks(scope.APPS_TOOL, query="rent"))
+    expect(words).to_have_count(0)
+    expect(steps).to_have_text(["Looked in Gmail “rent” 1 found"])
+    second.tell({"title": "Opening the mail from 陈先生"})
+    expect(label).to_have_text("Opening the mail from 陈先生")
+    second.end(looks(scope.ITEM_TOOL, id=connect._name(id, "7.15.[Gmail]/All Mail")))
+    expect(label).to_have_text("Writing the answer")
+    # The AI only got a short name for the address in the mail. The page never shows that, also not the beginning of it.
+    name = re.search(r"https://pay[^/]+/\[link \w+\]", json.dumps(relay.calls[-1][1]["contents"]))[0]
+    said = "Your landlord wrote on December 20. January costs 1450 yuan, the same as always, and you have until January 5. You can pay"
+    third.tell({"text": f"{said} [on this page]({name[:-3]}"})
+    expect(words).to_have_text(said)
+    third.tell({"text": f"{name[-3:]}) or by bank."})
+    whole = f"{said} on this page ({url}) or by bank."
+    expect(words).to_have_text(whole)
+    third.end(says(f"{said} [on this page]({name}) or by bank."))
+    expect(desk.locator("#chatScroll .chatWait")).to_have_count(0)
+    expect(desk.locator("#chatScroll .answer")).to_have_text(whole)
+    expect(desk.locator("#chatScroll [data-mail]")).to_have_count(1)
+    expect(desk.locator("#chatScroll [data-drew]")).to_contain_text("Read 1 email")
 
 
 @pytest.mark.parametrize("lang, words", [
