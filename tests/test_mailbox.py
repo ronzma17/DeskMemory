@@ -87,11 +87,27 @@ def test_the_others(monkeypatch, kind):
 
 
 def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
-    many = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", "x", NOW - (900 - n) * 3600)) for n in range(1, 900)]
+    many = [Mail(n, mail("林清 (old) <linqing@example.com>" if n < 61 else "林清 <linqing@example.com>" if n < 151 else "Shop <shop@example.com>",
+                         f"Offer {n}", "x", NOW - (900 - n) * 3600)) for n in range(1, 900)]
     server, mb = box(monkeypatch, "163", {"INBOX": ("", many)})
     found = mb.search("offer")
     assert found["found"] == mailbox.LATEST == found["latest"] and titles(found)[0] == "Offer 899"
     assert mb.search("Offer 7")["items"] == [] or "latest" in mb.search("Offer 7")
+    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST}
+    mb.close()
+    # This one finds every mail, whatever it is asked.
+    server, mb = box(monkeypatch, "qq", {"INBOX": ("", many)})
+    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST}
+    mb.close()
+    # And this one what it should.
+    server, mb = box(monkeypatch, "icloud", {"INBOX": ("", many)}, users={"mia": "secret-key"})
+    for asked, count, first in [({"words": "offer"}, 899, 899), ({"words": "offer x"}, 899, 899), ({"sender": "林清"}, 150, 150),
+                                ({"words": "offer", "sender": "old"}, 60, 60)]:
+        found = mb.search(**asked)
+        assert (found["found"], titles(found)[0], len(found["items"]), "latest" in found) == (count, f"Offer {first}", mailbox.SHOWN, False), asked
+    # More of them than we look at, and maybe not all: it says so.
+    found = mb.search("offer", sender="林清")
+    assert (found["found"], titles(found)[0], found["latest"]) == (100, "Offer 150", mailbox.LATEST)
     mb.close()
 
 

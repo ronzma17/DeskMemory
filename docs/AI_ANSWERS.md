@@ -192,9 +192,10 @@ the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `
 that doesn't send it gets the instructions without a word about connections. Taking one out of `APPS` in
 `memory_scope.py` ends it for everybody, without a new version of the app.
 
-The mailboxes differ. Gmail searches the text of all mails in its own way. NetEase finds nothing by the words of a text,
-and QQ may find everything, so the app first asks for a word that can't be there. If a search can't be trusted, it goes
-through the senders and subjects of the latest 400 mails of the inbox and 100 of each other folder, and tells the AI so.
+The mailboxes differ. Gmail searches the text of all mails in its own way. At the others the app goes through the senders
+and subjects of the latest 400 mails of the inbox and 100 of each other folder itself, and asks the server for the rest:
+what is older, or only in the text. NetEase finds nothing that way, and QQ may find everything, so the app first asks for
+a word that can't be there. Where the server is no help, the AI is told how far the search went.
 
 ## Chat titles
 

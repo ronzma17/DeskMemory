@@ -6,9 +6,10 @@ they agree on little, so what a server finds is a help, never the only way:
 
     Gmail    keeps everything in one folder and understands its own search words (X-GM-RAW). That one is reliable.
     NetEase  opens no folder before the program has said its name (ID), and a search for words always finds nothing.
-    others   may ignore what they don't understand, and then "find" every mail (_trusted).
+    others   may ignore what they don't understand, and then "find" every mail (Mailbox.trusted).
 
-So everywhere but at Gmail we read the senders and subjects of the latest mails ourselves and look for the words there.
+So everywhere but at Gmail we read the senders and subjects of the latest mails ourselves and look for the words there,
+and ask the server only for the rest (Mailbox._ask).
 """
 from __future__ import annotations
 
@@ -221,7 +222,7 @@ class Mailbox:
         self.until = 0.0
         self.at = ("", "")                                 # the folder that is open, and its UIDVALIDITY
         self.count = 0                                     # mails in it
-        self.trusted: bool | None = None
+        self.trusted: dict[str, bool] = {}                 # does its search look at the words at all? TEXT: ..., FROM: ...
 
     # ---- the connection
     def _call(self, *words, wait: float = ANSWER) -> list[list]:
@@ -352,17 +353,18 @@ class Mailbox:
         return self._found(rows, len(uids))
 
     def _look(self, words, sender, since, until, unread) -> dict:
-        """Not Gmail: the latest mails of each folder, and what the server finds in their text."""
+        """Not Gmail: the latest mails of each folder, and what the server finds beyond them."""
         mine = sender.lower() in ("me", self.address.lower())
+        names = [] if mine else sender.split()
         looks = [re.compile((r"(?<![^\W_])" if w[0].isascii() else "") + re.escape(w), re.I) for w in words]     # "it" isn't in Kitchen
         # Its days begin at another hour than ours, so one more on each side. The real time decides (fits).
         limits = [*(["SINCE " + _date(since - 86400)] if since else []), *(["BEFORE " + _date(until + 86400)] if until else []),
                   *(["UNSEEN"] if unread else [])]
-        rows, seen, most, cut = {}, 0, LATEST, False
+        known, rows, most, cut = {}, {}, LATEST, False
 
         def fits(row):
             return ((not since or row["ts"] >= since) and (not until or row["ts"] < until) and (not unread or row["unread"])
-                    and (not sender or mine or all(w in row["from"].casefold() for w in sender.casefold().split())))
+                    and all(w.casefold() in row["from"].casefold() for w in names))
 
         folders = [f for f in self._folders() if (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
                    and (words or sender or not f[1])]
@@ -381,43 +383,55 @@ class Mailbox:
                     cut |= self.count > most
             except No:                                     # this folder doesn't open, or its search doesn't work
                 continue
-            seen += len(batch)
             most = LATEST // 4
             for row in batch:
+                known[row["ref"]] = row
                 row["fit"] = sum(bool(w.search(f"{row['from']} {row['to']} {row['title']}")) for w in looks)
                 if fits(row) and (row["fit"] or not words):
                     rows[row["ref"]] = row
-        text = bool(words) and self._in_text(words, limits, [f for f, _ in folders], fits, rows)
+        more = self._ask(words, names, limits, [f for f, _ in folders], fits, known, rows) if words or names and cut else None
         found = sorted(rows.values(), key=lambda r: (r["fit"], r["ts"]), reverse=True)
-        out = self._found(found[:SHOWN], len(found))
-        return {**out, "latest": seen} if cut and not text else out
+        out = self._found(found[:SHOWN], len(found) + (more or 0))
+        return {**out, "latest": len(known)} if cut and more is None else out
 
-    def _in_text(self, words, limits, folders, fits, rows) -> bool:
-        """Mails with these words in their text, as far as the server can find them. Adds them to rows.
-        False: it can't, so all we know are senders and subjects."""
-        keys = [key for w in words for key in ("TEXT", w.encode())]
-        charset = [] if all(w.isascii() for w in words) else ["CHARSET UTF-8"]
-        found = False
+    def _ask(self, words, names, limits, folders, fits, known, rows) -> int | None:
+        """What is only in the text of a mail, or further back than we looked: the server may find it. Adds that to rows,
+        and returns how many more there are. None: it can't, or finds nothing (which can mean the same)."""
+        key, few = "TEXT" if words else "FROM", LATEST // 4
+        found, sure, more = False, True, 0
+
+        def search(*asked):
+            charset = [] if all(w.isascii() for _, w in asked) else ["CHARSET UTF-8"]
+            return self._numbers("UID SEARCH", *charset, *limits, *(x for k, w in asked for x in (k, w.encode())), wait=ANSWER / 2)
+
+        asked, by = [(key, w) for w in words or names], [("FROM", w) for w in names]
         for folder in folders:
-            if self.trusted is False or self.until - time.monotonic() < PATIENCE / 3:
-                break
+            if self.trusted.get(key) is False or self.until - time.monotonic() < PATIENCE / 3:
+                return None
             try:
                 valid = self._examine(folder)
-                uids = self._numbers("UID SEARCH", *charset, *limits, *keys, wait=ANSWER / 2)
-                if uids and self.trusted is None:          # does it look at the words at all?
-                    self.trusted = not self._numbers("UID SEARCH", "TEXT", b"zq7xv9kd4m", wait=ANSWER / 2)
-                if not uids or not self.trusted:
+                uids = search(*asked)
+                if uids and key not in self.trusted:
+                    self.trusted[key] = not self._numbers("UID SEARCH", key, b"zq7xv9kd4m", wait=ANSWER / 2)
+                if not uids or not self.trusted[key]:
                     continue
                 found = True
-                for row in self._heads(folder, valid, uids[-SHOWN * 3:]):
+                older = [n for n in uids if f"{valid}.{n}.{folder}" not in known]
+                if words and names and len(older) > few:   # which of them are from the sender?
+                    closer = set(search(*asked, *by)) & set(older)
+                    sure &= 0 < len(closer) <= few
+                    older = sorted(closer) or older
+                here = [known[ref] for n in uids if (ref := f"{valid}.{n}.{folder}") in known]
+                for row in here + self._heads(folder, valid, older[-few:]):
                     if fits(row):
                         rows.setdefault(row["ref"], row)["fit"] = len(words)
+                more += len(older[:-few])
             except No:                                     # it can't search like this
-                break
+                return None
             except OSError:                                # it takes too long. This connection is of no use any more
-                self.trusted = False
+                self.trusted[key] = False
                 self._connect()
-        return found
+        return more if found and sure else None
 
     def _numbers(self, *words, wait: float = ANSWER) -> list[int]:
         return sorted({int(x) for row in self._call(*words, wait=wait) if row[1:2] == [b"SEARCH"] for x in row[2:]

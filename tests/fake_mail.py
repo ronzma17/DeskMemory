@@ -225,12 +225,12 @@ class Server:
                 d, mon, y = value.decode().split("-")
                 day = datetime(int(y), MONTHS.index(mon) + 1, int(d), tzinfo=timezone.utc).timestamp()
                 found = [m for m in found if (m.ts >= day if key == "SINCE" else m.ts < day)]
-            elif key == "TEXT":
+            elif key in ("TEXT", "FROM"):
                 time.sleep(self.slow)
                 if self.kind == "163":
                     found = []
                 elif self.kind != "qq":
-                    found = [m for m in found if value.decode(charset).casefold() in m.words()]
+                    found = [m for m in found if value.decode(charset).casefold() in (m.words() if key == "TEXT" else m.sender())]
             elif key == "X-GM-RAW":
                 found = [m for m in found if self._gmail(m, value.decode(charset))]
             else:
