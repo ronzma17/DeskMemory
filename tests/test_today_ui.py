@@ -36,7 +36,7 @@ def test_the_list_names_windows_in_your_language(page):  # noqa: F811
     rows = """(() => { const box = document.createElement("div"); todayRank = "day"; box.innerHTML = rankRows({facts: f, summary: null}).rows;
         return [...box.querySelectorAll(".act")].map(r => [r.querySelector(".nm").textContent, r.querySelector(".actmin").textContent]); })()"""
     assert in_language(page, "zh-Hans", rows) == [["厨房装修预算", "11 分钟"], ["桌面", "7 分钟"], ["开始菜单和搜索", "5 分钟"], ["微信", "2 分钟"], ["新标签页", "2 分钟"],
-                                                  ["#general | Study group", "1 分钟"], ["Downloads", "1 分钟"], ["切换窗口", "0 分钟"]]
+                                                  ["#general | Study group", "1 分钟"], ["Downloads", "1 分钟"], ["切换窗口", "不到 1 分钟"]]
     assert [name for name, _ in in_language(page, "zh-Hant", rows)] == ["厨房装修预算", "桌面", "開始功能表和搜尋", "微信", "新分頁", "#general | Study group", "Downloads", "切換視窗"]
     assert in_language(page, "en", rows)[1:5] == [["Desktop", "7 min"], ["Start menu and search", "5 min"], ["WeChat", "2 min"], ["New tab", "2 min"]]
-    assert in_language(page, "en", rows)[-1] == ["Switching windows", "0 min"]
+    assert in_language(page, "en", rows)[-1] == ["Switching windows", "under 1 min"]
