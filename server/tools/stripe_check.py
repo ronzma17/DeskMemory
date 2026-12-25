@@ -81,7 +81,7 @@ class Bench:
         for path in reversed(self.made):
             try:
                 call("DELETE", path, missing_ok=True)
-            except SystemExit as error:
+            except (Exception, SystemExit) as error:
                 print(f"LEFT   {path} is still in the sandbox. {error}")
 
 
