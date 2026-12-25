@@ -23,7 +23,7 @@
 // 12-08 first draft. Not legal advice: have it read by a lawyer before taking payments.
 const T = {
   en: { back: '← Back to home', title: 'Terms of use · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'Terms of use', upd: 'Last updated: December 23, 2026',
-    box: 'Recording and local search stay free. Paid plans renew monthly or annually until you cancel in Settings. Extra Credits are a one-time purchase.',
+    box: 'Recording and local search stay free. Paid plans renew monthly or annually until you cancel in Settings. Extra Credits are a one-time purchase, unless you turn on automatic reload.',
     s: [
       ['1. The service', ['DeskMemory records what is on your screen and keeps it encrypted on your computer, so you can search it. Optional features use AI through our server; see the {privacy}.']],
       ['2. Your account', ['You can use DeskMemory without an account. If you make one, keep your sign-in safe; you are responsible for what happens under it. One person per account.']],
@@ -43,6 +43,7 @@ const T = {
         'On the Pro monthly plan, eligible first-time subscribers pay $8.99 for the first month, then $20 a month. Max 5×, 10× and 25× cost $100, $200 and $500 a month. Annual plans are prepaid at $204 for Pro and $1,068, $2,136 and $5,340 for Max 5×, 10× and 25×, plus applicable tax. Promo codes are not valid for Max 10× and 25×.',
         'If you already pay $16.99 a month or $179.88 a year for Pro, you keep that price while your Pro subscription runs without a break, also when you change between monthly and annual. If it ends or you upgrade to Max, the current price applies when you choose Pro again.',
         'Your plan renews automatically each month or year until you cancel. We show this before you pay, and payment is handled by Stripe.',
+        'Automatic reload of Credits is off until you turn it on in the desktop app (Settings > Subscription) and agree to what it shows there: the pack, its price, your minimum balance and your monthly limit. The packs then cost 40% less: 2,000 Credits for $3, 8,000 for $12, 20,000 for $30 or 40,000 for $60. While it is on, you authorize us to charge the payment method of your subscription, without asking again, each time your Credits are below your minimum or too few for an answer. We never charge more than your limit in a calendar month (UTC). It goes on until you turn it off in the same place, which you can do at any time. It also ends when you cancel renewal, when your subscription ends, and when a payment fails or is disputed. We email you these terms when you turn it on and remind you once a year. A new price applies only if you agree to it.',
         'When you upgrade from Pro to Max or to a bigger size of Max, a monthly plan gives you credit for unused paid time. An annual plan gives you credit only for full subscription months that have yet to start. We multiply the annual fee after discounts by the number of those months, divide by 12 and round down to the nearest cent.',
         'Each month starts on the same day and time (UTC) as your annual term. If a month lacks that date, we use its last day for that month only. If you paid $204 for Pro and upgrade after one day, you get $187 in credit for 11 months.',
         'You see the amount due before confirming. Any excess stays on your Stripe invoice balance for future bills. No refund goes to your card. Your new month or year starts when you confirm, and the new plan activates once the invoice is paid. Credits used since your last reset count toward your first allowance on the new plan. With Max 10× and 25×, they also count when you change from monthly to annual during a paid month.',
@@ -57,7 +58,7 @@ const T = {
       ['9. Changes and the law', ['We may update these terms; if a change matters, we tell you in the app first. These terms are governed by the laws of the State of California, USA. Questions: email {mail} or open an issue on {gh}.']],
     ] },
   zhs: { back: '← 返回首页', title: '使用条款 · DeskMemory', home: '首页', terms: '隐私政策', h: '使用条款', upd: '最后更新：2026 年 12 月 23 日',
-    box: '录制和本地搜索一直免费。付费套餐按月或按年自动续费，可随时在设置中取消。加购点数只需一次性付款。',
+    box: '录制和本地搜索一直免费。付费套餐按月或按年自动续费，可随时在设置中取消。加购点数只需一次性付款，自动加购要你自己开启。',
     s: [
       ['1. 服务内容', ['DeskMemory 记录你屏幕上的内容，加密保存在你的电脑上，方便你搜索。部分可选功能会通过我们的服务器使用 AI，详见{privacy}。']],
       ['2. 你的账号', ['不注册也能用 DeskMemory。如果注册，请保管好登录方式，账号下发生的事由你负责。一个账号只给一个人用。']],
@@ -77,6 +78,7 @@ const T = {
         '符合条件的首次订阅用户选择 Pro 月付时，首月 8.99 美元，之后每月 20 美元。Max 5 倍、10 倍、25 倍每月分别为 100、200、500 美元。年付预收全年费用，Pro 为 204 美元，Max 5 倍、10 倍、25 倍分别为 1,068、2,136、5,340 美元，另加适用税费。优惠码不适用于 Max 10 倍和 25 倍。',
         '原来以每月 16.99 美元或每年 179.88 美元订阅 Pro 的会员，Pro 订阅不中断期间保留原价，月付和年付互换时也一样。订阅结束或升级到 Max 之后，再选 Pro 时按当时的价格。',
         '订阅按所选周期每月或每年自动续费，直到你取消。付款前我们会明确告诉你这一点，付款由 Stripe 处理。',
+        '自动加购点数默认关闭。你在桌面应用里（设置 → 订阅）开启，并同意当时显示的内容后才生效：每次买哪种点数包、价格、最低余额和每月上限。自动加购时，点数包享六折：2,000 点 3 美元、8,000 点 12 美元、20,000 点 30 美元、40,000 点 60 美元。开启期间，每当点数低于最低余额，或不够完成一个回答，你授权我们直接从订阅使用的付款方式扣款，不再逐次询问。每个自然月（UTC）的扣款不会超过你设的上限。它会一直有效，直到你在同一处关闭，你可以随时关闭。取消续费、订阅结束、扣款失败或付款有争议时，也会自动关闭。开启时，我们会把这些内容发到你的邮箱，之后每年提醒一次。价格变动后，要你重新同意才会继续扣款。',
         '从 Pro 升级到 Max，或升级到更高一档的 Max 时，月付按剩余已付费时间抵扣。年付只抵扣尚未开始的完整订阅月，当前月不抵扣。抵扣额为折后年费 × 剩余完整月数 ÷ 12，向下取整到美分。',
         '每个订阅月按本期年付开始时的日期和时刻（UTC）起算。某月没有对应日期时，仅该月改用月末同一时刻。以 Pro 年费 204 美元为例，使用一天后升级可抵扣 11 个月，共 187 美元。',
         '确认前可查看本次应付金额。多出的抵扣额留在 Stripe 账单余额中，用于抵扣后续账单，不退回银行卡。新账期从确认时起算一个月或一年，账单付清后立即开通新套餐。上次重置后已用的点数计入新套餐的第一期额度。Max 10 倍和 25 倍在当月付费期内由月付改为年付时，已用的点数同样计入。',
@@ -91,7 +93,7 @@ const T = {
       ['9. 条款变更和适用法律', ['我们可能会更新这些条款；重要的变化会先在 app 里告诉你。本条款适用美国加利福尼亚州法律。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
     ] },
   zht: { back: '← 返回首頁', title: '使用條款 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '使用條款', upd: '最後更新：2026 年 12 月 23 日',
-    box: '錄製和本機搜尋一直免費。付費方案按月或按年自動續訂，可隨時在設定中取消。加購點數只需一次性付款。',
+    box: '錄製和本機搜尋一直免費。付費方案按月或按年自動續訂，可隨時在設定中取消。加購點數只需一次性付款，自動加購要你自己開啟。',
     s: [
       ['1. 服務內容', ['DeskMemory 記錄你螢幕上的內容，加密保存在你的電腦上，方便你搜尋。部分選用功能會透過我們的伺服器使用 AI，詳見{privacy}。']],
       ['2. 你的帳號', ['不註冊也能用 DeskMemory。如果註冊，請保管好登入方式，帳號下發生的事由你負責。一個帳號只給一個人用。']],
@@ -111,6 +113,7 @@ const T = {
         '符合資格的首次訂閱使用者選擇 Pro 月付時，首月 8.99 美元，之後每月 20 美元。Max 5 倍、10 倍、25 倍每月分別為 100、200、500 美元。年付預收全年費用，Pro 為 204 美元，Max 5 倍、10 倍、25 倍分別為 1,068、2,136、5,340 美元，另加適用稅費。優惠碼不適用於 Max 10 倍和 25 倍。',
         '原本以每月 16.99 美元或每年 179.88 美元訂閱 Pro 的會員，Pro 訂閱不中斷期間保留原價，月付和年付互換時也一樣。訂閱結束或升級到 Max 之後，再選 Pro 時依當時的價格。',
         '訂閱按所選週期每月或每年自動續訂，直到你取消。付款前我們會明確告訴你這一點，付款由 Stripe 處理。',
+        '自動加購點數預設關閉。你在桌面版裡（設定 → 訂閱）開啟，並同意當時顯示的內容後才生效：每次買哪種點數包、價格、最低餘額和每月上限。自動加購時，點數包享六折：2,000 點 3 美元、8,000 點 12 美元、20,000 點 30 美元、40,000 點 60 美元。開啟期間，每當點數低於最低餘額，或不夠完成一個回答，你授權我們直接從訂閱使用的付款方式扣款，不再逐次詢問。每個自然月（UTC）的扣款不會超過你設的上限。它會一直有效，直到你在同一處關閉，你可以隨時關閉。取消續訂、訂閱結束、扣款失敗或付款有爭議時，也會自動關閉。開啟時，我們會把這些內容寄到你的信箱，之後每年提醒一次。價格變動後，要你重新同意才會繼續扣款。',
         '從 Pro 升級到 Max，或升級到更大規格的 Max 時，月付按剩餘已付費時間折抵。年付只折抵尚未開始的完整訂閱月，當月不折抵。折抵金額為折扣後的年費 × 剩餘完整月數 ÷ 12，無條件捨去不足一美分的部分。',
         '每個訂閱月按本期年付方案開始時的日期和時間（UTC）起算。某月沒有對應日期時，僅該月改用月底同一時間。以 Pro 年費 204 美元為例，使用一天後升級可折抵 11 個月，共 187 美元。',
         '確認前可查看本次應付金額。多出的折抵金額會保留在 Stripe 帳單餘額中，用於折抵後續帳單，不會退回付款卡。新帳期從確認時起算一個月或一年，帳單付清後立即開通新方案。上次重設後已用的點數計入新方案的第一期額度。Max 10 倍和 25 倍在當月付費期內由月付改為年付時，已用的點數同樣計入。',
