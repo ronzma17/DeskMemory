@@ -24,6 +24,7 @@ PREVIOUS = "beta1b1ff39"
 URL = "https://screenmemory-relay-beta-379240582992.us-west1.run.app"
 MODEL = "gemini-3.5-flash-lite"
 MARKER = "beta-costs-7db6c9a-"
+CREDITS = 10_000        # what a member of Pro from before weekly limits has for a month
 
 
 def stamp(now, offset):
@@ -98,13 +99,13 @@ def fixture(db, run, cycle, *, pause=False):
     batch = db.batch()
     batch.create(db.collection("accounts").document(user), acct)
     key = seed + "-0"
-    values = ({key: 9000, "credits-bought": 3000, "credits-used": 10} if annual else
-              {key: 8981, "member-cost-" + key: 8_366_359,
+    values = ({key: CREDITS, "credits-bought": 3000, "credits-used": 10} if annual else
+              {key: CREDITS - 19, "member-cost-" + key: 8_366_359,
                "cost-diary-" + now.date().isoformat(): 150000})
     if pause:
         # Compare an existing annual grant and a new monthly grant at the same
         # daily cost. Do not prime the separate loss-notification experiment.
-        values = values if annual else {key: 8981}
+        values = values if annual else {key: CREDITS - 19}
         values["cost-diary-" + now.date().isoformat()] = 40_000
     for day, n in values.items():
         batch.create(db.collection("usage").document(user + "|" + day), dict(user=user, day=day, n=n))
@@ -113,7 +114,7 @@ def fixture(db, run, cycle, *, pause=False):
         token = request("auth/login", {"email": user, "password": password})["token"]
         me = request("me", token=token)
         require(me.get("user") == user and me["plan"] == "pro" and me["why"] == "paid"
-                and me["billing_cycle"] == cycle and me["points_limit"] == 9000
+                and me["billing_cycle"] == cycle and me["points_limit"] == CREDITS
                 and me["resets_at"] == stamp(now, 1) and not me["admin"], "Unexpected plan or reset.")
         print("PASS", cycle, "resets_at UTC", datetime.fromtimestamp(me["resets_at"], timezone.utc).isoformat())
         yield user, token, me, key
@@ -154,7 +155,7 @@ def checks(db, run):
         require(me["points_used"] == 0 and me["credits"] == 2990, "Annual carry or pack mismatch.")
         print("PASS prior annual slot exhausted, next monthly slot fresh, pack 2990")
     with fixture(db, run, "month") as (user, token, me, key):
-        require(me["points_used"] == 8981 and me["credits"] == 0 and me["diary_budget_reached"]
+        require(me["points_used"] == CREDITS - 19 and me["credits"] == 0 and me["diary_budget_reached"]
                 and me["diary_used"] == 0 and MODEL in me["models"], "Monthly fixture mismatch.")
         body = dict(purpose="diary", diary_task="day", model=MODEL, contents=[])
         error = request("step", body, token, 429)
@@ -171,7 +172,7 @@ def checks(db, run):
         cost = db.collection("usage").document(user + "|member-cost-" + key)
         alert = db.collection("usage").document(user + "|loss-alert-" + key)
         require(not alert.get().exists, "Unexpected earlier alert.")
-        used, total, sent_at = 8981, 0, None
+        used, total, sent_at = CREDITS - 19, 0, None
         for attempt in (1, 2):
             before = cost.get().to_dict()["n"]
             parts = [{"text": "What is the invoice total in this attachment? Amount only."},

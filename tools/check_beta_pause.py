@@ -24,7 +24,7 @@ def acknowledge(token):
                 "tools": [{"functionDeclarations": [{"name": "search_screen"}]}]}
         reply = qa.request("step", body, token)
         text = reply["response"]["candidates"][0]["content"]["parts"][0]["text"]
-        require(expected in text and "in this chat" in text and reply["points_used"] == 9000
+        require(expected in text and "in this chat" in text and reply["points_used"] == qa.CREDITS
                 and reply["points"] == reply["credits_spent"] == reply["usd"] == 0,
                 "Unexpected statement acknowledgement or charge.")
         history.append({"role": "model", "parts": [{"text": text}]})
@@ -38,7 +38,7 @@ def checks(db, run):
         print("PASS legacy Pro 30/day, $0.04 below budget, pack 2990")
     with qa.fixture(db, run, "month", pause=True) as (user, token, me, key):
         require(me["diary_limit"] == 6 and me["diary_budget_reached"] and me["diary_used"] == 0
-                and me["points_used"] == 8981 and me["credits"] == me["lesson_left"] == 0
+                and me["points_used"] == qa.CREDITS - 19 and me["credits"] == me["lesson_left"] == 0
                 and qa.MODEL in me["models"], "Unexpected revised Pro entitlement or balance.")
         body = dict(purpose="diary", diary_task="day", model=qa.MODEL, contents=[])
         error = qa.request("step", body, token, 429)
@@ -57,9 +57,9 @@ def checks(db, run):
         ledger = db.collection("usage")
         spent = ledger.document(user + "|" + key)
         snap = spent.get()
-        require(snap.to_dict() == dict(user=user, day=key, n=8981), "Unexpected points ledger.")
+        require(snap.to_dict() == dict(user=user, day=key, n=qa.CREDITS - 19), "Unexpected points ledger.")
         batch = db.batch()
-        batch.update(spent, {"n": 9000}, option=db.write_option(last_update_time=snap.update_time))
+        batch.update(spent, {"n": qa.CREDITS}, option=db.write_option(last_update_time=snap.update_time))
         batch.commit()
         regular = {"model": qa.MODEL, "allow_pause": True,
                    "contents": [{"role": "user", "parts": [{"text": "Find my invoice."}]}]}
@@ -73,7 +73,7 @@ def checks(db, run):
         batch.create(ledger.document(user + "|credits-bought"), dict(user=user, day="credits-bought", n=3000))
         batch.commit()
         restored = qa.request("me", token=token)
-        require(restored["user"] == user and restored["credits"] == 3000 and restored["points_used"] == 9000
+        require(restored["user"] == user and restored["credits"] == 3000 and restored["points_used"] == qa.CREDITS
                 and restored["diary_budget_reached"] and restored["diary_used"] == 0,
                 "Pack did not appear or changed independent limits.")
         require(not qa.rows(db, "tokens", user), "Unexpected provider usage.")
