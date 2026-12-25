@@ -16,6 +16,7 @@ from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from PIL import Image, ImageChops
 
 from . import bands as band_codec
@@ -31,6 +32,10 @@ _MAX_PIXELS = 12_000_000
 _MAX_BYTES = 16_000_000
 _MAX_RECTS = 24
 _MAX_CHILDREN = 16
+# 12-24: what reading a damaged picture raises. A power cut or a crash can leave the last files with
+# their name and size, but zeros inside: no header, or a seal that doesn't fit. Or the anchor of a
+# patch is gone. Not PermissionError: a file that is in use isn't damaged.
+DAMAGED = (ValueError, InvalidTag, FileNotFoundError)
 
 
 def is_delta(data):

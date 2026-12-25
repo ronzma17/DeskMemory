@@ -47,7 +47,7 @@ import threading
 import time
 import webbrowser
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -57,6 +57,7 @@ from .config import Config
 from .crash import submit_report
 from .crypto import decrypt_bytes
 from .live import Cut, Live
+from .localserver import LocalThreadingServer
 from .notebook import Notebook
 from .notebook import keep as keep_memory
 from .privacy import PACE_PREFS, STORAGE_PREFS, SettingsBusy
@@ -5720,7 +5721,7 @@ class WebUI:
         self.token = secrets.token_urlsafe(24)   # new every start: an old link stops working
         for p in range(port, port + 20):          # 8765 busy? try the next ones
             try:
-                self.server = ThreadingHTTPServer(
+                self.server = LocalThreadingServer(
                     ("127.0.0.1", p), make_handler(self.api, self.token, p))
                 self.port = p
                 break

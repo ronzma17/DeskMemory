@@ -1,9 +1,11 @@
 """Mac adapter contracts without requiring access to a user's desktop or clipboard."""
 
 import contextlib
+import signal
 import sys
 import threading
 from types import SimpleNamespace as NS
+from unittest.mock import Mock
 
 import pytest
 from PIL import Image
@@ -11,7 +13,9 @@ from PIL import Image
 from deskmemory import mac_clipboard as clips
 from deskmemory import mac_keys as keys
 from deskmemory import mac_native as native
-from deskmemory import hotkey, mac_snip, privacy, tray, updater
+from deskmemory import (appwindow, crash, diagnostics, display, hotkey, mac_snip, privacy, quicksearch,
+                        sessionlog, tray, tray_menu, updater, web)
+from deskmemory.config import Config
 
 
 @pytest.fixture
@@ -210,6 +214,50 @@ def test_mac_tray_reopen(tmp_path, monkeypatch):
         assert bell.exists()
     finally:
         lock.close()
+
+
+def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_path):
+    """macOS starts no second copy, it only tells the first one. With the window closed that is just the
+    icon in the menu bar, and nothing opened (12-24). The tray is real here, on a Mac its app object too."""
+    if sys.platform != "darwin":
+        app = NS(setActivationPolicy_=lambda policy: None)
+        app.setDelegate_ = lambda delegate: setattr(app, "delegate", lambda: delegate)
+        base = type("NSObject", (), {"alloc": classmethod(lambda cls: cls()), "init": lambda self: self})
+        monkeypatch.setitem(sys.modules, "AppKit", NS(
+            NSObject=base, NSApplication=NS(sharedApplication=lambda: app), NSApplicationActivationPolicyAccessory=1))
+    window, page = Mock(proc=None), Mock()
+
+    def double_click():
+        from AppKit import NSApplication
+        answer = NSApplication.sharedApplication().delegate().applicationShouldHandleReopen_hasVisibleWindows_
+        if sys.platform == "darwin":
+            assert answer.signature == b"Z@:@Z"         # a plain yes or no, not objects
+        assert answer(None, False) is False
+
+    def run(setup):
+        window.show.assert_not_called()
+        double_click()
+        window.show.assert_called_once()
+        page.call_args.kwargs["recorder"].quit()
+        double_click()                                  # closing: no new window any more
+        window.show.assert_called_once()
+
+    def thread(*, name, target, args=(), **kwargs):
+        return NS(start=lambda: name == "reopen" and target(*args))
+
+    monkeypatch.setitem(sys.modules, "pystray", Mock())
+    monkeypatch.setitem(sys.modules, "webview", NS(__spec__=Mock()))      # it's there
+    monkeypatch.setattr(tray, "sys", NS(platform="darwin"))
+    monkeypatch.setattr(tray, "threading", NS(Thread=thread, Event=threading.Event, Lock=threading.Lock))
+    monkeypatch.setattr(tray_menu, "icon_class", lambda base: lambda *a: NS(run=run))
+    monkeypatch.setattr(appwindow, "AppWindow", lambda: window)
+    monkeypatch.setattr(web, "WebUI", page)
+    for module, name in ((tray, "first_tray"), (tray, "autostart_enabled"), (tray, "installer_language"),
+                         (tray.os, "_exit"), (display, "make_dpi_aware"), (sessionlog, "install"), (crash, "install"),
+                         (diagnostics, "start"), (signal, "signal"), (quicksearch, "WindowModes")):
+        monkeypatch.setattr(module, name, Mock())
+    assert tray.run_tray(Config(data_dir=tmp_path), login=True) == 0
+    page.assert_called_once()
 
 
 def test_clipboard_checks_all_items(cocoa):
