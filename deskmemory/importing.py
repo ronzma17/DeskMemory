@@ -154,3 +154,11 @@ def undo(store, import_id: str) -> dict:
     if not re.fullmatch(r"[a-f0-9]{16}", str(import_id)):
         raise ValueError("invalid import")
     return {"removed": memories.undo(store, import_id)}
+
+
+def anything(store) -> bool:
+    """Is there anything here that was brought in from elsewhere?"""
+    from . import outside
+    with store.lock:
+        return bool(outside.connections(store)) or store.conn.execute(
+            "SELECT 1 FROM memories WHERE source LIKE 'import:%' LIMIT 1").fetchone() is not None
