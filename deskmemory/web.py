@@ -359,6 +359,21 @@ def guard_refresh(fn):
     return run
 
 
+# The corner notice when the server no longer accepts the sign-in: the title, with cloud backup on, without.
+# The speaker says the same (exT, exBody, exBodyAI on the page).
+SIGNIN_OVER = {
+    "en": ("Your sign-in has expired",
+           "Cloud backup and AI are paused. Sign in again and they carry on. Your records on this computer are safe.",
+           "AI is paused. Sign in again to keep using it. Your records on this computer are safe."),
+    "zh-Hans": ("登录已过期",
+                "云备份和 AI 已暂停，重新登录后会自动恢复。本机的记录不受影响。",
+                "AI 已暂停，重新登录后可以继续使用。本机的记录不受影响。"),
+    "zh-Hant": ("登入已過期",
+                "雲端備份和 AI 已暫停，重新登入後會自動恢復。本機的記錄不受影響。",
+                "AI 已暫停，重新登入後可以繼續使用。本機的記錄不受影響。"),
+}
+
+
 class Api:
     """The logic, without any HTTP: easy to test."""
 
@@ -376,6 +391,7 @@ class Api:
         self._update_guard = threading.RLock()
         self._queued_update: tuple[dict, bool] | None = None  # release and whether the user requested it
         self._switched = False
+        self._over_untold = False                       # the sign-in ended, and the corner notice is still to come
         self._gift_seen = None
         self._gift_unsaved = 0.0
         from .applock import AppLock
@@ -1142,6 +1158,50 @@ class Api:
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
+    # ---- the server no longer accepts this computer's sign-in (12-25) ---------------------------
+    # It ends after 90 days without use, or when the password is changed on another computer. Backups and AI wait
+    # for the user then, and nobody would notice: the corner of the screen and the speaker say it, once.
+    def _signin_id(self) -> str:
+        """Different for every sign-in, "" when signed out. The token stays closed: the backup page asks often."""
+        from . import ask
+        try:
+            st = (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).stat()
+        except OSError:
+            return ""
+        return f"{st.st_mtime_ns}:{st.st_size}"
+
+    def _signin_over(self) -> bool:
+        """Still true after a restart, before the server has been asked again."""
+        mine = self._signin_id()
+        with self.store.lock:
+            return bool(mine) and self.store.get_meta("signin:over") == mine
+
+    def _signin_refused(self) -> None:
+        mine, s = self._signin_id(), self._settings()
+        if not mine:
+            return
+        self._me = None
+        backup = s.cloud_mode == "convenient"
+        with self.store.lock:
+            if self.store.get_meta("signin:over") != mine:
+                self.store.set_meta("signin:over", mine)
+                self.notice_op({"op": "add", "kind": "expired", "args": ["backup"] if backup else []})
+                self._over_untold = True
+        show = getattr(self.recorder, "notify", None)
+        if self._over_untold and show:              # not now (a talk, a game): at the next look, in half a minute
+            title, *body = SIGNIN_OVER.get(s.ui_lang) or SIGNIN_OVER["en"]
+            self._over_untold = not show(body[0] if backup else body[1], title)
+
+    def _signin_settled(self) -> None:
+        """Signed in again, or out on purpose: the note goes, and the backup needn't sit out its hour."""
+        from . import cloud
+        with self.store.lock:
+            if self.store.get_meta("signin:over"):
+                self.store.set_meta("signin:over", "")
+                self.store.set_meta(cloud.RETRY_AT, "")
+                self.store.set_meta("notices", json.dumps([x for x in self._notices_raw() if x["kind"] != "expired"]))
+        self._over_untold = False
+
     @staticmethod
     def _version_of(account: dict, model: str) -> str:
         """The version the server offers now for a model the user picked."""
@@ -1614,6 +1674,7 @@ class Api:
                 full = self.store.get_meta(cloud.FULL_AT)
                 dev, dev_name = cloud.device(self.store)
                 behind = self.store.get_meta("acct_behind") == "1"
+                expired = self._signin_over()
                 try:
                     st = self.storage()
                     estimate = int(st.get("drive_files", st.get("shots_key", 0)) + st.get("data", 0))
@@ -1622,10 +1683,11 @@ class Api:
             finally:
                 self.store.lock.release()
             self._cloud_seen = {"last": float(last) if last else None, "device": dev, "device_name": dev_name,
-                                "behind": behind, "full": bool(full) and (not last or float(full) > float(last)),
+                                "behind": behind, "expired": expired,
+                                "full": bool(full) and (not last or float(full) > float(last)),
                                 "last_bytes": int(size) if size else None, "estimate": estimate}
         seen = getattr(self, "_cloud_seen", None) or {"last": None, "device": "", "device_name": "", "behind": False,
-                                                      "full": False, "last_bytes": None, "estimate": None}
+                                                      "expired": False, "full": False, "last_bytes": None, "estimate": None}
         return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
@@ -2137,11 +2199,17 @@ class Api:
         if r.get("status") == 401 and r.get("error") == "device_switched":
             self.logout(remote=True)
             return {"active": None, "signed_in": False, "switched": True}
+        if r.get("status") == 401:
+            if self.recorder:
+                self.recorder.pause(False, reason="device")     # as after signing out
+            self._signin_refused()
+            return {"active": None, "signed_in": False, "expired": True}
         if claimed and r.get("active") is False and not r.get("by"):
             self._claimed = False
             return self._check_device(background)
         if r.get("ok") or r.get("active") is True:
             self._claimed = True
+            self._signin_settled()
             if self.recorder:
                 self.recorder.pause(False, reason="device")
             if background:
@@ -3248,6 +3316,7 @@ class Api:
         if p.exists():
             p.unlink()
         self._me = None
+        self._signin_settled()
         return {"signed_in": False}
 
     def search(self, q: str) -> dict:
@@ -4307,7 +4376,7 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit", "learned", "bring")
+                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired")
     NOTICE_KEEP = 50
     # "bring" (12-25): the window that offers a new user to import what they have goes on in the speaker once it is
     # closed, until they say "Not now" there or import something. A week later it comes back once, and that's it.

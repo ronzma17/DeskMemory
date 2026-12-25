@@ -5972,6 +5972,34 @@ const PROJECT_TEXT = {
   },
 };
 for (const [lang, words] of Object.entries(PROJECT_TEXT)) Object.assign(I18N[lang], words);
+// 12-25: something stopped, and the user has to know (the sign-in: also SIGNIN_OVER in web.py)
+const TROUBLE_TEXT = {
+  en: {
+    exT: "Your sign-in has expired",
+    exBody: "Cloud backup and AI are paused. Sign in again and they carry on. Your records on this computer are safe.",
+    exBodyAI: "AI is paused. Sign in again to keep using it. Your records on this computer are safe.",
+    exBackup: "Your sign-in has expired, so nothing new is uploaded. Sign in again and the backups carry on.",
+    exGo: "Sign in again",
+    scPaused: "Paused",
+  },
+  "zh-Hans": {
+    exT: "登录已过期",
+    exBody: "云备份和 AI 已暂停，重新登录后会自动恢复。本机的记录不受影响。",
+    exBodyAI: "AI 已暂停，重新登录后可以继续使用。本机的记录不受影响。",
+    exBackup: "登录已过期，新的记录没有上传。重新登录后会自动继续备份。",
+    exGo: "重新登录",
+    scPaused: "已暂停",
+  },
+  "zh-Hant": {
+    exT: "登入已過期",
+    exBody: "雲端備份和 AI 已暫停，重新登入後會自動恢復。本機的記錄不受影響。",
+    exBodyAI: "AI 已暫停，重新登入後可以繼續使用。本機的記錄不受影響。",
+    exBackup: "登入已過期，新的記錄沒有上傳。重新登入後會自動繼續備份。",
+    exGo: "重新登入",
+    scPaused: "已暫停",
+  },
+};
+for (const [lang, words] of Object.entries(TROUBLE_TEXT)) Object.assign(I18N[lang], words);
 let LANG = "en";
 const t = (k, ...a) => { const v = (I18N[LANG] || I18N.en)[k] ?? I18N.en[k] ?? k;
   return Array.isArray(v) ? v : String(v).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? ""); };
@@ -17622,6 +17650,7 @@ const NT = {     // icon, title, text, the button to act on it again
   learned: (a) => [noticeIcon("check"), t("ntOldT"), [["ntOld", +a[0]], ["ntOldAsk", +a[1]]].filter(x => x[1]).map(x => t(...x)).join(LANG === "en" ? " " : ""),
     [t("mmT"), () => memoryBox()]],
   bring: () => [statusArt(43,"mini"), t("imHiT"), esc(t("imHiBell", imWhat())), [t("pfGo"), () => goSetting("general", "imSet")]],
+  expired: (a) => [noticeIcon("signin"), t("exT"), t(a[0] === "backup" ? "exBody" : "exBodyAI"), [t("exGo"), () => openSignIn()]],
 };
 // 12-11: open Settings right at one card, scrolled into view and lit up for a moment
 async function goSetting(sec, cardId) {
@@ -17634,7 +17663,7 @@ async function goSetting(sec, cardId) {
 // 12-11: something we noticed about this PC (low disk, a light PC): when the app is
 // opened, a short bubble under the speaker, once per note; the red dot stays until it's read.
 // The server holds these back for a new user's first 3 days (jobs.settled_at).
-const POP_KINDS = ["tidyday", "pcfit", "diskfull"];
+const POP_KINDS = ["tidyday", "pcfit", "diskfull", "expired"];
 let popReady = false;                 // only once the app itself is on screen, not behind the sign-in
 function popSoon() {
   if (popReady) return;
@@ -17650,8 +17679,8 @@ function popNew() {
   const x = (notices.items || []).find(n => !n.read && POP_KINDS.includes(n.kind) && !seen.includes(n.id));
   if (!x) return;
   localStorage.setItem("dmPopped", JSON.stringify([...seen, x.id].slice(-50)));
-  const [ic, tt, bd, act] = NT[x.kind](x.args || []);
-  bellPop("info", `<div class="wkpt"><i></i>${t("pfDetected")}</div><div class="wkpb"><b>${ic} ${tt}</b><div class="small" style="margin-top:4px">${bd}</div></div>
+  const [ic, tt, bd, act] = NT[x.kind](x.args || []), pc = x.kind !== "expired";
+  bellPop("info", `<div class="wkpt"><i></i>${pc ? t("pfDetected") : tt}</div><div class="wkpb">${pc ? `<b>${ic} ${tt}</b><div class="small" style="margin-top:4px">${bd}</div>` : bd}</div>
     <div class="wkpgo">${act[0]} →</div>`, 7000, () => { noticeRead(x.id); act[1](); });
 }
 // A bubble under the speaker. It goes by itself after ms, what it says stays in the list.
@@ -20434,17 +20463,19 @@ async function drawCloudCard() {
   const m = me && me.memory;
   // another computer uploaded after this one: its records aren't here yet
   const newer = C.on && m && m.at && m.by && m.by !== C.device_name && (!C.last || m.at > C.last + 60);
+  const over = C.expired;                        // nothing goes up or comes down until the user signs in again
   box.innerHTML = `<h2>${t("cbCardT")}</h2>
-    ${C.on ? `<div class="row" style="align-items:center;gap:10px"><span class="sstate on">${t("scOn")}</span>
+    ${C.on ? `<div class="row" style="align-items:center;gap:10px"><span class="sstate${over ? "" : " on"}">${t(over ? "scPaused" : "scOn")}</span>
         <span class="meta">${C.last ? t("cbLast", esc(fmt(C.last).slice(0, 16)), C.last_bytes ? fmtBytes(C.last_bytes) : "—") : t("cbNotYet")}</span></div>
-        <label class="opt"><input type="checkbox" id="cbAutoOn"${settings.cloud_auto === false ? "" : " checked"}>${t("cbAuto")}</label>
+        ${over ? `<div style="margin-top:12px">${callout("warn", "", t("exBackup"), `<button class="btn sm dark" id="cbSignIn">${t("exGo")}</button>`)}</div>`
+        : `<label class="opt"><input type="checkbox" id="cbAutoOn"${settings.cloud_auto === false ? "" : " checked"}>${t("cbAuto")}</label>
         <div class="driveLine" id="driveLine"><span>${t("dvCheck")}</span><button class="btn sm" id="driveManage">${t("dvManage")}</button></div>
         ${C.full ? `<div class="dfwarn">⚠ ${t("dfT")} <button class="linkbtn" id="dfFix">${t("dfFix")}</button></div>` : ""}
         ${C.behind || newer ? callout("warn", "", esc(newer ? t("cbNewer", m.by, fmt(m.at).slice(0, 16)) : t("amBehind"))) : ""}
         <div class="row" style="margin-top:12px;gap:8px"><button class="btn${C.behind || newer ? " dark" : ""}" id="amSync"><span class="cbic dn">${cxIcon("☁↓")}</span>${t("amSync")}</button>
-          <button class="btn" id="cbNow"><span class="cbic up">${cxIcon("☁↑")}</span>${t("cbNowBtn")}</button></div>
+          <button class="btn" id="cbNow"><span class="cbic up">${cxIcon("☁↑")}</span>${t("cbNowBtn")}</button></div>`}
         <details class="cbmore"><summary>${t("cbMore")}</summary>
-          <div class="cbmrow cbRisk"><div><b>⚠ ${t("dvRisk")}</b><div class="small">${t("amFullNote")}</div></div><button class="btn sm danger" id="amFull">${t("amFull")}</button></div>
+          ${over ? "" : `<div class="cbmrow cbRisk"><div><b>⚠ ${t("dvRisk")}</b><div class="small">${t("amFullNote")}</div></div><button class="btn sm danger" id="amFull">${t("amFull")}</button></div>`}
           <div class="cbmrow"><div><b>${t("cbThisPc")} <span id="pcN">${esc(C.device_name || "")}</span></b></div><button class="btn sm" id="pcRen">${t("cbRename")}</button></div>
           <div class="cbmrow"><div><b>${t("cbOffRow")}</b></div><button class="btn sm" id="cbOff">${t("cbOffBtn")}</button></div>
         </details>`
@@ -20454,6 +20485,7 @@ async function drawCloudCard() {
   if (slot) $("cloudJob").replaceWith(slot);
   else if (jobs.cloud) jobPaint("cloud");
   if ($("cbOpen")) $("cbOpen").onclick = () => C.busy || jobs.cloud ? jobStarted("cloud", { error: "busy", busy_with: C.kind || "on" }, C.kind || "on") : cloudAsk(true);
+  if ($("cbSignIn")) $("cbSignIn").onclick = openSignIn;
   if ($("dfFix")) $("dfFix").onclick = () => { $("modal").classList.add("on"); cloudDraw("drive_full", C); };
   if ($("amSync")) $("amSync").onclick = async () => noNet() || jobStarted("cloud", await api("/api/account/sync", {}).catch(() => null), "sync");
   if ($("amFull")) {
@@ -20611,7 +20643,7 @@ async function rsChooseFile() {
 // ---- one account, one memory, one computer at a time (12-09) ------------------------------------
 // Every 2 minutes (and at start): is THIS computer the one using the account? If another took
 // over: recording pauses here and a full-window note says where it's in use, with "Use it here".
-let acctTimer = null, acctAskedOwner = false;
+let acctTimer = null, acctAskedOwner = false, acctOver = false;
 async function acctBeat() {
   if (!me || (!me.signed_in && !me.has_token)) return hideInUse();
   const r = await api("/api/account/beat", {}).catch(() => null);
@@ -20620,6 +20652,12 @@ async function acctBeat() {
     await loadMe(true);
     if (!me?.signed_in) { showLogin(); toast(t("iuMoved")); }
     return;
+  }
+  if (r && acctOver !== !!r.expired && (r.expired || r.active !== null)) {      // the sign-in ended, or works again
+    acctOver = !!r.expired;
+    if (acctOver) hideInUse();
+    if (me?.signed_in === acctOver) await loadMe(true);
+    loadNotices().catch(() => {}); drawCloudCard();
   }
   if (!r || r.active === null) return;                    // offline: never block the user for that
   if (r.active === false || !r.cloud || r.other_owner) {

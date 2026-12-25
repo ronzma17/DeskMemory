@@ -979,7 +979,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                             beat = relay_post(cfg.data_dir, "/v1/device/beat", {"device": dev})
                             if beat.get("active") is not True:
                                 cloud.hold(st)
-                                print("[cloud] the account is in use on another computer: no upload")
+                                print("[cloud] " + ("the sign-in has ended" if beat.get("status") == 401 else
+                                                    "the account is in use on another computer") + ": no upload")
                                 return
                             with diagnostics.observe_drive(cfg.data_dir, st):
                                 safe = cloud.safe_to_upload(st, cloud.drive_token(cfg.data_dir, s))
