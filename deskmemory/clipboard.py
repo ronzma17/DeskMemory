@@ -13,7 +13,7 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import sqlcipher3
-from . import crypto, hotkey, privacy, redact
+from . import busy, crypto, hotkey, privacy, redact
 from .activity_icons import source_icon as _source_icon
 
 
@@ -471,7 +471,7 @@ class Clipboard:
                 self._warm_after = float("inf")
             if self._running() and (self.key != self._panel_key or (not keys and not self.opened())):
                 self._dispose()
-            if keys and not self._running() and time.monotonic() >= self._warm_after:
+            if keys and not self._running() and time.monotonic() >= self._warm_after and not busy.start_up_left():
                 self._launch(False)
 
     def _set_history(self, enabled, ai):

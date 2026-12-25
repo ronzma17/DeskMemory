@@ -1,10 +1,12 @@
 import datetime as dt
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
+from deskmemory import busy
 from deskmemory.clipboard import Clipboard, History, classify, encode_dib, read_clip, write_clip
 
 
@@ -335,6 +337,10 @@ def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, mon
     try:
         panel._maintain(False)
         assert not launches
+        with monkeypatch.context() as login:                # the other programs start first
+            login.setattr(busy, "start_up_ends", time.monotonic() + 30)
+            panel._maintain(True)
+            assert not launches
         panel._maintain(True)
         assert len(launches) == 1 and "standby=1" in launches[0]
         assert not panel.opened() and not panel.used

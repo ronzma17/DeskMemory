@@ -18,6 +18,13 @@ from contextlib import contextmanager
 
 IS_WIN = sys.platform == "win32"
 MIC_KEY = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+start_up_ends = 0.0     # time.monotonic(): set by the tray when it was started at login (tray.LOGIN_DELAY)
+
+
+def start_up_left() -> float:
+    """Seconds until the rush after logging in is over. What can wait (recording, getting a window
+    ready before anybody asks for it) waits this long. 0 when you started DeskMemory yourself."""
+    return max(0.0, start_up_ends - time.monotonic())
 
 
 def fullscreen_in_front() -> bool:
