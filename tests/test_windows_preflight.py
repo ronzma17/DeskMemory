@@ -52,13 +52,18 @@ def test_passed_report_and_sdk_checks(tmp_path, monkeypatch):
 
 
 def test_official_beta_requests_only():
-    from deskmemory import config, notion
+    from deskmemory import calendars, config, connect, notion
 
-    for url in (beta.READY, beta.GOOGLE_TOKEN, beta.BETA + "/v1/me", notion.HERE + "/mcp"):
+    for url in (beta.READY, beta.GOOGLE_TOKEN, beta.BETA + "/v1/me", notion.server(), *(x["at"] for x in connect.TOOLS.values()),
+                calendars.GOOGLE + "mia%40example.com/private-0a/basic.ics", calendars.ICLOUD, "https://p42-caldav.icloud.com:443/1/calendars/",
+                "https://api.dida365.com/oauth/token", "https://ticktick.com/.well-known/oauth-authorization-server",
+                "https://todoist.com/oauth/access_token", "https://airtable.com/oauth2/v1/token"):
         beta.restrict_requests("urllib.Request", (url,))
     for url in (config.DEFAULT_RELAY + "/v1/diagnostics", beta.BETA + ".example.org/v1/me",
                 beta.BETA + "@example.org/v1/me", beta.BETA.replace("https:", "http:") + "/v1/me",
-                notion.HERE + ".example.org/mcp", "https://www.googleapis.com/drive/v3/files", "https://api.stripe.com/v1/charges"):
+                notion.HERE + ".example.org/mcp", "https://p42-caldav.icloud.com.example.org/", "https://example.org/https://docs.qq.com/",
+                "http://docs.qq.com/", "https://calendar.google.com/calendar/u/0/r",
+                "https://www.googleapis.com/drive/v3/files", "https://api.stripe.com/v1/charges"):
         with pytest.raises(PermissionError):
             beta.restrict_requests("urllib.Request", (url,))
 
