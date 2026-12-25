@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 from server import memory_scope as scope
 from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 
+from . import choices
 from .addresses import Addresses
 from .crypto import _protect, _unprotect
 from .live import Cut, Live
@@ -412,9 +413,11 @@ class Answer:
     widget: str = ""
     web: list[dict] = field(default_factory=list)          # looked up online: {"query", "sites"}, with "page" for one it read
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
+    did: list[dict] = field(default_factory=list)          # every lookup in its order, for the user (Asker._began)
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
     window: dict = field(default_factory=dict)             # how much of the chat went along (conversation.versions)
     stopped: bool = False                                  # by the user, so the text may end in the middle or be empty
+    choices: dict = field(default_factory=dict)            # what it lets the user choose from (choices.read)
 
 
 INTERRUPTED = {"error": "the user interrupted this. See what they added"}
@@ -632,6 +635,9 @@ def _activity(tool, args, result):
     return entry
 
 
+DID = 40                 # lookups of one question that the user can see
+
+
 def _model_reply(reply: dict) -> dict:
     """Mask chat content without touching opaque signatures or tool call IDs."""
     parts = []
@@ -667,6 +673,7 @@ class Asker:
         self.addresses = Addresses()        # the web pages that came up in this chat
         self.notebook = None                # notebook.Notebook: what the user wants remembered. None: not used
         self.past_chats = False             # may the AI look into the user's earlier chats?
+        self.may_ask = False                # may it end its answer with a few options for the user to choose from?
         self.chat = ""                      # the open one
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
         self.window: dict = {}              # how much of it went along
@@ -678,6 +685,7 @@ class Asker:
             for k in ("since", "until"):
                 del self.tools[0]["parameters"]["properties"][k]
         self.on_stage = lambda stage: None  # fixed stage codes only, no question or tool arguments
+        self.on_did = lambda did: None      # what it has looked up so far (Answer.did), for the user who is waiting
         self.say = on_progress or (lambda text: None)
         if hasattr(provider, "on_switch"):
             provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
@@ -859,6 +867,8 @@ class Asker:
                 jobs = [job for job in jobs if not job[2]]
         if jobs:
             self.on_stage(scope.PAGE_TOOL if all("page" in row for _, row, _ in jobs) else scope.WEB_TOOL)
+            steps = [self._began(ans, scope.PAGE_TOOL, {"query": urlsplit(row["page"]).hostname}) if "page" in row else
+                     self._began(ans, scope.WEB_TOOL, row) for _, row, _ in jobs]
 
             def look(job):
                 row = job[1]
@@ -868,8 +878,9 @@ class Asker:
                 except (ProviderError, Cut) as e:
                     return e
             with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
-                for (i, row, _), found in zip(jobs, pool.map(look, jobs)):
+                for (i, row, _), step, found in zip(jobs, steps, pool.map(look, jobs)):
                     told[i] = self._found_online(row, found, ans)
+                    self._ended(ans, step, told[i] if "error" in told[i] else {"results": row["sites"]}, row.get("failed"))
         return {i: _tool_json(result, ONLINE_CHARS) for i, result in told.items()}
 
     def _wanted(self, tool, args, ans) -> dict:
@@ -926,11 +937,34 @@ class Asker:
         loose = {} if found.get("cited", True) else {"note": "it doesn't say which of these pages a fact is from"}
         return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown, **loose}]}
 
+    def _began(self, ans, tool, args) -> dict:
+        """The user sees every lookup while they wait: what the AI is looking for, then what came of it (_ended)."""
+        step = {"tool": tool, "round": ans.steps, "on": True, **{
+            k: self.addresses.real(" ".join(str(args[k]).split()))[:80] for k in ("query", "since", "until") if args.get(k)}}
+        if len(ans.did) < DID:
+            ans.did.append(step)
+        self.on_did(ans.did)
+        return step
+
+    def _ended(self, ans, step, result, failed=None) -> None:
+        del step["on"]
+        if "error" in result:
+            step["failed"] = failed or "error"
+        elif "results" in result:
+            step["found"] = result.get("total") or len(result["results"])
+        step.update((k, str(result[k])[:80]) for k in ("program", "time", "chat") if result.get(k))
+        self.on_did(ans.did)
+
     def _tool_output(self, tool, args, ans, alternatives):
+        if tool == scope.ASK_TOOL:
+            return _tool_json({"error": choices.WRONG})
         if tool in scope.MEMORY_NAMES:
             self.on_stage(tool)
             args = {k: self.addresses.real(v) if isinstance(v, str) else v for k, v in args.items()}
-            return _tool_json(self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"})
+            step = self._began(ans, tool, args)
+            result = self.notebook.run(tool, args) if self.notebook else {"error": "memory is off"}
+            self._ended(ans, step, result)
+            return _tool_json(result)
 
         searches_here = (tool in scope.TOOL_NAMES or tool == scope.CHATS_TOOL and self.past_chats
                          or tool == scope.THIS_CHAT_TOOL and bool(self.window))
@@ -938,8 +972,10 @@ class Asker:
         def run(params):
             if searches_here:
                 self.on_stage(tool)
+                step = self._began(ans, tool, params)
             result = self._run_tool(tool, params)
             if searches_here:
+                self._ended(ans, step, result)
                 searches = ans.memory["searches"]
                 if len(searches) < 6:
                     searches.append(_activity(tool, params, result))
@@ -1065,7 +1101,7 @@ class Asker:
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
         system = (scope.assistant_system(today, web=web, memory=bool(self.notebook), chats=self.past_chats,
-                                         long=bool(earlier))
+                                         long=bool(earlier), choices=self.may_ask)
                   if self.assistant else SYSTEM.format(today=today))
         if not self.dates:
             system = DATE_RULE.sub("", system)
@@ -1118,6 +1154,7 @@ class Asker:
             multiple=self._multiple, invoices=self._invoices, files={}, sites={}, step=1,
             assistant=self.assistant, web=self.web if web else "off",
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
+            may_ask=self.may_ask,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -1135,6 +1172,7 @@ class Asker:
             self.provider.timeout = SIGN_OF_LIFE if isinstance(self.provider, RelayProvider) else LONG_WAIT
         # Continued later: go on with the memories it was asked with, if memory is still on.
         self.past_chats = self.past_chats and state.get("past_chats") is True
+        self.may_ask = self.assistant and self.may_ask and state.get("may_ask") is True
         if self.notebook and state.get("notebook"):
             self.notebook.resume(state["notebook"])
         else:
@@ -1143,12 +1181,14 @@ class Asker:
         tools = (self.tools + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else [])
                                if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
-                 + (scope.LONG_CHAT_TOOLS if long else []))
+                 + (scope.LONG_CHAT_TOOLS if long else []) + (scope.ASK_TOOLS if self.may_ask else []))
         self.waited = 0.0
         alternatives, live = state["alternatives"], self.live
         live.added[:0] = state.pop("added", [])          # it came when the question was about to be paused
         ans = Answer(**state["answer"])
         state["answer"], self.window = vars(ans), ans.window
+        if ans.did:
+            self.on_did(ans.did)               # from before it was paused
         for site in (s for row in ans.web for s in row["sites"]):
             self.addresses.note(site["url"])
         if auto := state.get("classifier"):
@@ -1220,7 +1260,10 @@ class Asker:
                 reply.setdefault("role", "model")
                 contents.append(reply)
             calls = [p["functionCall"] for p in reply.get("parts", []) if "functionCall" in p]
-            if not calls:
+            # A question to the user is the end of the answer, if it stands alone and can be shown.
+            asked = (choices.read(calls[0].get("args"), self.addresses.real)
+                     if self.may_ask and [c.get("name") for c in calls] == [scope.ASK_TOOL] else None)
+            if not calls or asked:
                 turn = scope.inspect_turn(contents, assistant=self.assistant)
                 # Without records or attachments the reply has no private text to mask, and
                 # masking would damage ordinary code (`password = input(...)`).
@@ -1228,12 +1271,19 @@ class Asker:
                     s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
                 if general:
                     ans.memory["general"] = True
-                text = "".join(p.get("text", "") for p in (raw if general else reply).get("parts", [])
-                               if not p.get("thought")).strip()
+                said = (raw if general else reply).get("parts", [])
+                text = "".join(p.get("text", "") for p in said if not p.get("thought")).strip()
                 if self.assistant:
                     text = text.partition(ACTIVITY_NOTE)[0].rstrip()
                 if self.notebook:
                     text, ans.used = self.notebook.finish(text, prompt)
+                if asked:
+                    args, = (p["functionCall"]["args"] for p in said if "functionCall" in p)
+                    if self.notebook and not ans.used:
+                        ans.used = self.notebook.finish(json.dumps(args, ensure_ascii=False), prompt)[1]
+                    ans.choices = choices.read(args, self.addresses.real) or asked
+                    ans.memory["asked"] = scope.ASK_TOOL           # later it sees only the text, and should ask this way again
+                    text = f"{text}\n\n{choices.words(ans.choices, self.lang)}".strip()
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
                     ans.text = self.addresses.real(_known_citations(ans.text, contents))

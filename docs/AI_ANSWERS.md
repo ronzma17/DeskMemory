@@ -38,6 +38,12 @@ turned it off.
 
 ## While the AI works on an answer
 
+The page shows every step. A lookup that is done stays as a line of its own, with what the AI looked for and how much
+it found, or that it failed. Lookups of one kind that the AI asked for together share a line. Below them is what it is
+doing right now. Once the answer is there, the lines are behind a button under it. They stay on this computer, in the
+encrypted chat, and don't go to the AI again. `Asker._began` and `_ended` write them down, `/api/chat/progress` hands
+them to the page as `did`. A new tool needs both of these, and a label in `chatWaitText` and in `stepLine`.
+
 After sending, the Send button is a Stop button. With something typed below it is Send again.
 
 - **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.
@@ -74,6 +80,30 @@ What it costs:
 
 A server without `stop` in `features` can't do any of this. The app then only stops waiting: the answer is charged as
 a whole, and additions become the next question.
+
+## When the user has to choose
+
+Often there are several good ways to go on, and only the user knows which one suits them: what kind of trip, which
+headphones, which of two people with the same name. Then the AI ends its answer with a question and two to four
+options, and says which one it would take. The app shows them as buttons below the text.
+
+- A click sends the option as the next message. What is typed in the message box, and a file that is attached, stay
+  there. Typing an answer instead works just as well.
+- Nothing runs while the user decides, and the question is still there tomorrow. Once the next message has got
+  through, the buttons show what was chosen and can't be clicked again.
+- The AI looks everything up first and asks last. If it asks in the middle of its searches, or in a way that can't be
+  shown, the app tells it so, and it goes on without the user noticing.
+- The question and the options are also the end of the answer's text. That is what the AI gets with the next question,
+  and what copying, saving, searching, the iPhone and older versions of the app show.
+
+What it costs: the choice is a question like any other. The instructions and the tool for it are about 900 tokens that go
+along with every question. In a new chat or after a break that is 4 to 8 Credits for Max, 2 to 4 for Pro, and less than
+one for the others. As long as the chat goes on it is next to nothing.
+
+`memory_scope.py` holds the tool (`ASK_TOOL`) and says when to ask (`_ASSISTANT_CHOICES`), so the AI can be told to ask
+more or less often without a new version of the app. `choices.py` decides what can be shown. The app offers the tool
+only in a chat, and only to a server with `choices` in its `features`: an older one refuses tools it doesn't know. So
+the server is updated first.
 
 ## Time
 

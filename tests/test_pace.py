@@ -179,16 +179,17 @@ def test_the_smooth_settings_are_saved_and_checked(tmp_path):
     assert s.pace_fullscreen == -1 and s.upload_half is False
 
 
-def test_nothing_while_a_game_is_in_front_and_films_stay_at_15_s():
-    playing = [True]
-    p = Pace(fullscreen=lambda: True, game=lambda: playing[0])
-    p.tick()
-    assert p.every(5) == (pace.PAUSE, "paused_game")
-    p.prefs = Prefs(pace_battery=0, pace_fullscreen=0, pace_busy="auto")      # "as usual" stays the user's choice
-    assert p.every(5) == (5, "")
-    p.prefs, playing[0] = None, False
-    p.tick()
+def test_a_game_that_does_not_fill_the_screen_follows_the_same_choice():
+    s = Sensors()
+    p = Pace(cpu=lambda: s.cpu, fullscreen=lambda: False, game=lambda: True)
+    s.run(p)
     assert p.every(5) == (15, "fullscreen")
+    for choice, every in ((30, (30, "fullscreen")), (0, (5, "")), (-1, (pace.PAUSE, "paused_fullscreen"))):
+        p.prefs = Prefs(pace_fullscreen=choice)
+        assert p.every(5) == every
+    p.prefs, s.cpu = None, 87
+    s.run(p)
+    assert p.every(5)[1] == "paused"
 
 
 def test_what_counts_as_a_game():
@@ -206,27 +207,39 @@ def test_what_counts_as_a_game():
     assert not is_game("", True, False, known)
 
 
-def test_full_screen_is_set_to_pause_once_on_windows(tmp_path, monkeypatch):
+def test_full_screen_goes_back_to_every_15_s_once_on_windows(tmp_path, monkeypatch):
     import json
+    from types import SimpleNamespace
     from deskmemory import privacy
     path = privacy.settings_path(tmp_path)
 
-    def older(value):                                   # a file from 1.0.3, with a choice in it
+    def older(value, version):
         privacy.save_settings(tmp_path, privacy.Settings(pace_fullscreen=value, pace_battery=30))
-        data = json.loads(path.read_text(encoding="utf-8"))
-        del data["pace_v"]
-        path.write_text(json.dumps(data), encoding="utf-8")
-    monkeypatch.setattr(privacy, "FULLSCREEN", -1)
-    for value in (15, 0, 30, -1):
-        older(value)
-        s = privacy.load_settings(tmp_path)
-        assert s.pace_fullscreen == -1 and s.pace_battery == 30       # nothing else changes
-    s.pace_fullscreen = 15                              # chosen after the update: stays
+        data = {**json.loads(path.read_text(encoding="utf-8")), "pace_v": version}
+        path.write_text(json.dumps({k: v for k, v in data.items() if v is not None}), encoding="utf-8")
+    monkeypatch.setattr(privacy, "sys", SimpleNamespace(platform="win32"))
+    for version in (None, 2):                           # 1.0.3 and older; 1.0.4 to 1.0.7, which had set it to -1
+        for value in (-1, 0, 30, 15):
+            older(value, version)
+            s = privacy.load_settings(tmp_path)
+            assert s.pace_fullscreen == 15 and s.pace_battery == 30       # nothing else changes
+    s.pace_fullscreen = -1                              # chosen after the update: stays
     privacy.save_settings(tmp_path, s)
-    assert privacy.load_settings(tmp_path).pace_fullscreen == 15
-    monkeypatch.setattr(privacy, "FULLSCREEN", 15)      # a Mac keeps what was chosen
-    older(30)
-    assert privacy.load_settings(tmp_path).pace_fullscreen == 30
+    assert privacy.load_settings(tmp_path).pace_fullscreen == -1
+    monkeypatch.setattr(privacy, "sys", SimpleNamespace(platform="darwin"))      # a Mac keeps what was chosen
+    older(-1, 2)
+    assert privacy.load_settings(tmp_path).pace_fullscreen == -1
+
+
+def test_the_page_offers_the_default_first():
+    import json
+    import re
+    from deskmemory import web
+    from deskmemory.privacy import PACE_PREFS
+    page = (Path(web.__file__).parent / "web/index.html").read_text("utf8")
+    choices = page.split("const PACE_UI = [")[1].split("\n];")[0]
+    first = {k: json.loads(v) for k, v in re.findall(r'\["(\w+)", \[\[([^],]+)', choices)}
+    assert first == {k: allowed[0] for k, allowed in PACE_PREFS.items()}
 
 
 def test_a_borderless_game_is_found_even_if_other_checks_fail(monkeypatch):

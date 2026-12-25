@@ -43,12 +43,17 @@ _TAIL = re.compile(r"\s+[-–—|]\s+(Google Chrome|Microsoft Edge|Mozilla Firef
                    r"Microsoft Outlook|Excel|Word|PowerPoint|Microsoft Teams|Teams|"
                    r"Visual Studio Code|Notepad)\s*$", re.I)
 _COUNTS = re.compile(r"\s*\(\d+\)")
+# While a page has no title, its window shows the whole address: hundreds of characters for a sign-in.
+_ADDRESS = re.compile(r"(?:https?://)?(?:www\.)?"
+                      r"((?:(?:[a-z0-9_-]+\.)+[a-z]{2,}|localhost|\d+(?:\.\d+){3})(?::\d+)?)[/?#]")
 
 
 def activity_name(app: str, title: str) -> str:
     """Window title without the program's name and unread counters:
-    'Inbox (12) - Outlook' -> 'Inbox'. Empty title: the program."""
+    'Inbox (12) - Outlook' -> 'Inbox'. An address: the site. Empty title: the program."""
     t = _COUNTS.sub("", _TAIL.sub("", (title or "").strip())).strip(" -|")
+    if address := _ADDRESS.match(t):
+        return _SITE_NAMES.get(address[1], address[1])
     return t or re.sub(r"\.exe$", "", app or "?", flags=re.I)
 
 

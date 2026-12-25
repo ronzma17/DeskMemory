@@ -269,6 +269,108 @@ def test_mac_live_rebind_disable_and_drop_stale_press(panel, monkeypatch):
     paste.assert_called_once_with(panel, 77, direct=True)
 
 
+def test_mac_tray_asks_again_until_the_key_is_free(monkeypatch):
+    state, asked = {}, []
+    monkeypatch.setattr(hotkey, "BINDINGS", {2: ("quick", state)})
+    answers = iter([set(), set(), {2}, set()])
+    monkeypatch.setattr(mac_keys, "Bindings", lambda *_: NS(
+        update=lambda mapping, report: (asked.append(mapping), report(next(answers))), close=Mock()))
+
+    def looks(settings, count):
+        seen, n = [], iter(range(count + 1))
+        stop = NS(is_set=lambda: next(n) == count, wait=lambda _: seen.append(state["ok"]))
+        mac_keys.run(lambda: settings, None, stop, Mock(), None)
+        return seen
+
+    assert looks("", 5) == [False, False, True, True, True]
+    assert asked == [{2: "Alt+M"}] * 3
+    assert looks('{"quick":"Alt+1"}', 3) == [False] * 3      # the clipboard's own key: nothing to wait for
+    assert asked[3:] == [{}]
+
+
+def test_mac_clipboard_asks_again_until_the_key_is_free(panel, monkeypatch):
+    clock, theirs, asked = [100.], {4}, []
+    monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=lambda: None)))
+    monkeypatch.setattr(mac_clipboard, "Bindings", lambda *_: NS(
+        update=lambda mapping, report: (asked.append(clock[0]), report(set(mapping) - theirs)), close=Mock()))
+    monkeypatch.setattr(mac_clipboard, "front", lambda: None)
+    monkeypatch.setattr(mac_clipboard, "sample_change", lambda *_: None)
+    monkeypatch.setattr(mac_clipboard, "time", NS(monotonic=lambda: clock[0]))
+    failed = []
+
+    def wait(delay):
+        failed.append(list(panel.failed))
+        clock[0] += 1
+        if clock[0] == 107:
+            theirs.clear()
+        return clock[0] == 114
+
+    monkeypatch.setattr(panel.stop, "wait", wait)
+    mac_clipboard.run(panel)
+    assert asked == [101, 103, 105, 107]                     # and not once more after it worked
+    assert failed == [[]] + [["3"]] * 6 + [[]] * 7
+
+
+def test_windows_clipboard_key_comes_back_and_asking_never_drops_a_paste(panel, monkeypatch):
+    """12-24: Alt+3 is another program's at first. Pastes wait for Alt to go up, also while asking for it."""
+    clock, theirs, held, events, alt = [100.], {hotkey.parse("Alt+3")}, {}, [], [False]
+    asked, seen = [], []
+    panel.update_shortcuts("")
+
+    def register(_, i, mods, vk):
+        asked.append(i)
+        if (mods, vk) in theirs:
+            return False
+        held[i] = mods, vk
+        return True
+
+    def wake(*args):
+        clock[0] = round(clock[0] + .5, 1)
+        seen.append(panel.command({"action": "status"}, "")["clipFailed"])
+        if clock[0] == 101:                                  # Alt+1, and Alt stays down for a second and a half
+            alt[0] = True
+            events.append(2)
+        elif clock[0] == 102.5:
+            alt[0] = False
+            assert asked.count(4) > 1 and not panel.copy.called
+        elif clock[0] == 105:
+            assert panel.copy.call_count == 1 and seen[-1] == ["paste3"]
+            theirs.clear()
+        elif clock[0] == 108:
+            assert seen[-1] == [] and held[4] == hotkey.parse("Alt+3")
+            asked.clear()
+        elif clock[0] == 112:
+            panel.stop.set()
+
+    def peek(msg, *args):
+        if not events:
+            return False
+        msg._obj.wParam = events.pop(0)
+        mods, vk = hotkey.parse("Alt+1")
+        msg._obj.lParam = (vk << 16) | (mods & 0xF)
+        return True
+
+    user = NS(RegisterHotKey=register, UnregisterHotKey=lambda _, i: held.pop(i),
+              MsgWaitForMultipleObjectsEx=wake, PeekMessageW=peek,
+              GetAsyncKeyState=lambda k: 0x8000 if k == 18 and alt[0] else 0,
+              GetClipboardSequenceNumber=lambda: 1, keybd_event=Mock())
+    monkeypatch.setattr(clipboard, "sys", NS(platform="win32"))
+    monkeypatch.setattr(clipboard, "time", NS(monotonic=lambda: clock[0], time=lambda: clock[0]))
+    monkeypatch.setattr(ctypes, "windll", NS(user32=user), raising=False)
+    monkeypatch.setitem(sys.modules, "win32clipboard", NS())
+    monkeypatch.setitem(sys.modules, "win32gui", NS(GetForegroundWindow=lambda: 123))
+    monkeypatch.setitem(sys.modules, "win32process", NS(GetWindowThreadProcessId=lambda _: (0, 5)))
+    monkeypatch.setattr(clipboard, "sample_change", lambda *_: None)
+    panel._maintain = Mock()
+    panel.seq = 1
+    panel.history.slot_id = Mock(return_value=77)
+    panel.copy = Mock(return_value=True)
+    panel.run()
+    assert not asked and user.keybd_event.call_count == 4
+    panel.copy.assert_called_once_with(77)
+
+
 def test_windows_live_rebind_and_ignore_stale_queued_hotkey(panel, monkeypatch):
     held, snapshots, events = {}, [], []
     def register(_, i, mods, vk):

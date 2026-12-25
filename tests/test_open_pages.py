@@ -152,6 +152,36 @@ def test_three_run_at_the_same_time_and_come_back_in_order(run):
     assert r.answer.memory["pages"] == links[:1]
 
 
+def test_the_user_sees_every_lookup_in_its_order(run):
+    go, _ = run
+    saw = []
+    notes = {"functionCall": {"name": "search_notes", "args": {"query": "发布会", "since": "2026-12-01"}}}
+    r = go([notes], [search("发布会 几点"), search("发布会 地点")], [page("https://a.example.com/1"), search("发布会 地点")], [says("好")],
+           prepare=lambda a: setattr(a, "on_did", lambda did: saw.append(json.loads(json.dumps(did)))))
+    assert r.answer.did == saw[-1] == [
+        {"tool": "search_notes", "round": 1, "query": "发布会", "since": "2026-12-01", "found": 0},
+        {"tool": scope.WEB_TOOL, "round": 2, "query": "发布会 几点", "found": 2},
+        {"tool": scope.WEB_TOOL, "round": 2, "query": "发布会 地点", "found": 2},
+        {"tool": scope.PAGE_TOOL, "round": 3, "query": "a.example.com", "found": 1}]       # what it asked for twice ran once
+    assert saw[0] == [{"tool": "search_notes", "round": 1, "on": True, "query": "发布会", "since": "2026-12-01"}]
+    assert [["on" in step for step in did] for did in saw] == [
+        [True], [False], [False, True], [False, True, True], [False, False, True], [False] * 3, [False] * 3 + [True], [False] * 4]
+
+
+def test_a_lookup_that_failed_is_seen_as_that(run):
+    go, _ = run
+
+    def open_page(url):
+        error = ProviderError("busy", 503)
+        error.quota = "points" if url.endswith("2") else None
+        if url.endswith("3"):
+            return {"text": "", "sources": []}
+        raise error
+    links = [f"https://a.example.com/{i}" for i in range(1, 4)]
+    r = go([page(u) for u in links], [says("好")], question=" ".join(links), open_page=open_page)
+    assert [step["failed"] for step in r.answer.did] == ["error", "points", "unread"] and "found" not in str(r.answer.did)
+
+
 def test_without_enough_credits_it_says_so(run):
     go, told = run
 

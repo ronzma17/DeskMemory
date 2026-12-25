@@ -458,8 +458,6 @@ HOVER_SAY = {
     "not capturing: the disk is almost full": (
         "Your drive is almost full. Screenshots paused",
         "检测到磁盘快满了，已暂停截图", "偵測到磁碟快滿了，已暫停截圖"),
-    "not capturing: a game is in front": (
-        "Screenshots pause when a game is detected", "识别到游戏时会暂停截图", "識別到遊戲時會暫停截圖"),
     "not capturing: something is full screen": (
         "No recording in full screen; resumes automatically on exit",
         "全屏期间不记录，退出全屏后自动恢复", "全螢幕期間不記錄，退出全螢幕後自動恢復"),
