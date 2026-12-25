@@ -320,8 +320,9 @@ class Lookup:
                 if found["found"] > len(found["items"]):
                     notes.append(f"{called} has {found['found']} matches, these are the {'best' if words else 'newest'}")
                 if found.get("latest"):
-                    notes.append(f"{called}: only senders and subjects of the latest {found['latest']} mails were searched. Fewer or other words "
-                                 "from a subject, or dates, may find more")
+                    notes.append(f"{called}: only the latest {found['latest']} mails were searched"
+                                 + (", by sender and subject, " + (f"and the latest {found['texts']} by their text" if found["texts"] else "not by their text") if words else "")
+                                 + ". since and until lead further back")
                 lists.append([self._result(id, called, x, mask) for x in found["items"]])
         results = [x for n in range(max(map(len, lists), default=0)) for x in (row[n] for row in lists if n < len(row))][:RESULTS]
         if not results and not missing:

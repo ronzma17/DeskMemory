@@ -194,8 +194,9 @@ that doesn't send it gets the instructions without a word about connections. Tak
 
 The mailboxes differ. Gmail searches the text of all mails in its own way. At the others the app goes through the senders
 and subjects of the latest 400 mails of the inbox and 100 of each other folder itself, and asks the server for the rest:
-what is older, or only in the text. NetEase finds nothing that way, and QQ may find everything, so the app first asks for
-a word that can't be there. Where the server is no help, the AI is told how far the search went.
+what is older, or only in the text. NetEase finds nothing that way, and QQ may find everything, so the app checks with a
+word that can't be there and one that is. Where the server is no help, the app looks into the text of the latest 100 mails
+itself, or of those from the days that are asked for, and the AI is told how far the search went.
 
 ## Chat titles
 

@@ -9,7 +9,7 @@ they agree on little, so what a server finds is a help, never the only way:
     others   may ignore what they don't understand, and then "find" every mail (Mailbox.trusted).
 
 So everywhere but at Gmail we read the senders and subjects of the latest mails ourselves and look for the words there,
-and ask the server only for the rest (Mailbox._ask).
+and ask the server for the rest (Mailbox._ask). Where that is no help, we look into the text of the latest ones, too.
 """
 from __future__ import annotations
 
@@ -38,9 +38,10 @@ PATIENCE = 25          # seconds for one search or one mail
 ANSWER = 15            # ... and until the server says anything
 SHOWN = 10             # mails that a search returns
 LATEST = 400           # mails of the inbox whose sender and subject we read ourselves. Of the other folders a quarter
-FOLDERS = 10           # that a search looks into
+TEXTS = 100            # ... and whose text, where the server can't search it
+FOLDERS = 10           # that we go through like this
 DAYS = 14              # what "the latest mails" are when nothing else is asked for
-BEGINNING = 10_000     # bytes of a mail that say how it begins
+BEGINNING = 16_000     # bytes of a mail that say how it begins
 WHOLE = 600_000        # ... and that are read of one. The text comes first, the attachments after it
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _NOT_THERE = re.compile(r"(?i)trash|deleted|junk|spam|drafts?\b|已删除|已刪除|垃圾|草稿|病毒|广告|廣告")
@@ -222,7 +223,10 @@ class Mailbox:
         self.until = 0.0
         self.at = ("", "")                                 # the folder that is open, and its UIDVALIDITY
         self.count = 0                                     # mails in it
-        self.trusted: dict[str, bool] = {}                 # does its search look at the words at all? TEXT: ..., FROM: ...
+        # Of the server's search, by what it is asked for: (TEXT or FROM, are the words plain ASCII?)
+        self.trusted: dict[tuple, bool] = {}               # does it look at the words at all?
+        self.thorough: dict[tuple, bool] = {}              # does it find what is in a mail? Then "nothing" is an answer
+        self.begins: dict[str, str] = {}                   # how a mail begins, by its ref
 
     # ---- the connection
     def _call(self, *words, wait: float = ANSWER) -> list[list]:
@@ -325,13 +329,13 @@ class Mailbox:
                 continue
             found.append((folder, "\\sent" in flags or bool(_SENT.search(name))))
         found.sort(key=lambda x: 0 if x[0].upper() == "INBOX" else 1 if x[1] else 2)
-        return found[:FOLDERS] or [("INBOX", False)]
+        return found or [("INBOX", False)]
 
     # ---- a search
     def search(self, words: str = "", sender: str = "", since: float | None = None, until: float | None = None,
                unread: bool = False) -> dict:
-        """The mails that fit best, the newest first: {"found": how many, "items": [...], "latest": only that many
-        mails could be looked through, and only by sender and subject}.
+        """The mails that fit best, the newest first: {"found": how many, "items": [...], and when not all of them could be
+        searched "latest": how many were, by sender and subject, "texts": how many by their text}.
         sender: words of a name or an address, "me" for the user's own mails."""
         if not (words or sender or since or until or unread):
             since = time.time() - DAYS * 86400
@@ -360,16 +364,22 @@ class Mailbox:
         # Its days begin at another hour than ours, so one more on each side. The real time decides (fits).
         limits = [*(["SINCE " + _date(since - 86400)] if since else []), *(["BEFORE " + _date(until + 86400)] if until else []),
                   *(["UNSEEN"] if unread else [])]
-        known, rows, most, cut = {}, {}, LATEST, False
+        known, rows, most = {}, {}, LATEST
 
         def fits(row):
             return ((not since or row["ts"] >= since) and (not until or row["ts"] < until) and (not unread or row["unread"])
                     and all(w.casefold() in row["from"].casefold() for w in names))
 
+        def take(row, text=""):
+            row["fit"] = max(row.get("fit", 0), sum(bool(w.search(f"{row['from']} {row['to']} {row['title']} {text}")) for w in looks))
+            if fits(row) and (row["fit"] or not words):
+                rows[row["ref"]] = row
+
         folders = [f for f in self._folders() if (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
                    and (words or sender or not f[1])]
-        for folder, sent in folders:
-            if self.until - time.monotonic() < PATIENCE / 3:
+        cut = len(folders) > FOLDERS                       # is there more than we look at?
+        for folder, sent in folders[:FOLDERS]:
+            if self._late():
                 cut = True
                 break
             try:
@@ -386,35 +396,55 @@ class Mailbox:
             most = LATEST // 4
             for row in batch:
                 known[row["ref"]] = row
-                row["fit"] = sum(bool(w.search(f"{row['from']} {row['to']} {row['title']}")) for w in looks)
-                if fits(row) and (row["fit"] or not words):
-                    rows[row["ref"]] = row
-        more = self._ask(words, names, limits, [f for f, _ in folders], fits, known, rows) if words or names and cut else None
+                take(row)
+        more, texts = self._ask(words, names, limits, [f for f, _ in folders], fits, known, rows) if words or names and cut else 0, 0
+        if words and more is None:                         # so we have to look into the text ourselves
+            latest = sorted(filter(fits, known.values()), key=lambda r: r["ts"], reverse=True)
+            for i in range(0, min(len(latest), TEXTS), 25):
+                batch = latest[:TEXTS][i:i + 25]
+                if self._late():
+                    break
+                try:
+                    self._begin(batch)
+                except OSError:                            # it takes too long. This connection is of no use any more
+                    self._connect()
+                    break
+                for row in batch:
+                    take(row, self.begins.get(row["ref"], ""))
+                texts += len(batch)
+            cut |= texts < len(latest)
         found = sorted(rows.values(), key=lambda r: (r["fit"], r["ts"]), reverse=True)
         out = self._found(found[:SHOWN], len(found) + (more or 0))
-        return {**out, "latest": len(known)} if cut and more is None else out
+        return {**out, "latest": len(known), "texts": texts} if cut and (more is None or not (words or names)) else out
+
+    def _late(self) -> bool:
+        """Not enough time left to begin something new."""
+        return self.until - time.monotonic() < PATIENCE / 3
 
     def _ask(self, words, names, limits, folders, fits, known, rows) -> int | None:
         """What is only in the text of a mail, or further back than we looked: the server may find it. Adds that to rows,
-        and returns how many more there are. None: it can't, or finds nothing (which can mean the same)."""
+        and returns how many more there are. None: its search is no help."""
         key, few = "TEXT" if words else "FROM", LATEST // 4
+        asked, by = [(key, w) for w in words or names], [("FROM", w) for w in names]
+        kind = key, all(w.isascii() for _, w in asked)     # it may understand only one of the two
         found, sure, more = False, True, 0
 
-        def search(*asked):
+        def search(*asked, limits=limits):
             charset = [] if all(w.isascii() for _, w in asked) else ["CHARSET UTF-8"]
             return self._numbers("UID SEARCH", *charset, *limits, *(x for k, w in asked for x in (k, w.encode())), wait=ANSWER / 2)
 
-        asked, by = [(key, w) for w in words or names], [("FROM", w) for w in names]
         for folder in folders:
-            if self.trusted.get(key) is False or self.until - time.monotonic() < PATIENCE / 3:
+            if False in (self.trusted.get(kind), self.thorough.get(kind)) or self._late():
                 return None
             try:
                 valid = self._examine(folder)
                 uids = search(*asked)
-                if uids and key not in self.trusted:
-                    self.trusted[key] = not self._numbers("UID SEARCH", key, b"zq7xv9kd4m", wait=ANSWER / 2)
-                if not uids or not self.trusted[key]:
+                if not uids:
                     continue
+                if kind not in self.trusted:               # does it find what can't be there?
+                    self.trusted[kind] = not search((key, "zq7xv9kd4m" if kind[1] else "龘齉爨靐"), limits=())
+                if not self.trusted[kind]:
+                    return None
                 found = True
                 older = [n for n in uids if f"{valid}.{n}.{folder}" not in known]
                 if words and names and len(older) > few:   # which of them are from the sender?
@@ -428,10 +458,36 @@ class Mailbox:
                 more += len(older[:-few])
             except No:                                     # it can't search like this
                 return None
-            except OSError:                                # it takes too long. This connection is of no use any more
-                self.trusted[key] = False
+            except OSError:
+                self.trusted[kind] = False
                 self._connect()
-        return more if found and sure else None
+                return None
+        if found:
+            return more if sure else None
+        if kind not in self.thorough and not self._late():
+            self.thorough[kind] = False
+            try:
+                self.thorough[kind] = self._finds(kind, search, known)
+            except No:
+                pass
+            except OSError:
+                self._connect()
+        return 0 if self.thorough.get(kind) else None
+
+    def _finds(self, kind, search, known) -> bool:
+        """The server found nothing. Does it find a mail by a word that we know is in there?"""
+        word = re.compile(r"[a-zA-Z]{5,}" if kind[1] else r"[^\W\x00-\x7f]{2}")
+        latest = sorted(known.values(), key=lambda r: r["ts"], reverse=True)[:SHOWN]
+        if kind[0] == "TEXT":
+            self._begin(latest)
+        for row in latest:
+            _, uid, folder = row["ref"].split(".", 2)
+            head = f"{row['from']} {row['to']} {row['title']}".casefold()
+            told = word.findall(row["from"]) if kind[0] == "FROM" else [w for w in word.findall(self.begins.get(row["ref"], "")) if w.casefold() not in head]
+            if told:
+                self._examine(folder)
+                return int(uid) in search((kind[0], told[0]), limits=())
+        return False
 
     def _numbers(self, *words, wait: float = ANSWER) -> list[int]:
         return sorted({int(x) for row in self._call(*words, wait=wait) if row[1:2] == [b"SEARCH"] for x in row[2:]
@@ -469,19 +525,24 @@ class Mailbox:
 
     def _found(self, rows: list[dict], count: int) -> dict:
         """With how each of these mails begins."""
-        for folder in dict.fromkeys(r["ref"].split(".", 2)[2] for r in rows):
-            here = {r["ref"].split(".", 2)[1]: r for r in rows if r["ref"].split(".", 2)[2] == folder}
+        self._begin(rows)
+        return {"found": count, "items": [{**r, "text": self.begins.get(r["ref"], "")[:400]} for r in rows]}
+
+    def _begin(self, rows: list[dict]) -> None:
+        """Get how these mails begin."""
+        refs = [r["ref"] for r in rows if r["ref"] not in self.begins]
+        for folder in dict.fromkeys(ref.split(".", 2)[2] for ref in refs):
+            here = {ref.split(".", 2)[1]: ref for ref in refs if ref.split(".", 2)[2] == folder}
             try:
                 self._examine(folder)
                 for item in self._fetch([int(n) for n in here], "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] "
                                                                 f"BODY.PEEK[TEXT]<0.{BEGINNING}>)"):
                     head, text = item.get("BODY[HEADER"), item.get("BODY[TEXT]")
-                    row = here.get(item["UID"].decode())
-                    if row and isinstance(head, bytes) and isinstance(text, bytes):
-                        row["text"] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())[:400]
+                    ref = here.get(item["UID"].decode())
+                    if ref and isinstance(head, bytes) and isinstance(text, bytes):
+                        self.begins[ref] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())
             except No:                                     # then without
                 continue
-        return {"found": count, "items": rows}
 
     # ---- one mail
     def read(self, ref: str) -> dict:

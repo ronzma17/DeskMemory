@@ -76,6 +76,7 @@ class Server:
         self.said: list[str] = []              # every command it got, without the password
         self.valid = 7                         # UIDVALIDITY
         self.slow = 0.0                        # seconds that a search for words takes
+        self.only_ascii = False                # it ignores every other word of a search
         self.hang_up_after = 0                 # commands of one connection, then it is gone
         self.logins = 0
         self.socket = socket.create_server(("127.0.0.1", 0))
@@ -229,7 +230,7 @@ class Server:
                 time.sleep(self.slow)
                 if self.kind == "163":
                     found = []
-                elif self.kind != "qq":
+                elif self.kind != "qq" and (value.isascii() or not self.only_ascii):
                     found = [m for m in found if value.decode(charset).casefold() in (m.words() if key == "TEXT" else m.sender())]
             elif key == "X-GM-RAW":
                 found = [m for m in found if self._gmail(m, value.decode(charset))]

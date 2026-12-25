@@ -72,9 +72,8 @@ def test_the_others(monkeypatch, kind):
                "Projects/A &- B": ("", [Mail(6, mail("Dana <dana@example.com>", "Kitchen", "the tiles, 合同", NOW - 5 * DAY))])}
     server, mb = box(monkeypatch, kind, folders, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
     found = mb.search("合同")
-    # Only one of these servers finds the word in the text of a mail.
-    assert titles(found) == (["合同第二版", "Kitchen"] if kind == "icloud" else ["合同第二版"])
-    assert "latest" not in found                                     # all the mails were looked through
+    # In a subject, and in a text. Only one of these servers finds that by itself.
+    assert titles(found) == ["合同第二版", "Kitchen"] and "latest" not in found
     assert found["items"][0]["text"].startswith("合同改好了") and "url" not in found["items"][0]
     assert titles(mb.search("房租")) == ["房租", "一月的房租"]
     assert titles(mb.search("房租", sender="陈先生")) == ["一月的房租"]
@@ -90,16 +89,15 @@ def test_the_others(monkeypatch, kind):
 
 def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
     many = [Mail(n, mail("林清 (old) <linqing@example.com>" if n < 61 else "林清 <linqing@example.com>" if n < 151 else "Shop <shop@example.com>",
-                         f"Offer {n}", "x", NOW - (900 - n) * 3600)) for n in range(1, 900)]
+                         f"Offer {n}", "x and other things", NOW - (900 - n) * 3600)) for n in range(1, 900)]
     server, mb = box(monkeypatch, "163", {"INBOX": ("", many)})
     found = mb.search("offer")
-    assert found["found"] == mailbox.LATEST == found["latest"] and titles(found)[0] == "Offer 899"
-    assert mb.search("Offer 7")["items"] == [] or "latest" in mb.search("Offer 7")
-    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST}
+    assert (found["found"], titles(found)[0], found["latest"], found["texts"]) == (mailbox.LATEST, "Offer 899", mailbox.LATEST, mailbox.TEXTS)
+    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST, "texts": 0}
     mb.close()
     # This one finds every mail, whatever it is asked.
     server, mb = box(monkeypatch, "qq", {"INBOX": ("", many)})
-    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST}
+    assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST, "texts": 0}
     mb.close()
     # And this one what it should.
     server, mb = box(monkeypatch, "icloud", {"INBOX": ("", many)}, users={"mia": "secret-key"})
@@ -110,6 +108,54 @@ def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
     # More of them than we look at, and maybe not all: it says so.
     found = mb.search("offer", sender="林清")
     assert (found["found"], titles(found)[0], found["latest"]) == (100, "Offer 150", mailbox.LATEST)
+    # Nothing there: that is certain, because this server does find a word that is.
+    assert mb.search("zebra") == mb.search(sender="Zoe") == {"found": 0, "items": []}
+    assert mb.search("斑马")["latest"] == mailbox.LATEST               # whether it knows Chinese can't be seen: there is none in these texts
+    mb.close()
+
+
+@pytest.mark.parametrize("kind", ["icloud", "163", "qq"])
+def test_a_word_that_is_only_in_the_text(monkeypatch, kind):
+    texts = {5: "Your parcel SF100, 快递单号 SF100", 250: "Your parcel SF200, 快递单号 SF200", 295: "Your parcel SF300, 快递单号 SF300"}
+    mails = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", texts.get(n, f"Something else, 新品 {n}"), NOW - (300 - n) * DAY)) for n in range(1, 301)]
+    server, mb = box(monkeypatch, kind, {"INBOX": ("", mails)}, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
+    alone = kind != "icloud"                                         # its search is no help: we look into the latest texts ourselves
+    for words in ("快递单号", "parcel"):
+        found = mb.search(words)
+        assert titles(found) == ["Offer 295", "Offer 250"] + ["Offer 5"] * (not alone) and found["found"] == len(found["items"]), words
+        assert (found.get("latest"), found.get("texts")) == ((300, mailbox.TEXTS) if alone else (None, None))
+        found = mb.search(words, since=NOW - 299 * DAY, until=NOW - 280 * DAY)
+        assert titles(found) == ["Offer 5"] and "latest" not in found                    # further back with dates
+    assert mb.search("二手车", since=NOW - 299 * DAY, until=NOW - 280 * DAY) == {"found": 0, "items": []}      # all of these were looked into
+    # Once it is clear that the server's search is no help, it isn't asked again for this question.
+    asked = len(server.said)
+    mb.search("快递单号")
+    assert any("TEXT" in c.split() for c in server.said[asked:]) == (not alone)
+    mb.close()
+
+
+def test_a_server_that_only_knows_plain_words(monkeypatch):
+    mails = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", "Your parcel 快递单号" if n in (3, 990) else "Something else", NOW - (1000 - n) * 3600))
+             for n in range(1, 1001)]
+    server, mb = box(monkeypatch, "icloud", {"INBOX": ("", mails)}, users={"mia": "secret-key"})
+    server.only_ascii = True
+    found = mb.search("快递单号")
+    assert (titles(found), found["found"], found["latest"], found["texts"]) == (["Offer 990"], 1, mailbox.LATEST, mailbox.TEXTS)
+    found = mb.search("parcel")
+    assert titles(found) == ["Offer 990", "Offer 3"] and "latest" not in found
+    mb.close()
+
+
+def test_many_folders(monkeypatch):
+    folders = {"INBOX": ("", some_mails()), **{f"Work {n:02}": ("", [Mail(1, mail("Dana <dana@example.com>", f"Note {n}", "The kitchen tiles", NOW - n * DAY))])
+                                               for n in range(1, 16)}}
+    server, mb = box(monkeypatch, "icloud", folders, users={"mia": "secret-key"})
+    found = mb.search("tiles")
+    assert (found["found"], len(found["items"]), "latest" in found) == (15, 10, False)
+    mb.close()
+    server, mb = box(monkeypatch, "163", folders)
+    found = mb.search("tiles")
+    assert (found["found"], found["latest"], found["texts"]) == (mailbox.FOLDERS - 1, 13, 13)              # there are more
     mb.close()
 
 

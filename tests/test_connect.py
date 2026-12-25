@@ -199,6 +199,17 @@ def test_one_search_in_all_of_them(mails, pages, tmp_path):
     look.close()
 
 
+def test_the_ai_hears_how_far_a_search_went(mails, tmp_path, monkeypatch):
+    monkeypatch.setattr(mailbox, "TEXTS", 2)
+    mails(**{"163": some_mails()})
+    connect.add_mailbox(tmp_path, "163", "mia@example.com", "secret-key")
+    look = connect.Lookup(tmp_path)
+    assert look.search({"query": "certificate is attached"}).get("note") == ["163 Mail: only the latest 4 mails were searched, by sender and subject, and the latest 2 by their text. since and until lead further back"]
+    monkeypatch.setattr(mailbox, "LATEST", 3)
+    assert look.search({"from": "Zoe"})["note"] == ["163 Mail: only the latest 3 mails were searched. since and until lead further back"]
+    look.close()
+
+
 def test_what_the_ai_asks_for_may_be_odd(mails, pages, tmp_path):
     both(mails, pages, tmp_path)
     look = connect.Lookup(tmp_path)
