@@ -44,18 +44,36 @@ _TAIL = re.compile(r"\s+[-–—|]\s+(Google Chrome|Microsoft Edge|Mozilla Firef
                    r"Microsoft Outlook|Excel|Word|PowerPoint|Microsoft Teams|Teams|"
                    r"Visual Studio Code|Notepad)\s*$", re.I)
 _COUNTS = re.compile(r"\s*\(\d+\)")
+# Edge adds how many more tabs the window has and the name of the profile, and there is a zero-width space
+# in its own: "Kitchen budget and 2 more pages - Personal - Microsoft\u200b Edge".
+_EDGE = re.compile(r" (?:and \d+ more pages?|和(?:另外|其他) ?\d+ ?(?:个页面|個頁面))(?: - .*)?$|"
+                   r"(?: - (?:(?! - ).)+)? - Microsoft\u200b Edge$")
+_FOLDERS = ("file explorer", "文件资源管理器", "檔案總管")
 # While a page has no title, its window shows the whole address: hundreds of characters for a sign-in.
 _ADDRESS = re.compile(r"(?:https?://)?(?:www\.)?"
                       r"((?:(?:[a-z0-9_-]+\.)+[a-z]{2,}|localhost|\d+(?:\.\d+){3})(?::\d+)?)[/?#]")
 
 
+def _program(app: str) -> str:
+    return re.sub(r"\.exe$", "", app or "?", flags=re.I)
+
+
+def _name_until_1_0_7(app: str, title: str) -> str:
+    return _COUNTS.sub("", _TAIL.sub("", (title or "").strip())).strip(" -|") or _program(app)
+
+
 def activity_name(app: str, title: str) -> str:
-    """Window title without the program's name and unread counters:
+    """Window title without the program's name, its other tabs and unread counters:
     'Inbox (12) - Outlook' -> 'Inbox'. An address: the site. Empty title: the program."""
-    t = _COUNTS.sub("", _TAIL.sub("", (title or "").strip())).strip(" -|")
+    t, program = _name_until_1_0_7(app, title), _program(app).lower()
+    if _browser(app) == "Edge":
+        t = _EDGE.sub("", t).strip()
+    what, _, last = t.rpartition(" - ")                  # "#general | Study group - Discord"
+    if what.strip() and (last.lower() == program or program == "explorer" and last.lower() in _FOLDERS):
+        t = what.strip()
     if address := _ADDRESS.match(t):
         return _SITE_NAMES.get(address[1], address[1])
-    return t or re.sub(r"\.exe$", "", app or "?", flags=re.I)
+    return t
 
 
 @dataclass
@@ -195,8 +213,8 @@ def _week_label(browser, name, sites):
     return browser
 
 
-def facts(store, d: str, *, timeline=False, weekly=False) -> dict:
-    """Everything the page shows that needs no AI."""
+def facts(store, d: str, *, timeline=False, weekly=False, old_order=False) -> dict:
+    """Everything the page shows that needs no AI. old_order: see facts_and_summary."""
     a, b = day_bounds(d)
     rows = store.conn.execute("SELECT id, ts, app, window_title FROM captures"
                               " WHERE ts >= ? AND ts < ? ORDER BY ts", (a, b)).fetchall()
@@ -218,7 +236,7 @@ def facts(store, d: str, *, timeline=False, weekly=False) -> dict:
         name = activity_name(app, title)
         if weekly and (browser := _browser(app)):
             name = _week_label(browser, name, tabs)
-        key = ((app or "").lower(), name.lower())
+        key = ((app or "").lower(), (_name_until_1_0_7(app, title) if old_order else name).lower())
         acts.setdefault(key, Activity(name, app or "")).add(cid, ts, owned)
     ranked = sorted(acts.values(), key=lambda x: -x.seconds)
     top, rest = (ranked, []) if weekly else (ranked[:TOP], ranked[TOP:])
@@ -633,7 +651,7 @@ def summarize(store, provider, d: str, lang: str = "Simplified Chinese", *, disc
             activities.append({"i": i, "label": str(a.get("label", ""))[:80],
                                "what": str(a.get("what", ""))[:300]})
     keep = {"summary": summary.strip(), "activities": activities, "open_loops": [],
-            "made_at": time.time(), "screens_then": f["screens"],
+            "made_at": time.time(), "screens_then": f["screens"], "order": 2,
             "model": getattr(provider, "model", ""), "sent_chars": len(payload)}
     with lock:
         # What was found goes into the day's list at once and stays there. A rewritten summary
@@ -1383,6 +1401,13 @@ def check_due(store, now: float | None = None) -> bool:
 def saved(store, d: str) -> dict | None:
     raw = store.get_meta(META + d)
     return json.loads(raw) if raw else None
+
+
+def facts_and_summary(store, d: str) -> tuple[dict, dict | None]:
+    """A day and what the AI wrote about it. The AI's words belong to a place in the day's list, and until 1.0.7
+    one page in Edge was a thing of its own for every number of tabs: days written then keep the list they had."""
+    s = saved(store, d)
+    return facts(store, d, old_order=bool(s) and s.get("order") != 2), s
 
 
 # ---- the week (design C): time per day + a weekly report draft ------------------------------

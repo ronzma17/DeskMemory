@@ -5070,8 +5070,7 @@ class Api:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
         from . import diary
         with self.store.lock:
-            f = diary.facts(self.store, d)
-            s = diary.saved(self.store, d)
+            f, s = diary.facts_and_summary(self.store, d)
             days = [r[0] for r in self.store.conn.execute(
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures ORDER BY 1")]
         stale = bool(s) and f["screens"] > s.get("screens_then", 0) + 20 \
