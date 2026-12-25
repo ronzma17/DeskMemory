@@ -1319,6 +1319,7 @@
   .chatWait { display:inline-block; padding:10px 15px;
     max-width:100%; box-sizing:border-box; border-radius:14px; border:1px solid var(--line);
     background:linear-gradient(110deg,#ea87bc18,#948bff10),var(--panel); }
+  .chatWait[hidden] { display:none; }
   .chatWait .now { display:flex; align-items:center; gap:14px; }
   .chatWait .now > div { min-width:0; overflow-wrap:anywhere; font-size:13.5px; line-height:1.5; }
   .chatWait .dots { --tb:20px; margin:0; flex:none; gap:2px; }
@@ -6971,6 +6972,7 @@ function chatWaitText(stage) {
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
+    writing: ["Writing the answer", "正在写回答", "正在寫回答"],
     stopping: ["Stopping", "正在停止", "正在停止"]
   };
   return localPrice(...(labels[stage] || labels.prepare));
@@ -7044,9 +7046,11 @@ function confirmWeb(box, cid, ask) {
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
   if (!box) return;
-  const list = box.querySelector(".steps"), start = Number(box.dataset.start);
+  const list = box.querySelector(".steps"), start = Number(box.dataset.start), line = box.parentNode;
   const put = (what, html) => { const el = box.querySelector(what); if (el.was !== html) el.innerHTML = el.was = html; };
-  let {stage = "", did = []} = thread.find(x => x.pending) || {}, fetching = false;     // drawn anew: it goes on where it was
+  let {stage = "", did = [], title = "", text = ""} = thread.find(x => x.pending) || {};       // drawn anew: it goes on where it was
+  let whole = drawnAnswer({answer:text}), size = whole.textContent.length, shown = size, pace = 0, words;
+  let due = 0, asked = false, fetching = false;
   const current = () => box.isConnected && page === "chats" && cid === chatId;
   function paint(first) {
     const sc = $("chatScroll"), tall = sc.scrollHeight, atEnd = tall - sc.scrollTop - sc.clientHeight < 30;
@@ -7058,29 +7062,59 @@ function watchChatWait(cid) {
       list.children[i].was = html;
       if (!old && !first) list.children[i].classList.add("fadein");
     });
-    put(".waitLabel", chatWaitText(now));
+    put(".waitLabel", title && /^re(quest|view)$/.test(now) ? esc(title) : chatWaitText(now));
     put(".waitWords", now === "stopping" ? "" : stepWords(did.filter(s => s.on).map(stepWhat), localPrice(", ", "、")));
-    if (atEnd && sc.scrollHeight !== tall) sc.scrollTop = sc.scrollHeight;
+    if (atEnd && sc.scrollHeight !== tall) moveChat(sc, sc.scrollHeight);
   }
-  function tick() {
-    if (!current()) { clearInterval(timer); return; }
-    if (document.hidden) return;
-    paint();
-    if (fetching) return;
+  // Once the AI writes its answer, the words take the bubble's place. They come in lumps and are let out evenly.
+  // A short text waits: the AI may only be saying what it looks up next.
+  function write() {
+    if (stopping[cid] || !words && text.replace(/[\u3000-\u9fff\uff00-\uffef]/g, "123").length < 120) return;
+    shown = Math.min(size, shown + pace);
+    if (words?.whole === whole && words.shown === shown) return;
+    const sc = $("chatScroll"), keep = !lookedAway(sc) && inView(line), atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 30;
+    if (!words) {
+      line.style.minHeight = line.offsetHeight + "px";                    // what is below stays where it is
+      box.insertAdjacentHTML("afterend", `<div class="answer live"></div>`);
+      words = box.nextElementSibling;
+      words.onclick = e => { const a = e.target.closest("a[data-id]"); if (a) openViewer(+a.dataset.id); };
+    }
+    box.hidden = !!text;
+    if (text) { Object.assign(words, {whole, shown}); redraw(words, upTo(whole, shown)); }
+    else { words.remove(); words = null; line.style.minHeight = ""; }
+    if (keep) follow(); else if (atEnd) sc.scrollTop = sc.scrollHeight;
+  }
+  function look() {
     fetching = true;
     api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
-      if (!current()) return;
-      if (next?.stage) stage = next.stage;
-      if (next?.did) did = next.did;
       const wait = thread.find(x => x.pending);
-      if (wait) Object.assign(wait, {stage, did});
-      if (wait && next?.taken > (wait.taken || 0)) { wait.taken = next.taken; paintLine(); }
-      confirmWeb(box, cid, next?.confirm);
-      paint();
+      if (!current() || !wait || !next?.stage) return;
+      const before = text;
+      ({stage, did = [], title = "", text = ""} = next);
+      if (CJK.test(wait.q) && !CJK.test(title)) title = "";               // not in the language of the question
+      text = text.replace(/\n?.*\u2060$/, "");                            // a line in bold, or a title? (tidy in draft.py)
+      Object.assign(wait, {stage, did, title, text});
+      if (text !== before) { whole = drawnAnswer({answer:text}); size = whole.textContent.length; }
+      if (!asked || calm() || shown > size) shown = size;
+      asked = true;
+      pace = (size - shown) / 12;                                         // 0.4 s for what has come: until then there is more
+      if (stage === "writing") due = performance.now() + 250;
+      if (next.taken > (wait.taken || 0)) { wait.taken = next.taken; paintLine(); }
+      confirmWeb(box, cid, next.confirm);
+      paint(); write();
     }).catch(()=>{}).finally(()=>{ fetching = false; });
   }
-  paint(true);
-  const timer = setInterval(tick, 500);
+  function tick() {
+    if (!box.isConnected) { clearInterval(timer); return; }
+    if (!current() || document.hidden) return;                             // you may be back before this page is gone
+    write();
+    if (performance.now() < due) return;
+    due = performance.now() + 500;
+    paint();
+    if (!fetching) look();
+  }
+  paint(true); write();
+  const timer = setInterval(tick, 33);
   tick();
 }
 // A saved turn only carries a reference to the encrypted desktop checkpoint.
@@ -7246,7 +7280,7 @@ function turnHtml(x, k) {
       ${picOr(s, 240, "thumb", false, 6) || `<div class="noimg">${t("textOnly")}</div>`}
       <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
 
-  const stopped = x.stopped ? chatStopped() + " · " : "", points = `<span data-cost>${turnCost(x)}</span>`;
+  const points = `<span data-cost>${turnCost(x)}</span>`;
   if (x.stopped && !x.answer) return mine + `<div class="bot" data-k="${k}"><div class="drewOn">${drewOn(x)}</div>
       <div class="meta">${chatStopped()}${points}</div><div class="memNoted" role="status">${memNoted(x)}</div></div>`;
   return mine + `<div class="bot" data-k="${k}">
@@ -7255,7 +7289,7 @@ function turnHtml(x, k) {
       <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
-          <span class="meta">${stopped}${esc(x.model || "")} · ${t("secs", x.s)}${points}</span></div>
+          <span class="meta">${[x.stopped && chatStopped(), esc(x.model || ""), t("secs", x.s)].filter(Boolean).join(" · ")}${points}</span></div>
         ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
         <div class="memNoted" role="status">${memNoted(x)}</div></div></div>`;
 }
@@ -7321,7 +7355,7 @@ function renderChat(typed, still) {
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
   else { clearTimeout(loadTimer); revealMain(); }
-  const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop;
+  const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop, atEnd = sc.scrollHeight - at - sc.clientHeight < 30;
   if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
   if (fresh) sc.innerHTML = turns;
   chatDrawn = { chats, turns };
@@ -7365,7 +7399,7 @@ function renderChat(typed, still) {
   });
   wireJumps();
   if (typed) typeOut(thread.indexOf(typed));
-  if (fresh && still) sc.scrollTop = at;
+  if (fresh && still) { sc.scrollTop = at; if (atEnd) moveChat(sc, sc.scrollHeight, "smooth"); }
   else if (fresh) follow(typed ? thread.indexOf(typed) : undefined);
   if (!stays || focused === document.body || focused === $("cSend")) box.focus({preventScroll:true});
   const wait = thread.find(x => x.pending);
@@ -7489,34 +7523,70 @@ async function stopAnswer() {
 // keep a question in view, the newest one unless told otherwise: at the top once its answer is longer than the screen
 function follow(k, behavior) {
   const sc = $("chatScroll"), asked = sc && [...sc.querySelectorAll(".me:not(.more)")], me = asked?.at(k ?? -1); if (!sc) return;
-  sc.scrollTo({ top: me ? me.offsetTop - 8 : sc.scrollHeight, behavior });           // .chat is position: relative
+  moveChat(sc, me ? me.offsetTop - 8 : sc.scrollHeight, behavior);           // .chat is position: relative
 }
+function moveChat(sc, to, behavior) {
+  sc.scrollTo({ top: to, behavior: calm() ? "auto" : behavior });
+  sc.put = Math.max(0, Math.min(to, sc.scrollHeight - sc.clientHeight));
+}
+const lookedAway = sc => Math.abs(sc.scrollTop - sc.put) > 2;         // you have scrolled: from then on the view is yours
 const inView = el => {
   const a = el.getBoundingClientRect(), b = $("chatScroll").getBoundingClientRect();
   return a.bottom > b.top && a.top < b.bottom;
 };
-// the answer appears word by word, like other AI chat apps (it is complete already: this is
-// only how it's shown, so it stays quick: at most ~2.5 s however long the answer is)
+// The answer appears word by word, like in other AI chat apps. It is complete by now: what you haven't seen of it yet
+// (x.shown: what came while the AI was writing) takes 2.5 s at most, however long it is.
 function typeOut(k) {
-  const el = $("ans" + k), x = thread[k]; if (!el || !x || !x.answer) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const el = $("ans" + k), x = thread[k]; if (!el || !x || !x.answer || calm()) return;
   const after = [...el.closest(".bot").querySelectorAll(".pick, .after")]; after.forEach(a => a.style.display = "none");
-  const full = leadOf(x), step = Math.max(2, Math.ceil(full.length / 150));
-  let n = 0; clearInterval(typing);
-  el.innerHTML = `<span class="caret"></span>`;
-  typing = setInterval(() => {
+  const whole = drawnAnswer(x), size = whole.textContent.length, step = Math.max(2, Math.ceil((size - (x.shown || 0)) / 150));
+  let n = x.shown || 0; clearInterval(typing);
+  el.innerHTML = "";
+  const type = () => {
     if (!el.isConnected) { clearInterval(typing); typing = null; return; }
-    n = Math.min(full.length, n + step);
-    el.innerHTML = richText(full.slice(0, n)) + `<span class="caret"></span>`;
-    follow(k);
-    if (n >= full.length) {
-      clearInterval(typing); typing = null;
-      el.innerHTML = answerHtml(x);
-      el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
-      after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
-      follow(k, "smooth");
-    }
-  }, 16);
+    n += step;
+    if (n < size) { redraw(el, upTo(whole, n)); return follow(k); }
+    clearInterval(typing); typing = null;
+    redraw(el, whole);
+    el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
+    after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
+    follow(k, "smooth");
+  };
+  typing = setInterval(type, 16);
+  type();
+}
+const CJK = /[\u3400-\u9fff]/, calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function drawnAnswer(x) {
+  const box = document.createElement("div"); box.innerHTML = answerHtml(x);
+  return box;
+}
+// The first n characters of what is drawn, never half a word, and the caret.
+function upTo(whole, n) {
+  const part = whole.cloneNode(true), walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), rest = document.createRange();
+  const caret = document.createElement("span"); caret.className = "caret";
+  let last, end;
+  while (n > 0 && walk.nextNode()) {
+    const {data, length} = walk.currentNode;
+    if (data.trim()) { last = walk.currentNode; end = n < length ? n + data.slice(n).search(/[\s\u3000-\u9fff\uff00-\uffef]|$/) : length; }
+    n -= length;
+  }
+  if (!last) { part.replaceChildren(caret); return part; }
+  rest.setStart(last, end); rest.setEnd(part, part.childNodes.length); rest.deleteContents();
+  last.after(caret);
+  return part;
+}
+// Only what is different is drawn: what you have marked with the mouse stays marked.
+function redraw(el, next) {
+  const all = [...next.childNodes];
+  all.forEach((want, i) => {
+    const have = el.childNodes[i];
+    if (!have) el.append(want);
+    else if (have.isEqualNode(want)) return;
+    else if (have.nodeType === 3 && want.nodeType === 3 && want.data.startsWith(have.data)) have.appendData(want.data.slice(have.length));
+    else if (have.nodeType === 1 && want.nodeType === 1 && have.cloneNode().isEqualNode(want.cloneNode())) redraw(have, want);
+    else have.replaceWith(want);
+  });
+  while (el.childNodes.length > all.length) el.lastChild.remove();
 }
 // read an answer out loud (the voices built into Windows; Chinese or English by its text)
 let speaking = null;
@@ -7935,7 +8005,9 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   markChatsNav();
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
   // The next question went out by itself. You may still be reading the answer before it.
-  const line = document.querySelector("#chatScroll .chatWait"), still = here && wait.byItself && !!line && !inView(line);
+  const line = document.querySelector("#chatScroll .chatWait")?.parentNode, words = line?.querySelector(".live");
+  const still = here && !!line && (words && lookedAway($("chatScroll")) || wait.byItself && !inView(line));
+  turn.shown = words?.shown;
   if (page === "chats") renderChat(here && !still && !turn.error && !turn.stopped && turn, still);
   if (chatList.some(c => c.id === cid && c.title === mine[0]?.q?.trim().slice(0, 80))) watchTitles(cid);   // a link says little, its answer more
   if (turn.noting) watchNoted(cid, turn.ts);
