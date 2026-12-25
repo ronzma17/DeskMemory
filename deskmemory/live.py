@@ -33,6 +33,7 @@ class Live:
         self.go_on = False                # it is stopped only to begin with the next question
         self.over = False                 # the answer is there
         self.done = threading.Event()     # and is kept in the chat
+        self.waited = 0                   # seconds in which others went first (ask.py). They don't count
         self.owing = 0                    # cut requests whose reply still has to come: it says what they have cost
         self.late = lambda points: None   # called with that
 

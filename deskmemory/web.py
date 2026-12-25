@@ -52,7 +52,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import consent, diagnostics, memories, paused, recall
+from . import consent, diagnostics, memories, paused, projects, recall
 from . import notes as notes_mod
 from .config import Config
 from .crash import submit_report
@@ -155,6 +155,7 @@ def page_html(data_dir) -> bytes:
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 WEB_CONFIRM_S = 60     # how long a question waits for "may the AI search for this?"
+LOOKING = 8            # seconds: the page asks at least this often how things are while the user has it in front of them
 RATE_MIN_DAYS = 7     # days with recordings before we ever ask for a rating
 RATE_AFTER = 10       # ...and at least this many days after the first one
 RATE_GAP = 45         # days between two asks
@@ -422,6 +423,9 @@ class Api:
         self.login_state = {"running": False, "error": ""}
         from .learn import Learner
         self.memory = Learner(store, self._memory_ai, self._memory_told)   # 12-23: what the AI notes down by itself, and Undo
+        from .team import Team
+        self.team = Team(self)                          # what chats of a project do for its main chat
+        self._looked = -1e9                             # when the user had the app in front of them (time.monotonic)
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
         self._notion: dict = {}                         # 12-24: a sign-in to Notion that waits for the browser
@@ -534,7 +538,8 @@ class Api:
         used = [self._memory_row(row) for i in mem.get("used") or [] if (row := memories.get(self.store, i))]
         changes = []
         for c in mem.get("changes") or []:
-            row, was = memories.get(self.store, c["id"]), self.memory.was.get(c.get("was"))
+            row = memories.get(self.store, c["id"]) or projects.memory(self.store, c["id"])
+            was = self.memory.was.get(c.get("was"))
             if c["op"] == "forgot":
                 if not row:                    # not when it was taken back
                     changes.append({**c, "text": was["text"] if was else "", "undo": bool(was)})
@@ -598,9 +603,12 @@ class Api:
                 memories.remove(self.store, [id])
         elif op == "undo":                     # a change by the AI, or a deletion here
             if body.get("what") == "new":
-                memories.remove(self.store, [id])
+                projects.leave(self.store, id) if projects.memory(self.store, id) else memories.remove(self.store, [id])
             elif row := self.memory.was.pop(str(body.get("was") or ""), None):
-                memories.put_back(self.store, row)
+                if row.get("project"):
+                    projects.remember(self.store, row["project"], row["text"], row["id"])
+                else:
+                    memories.put_back(self.store, row)
                 self._unmark(str(body.get("c") or "")[:40], str(body["was"]))
         elif op == "clear":
             memories.clear(self.store)
@@ -1167,6 +1175,7 @@ class Api:
                 "per": info.get("per"), "models": models,
                 "auto_model": info.get("assistant_model") or info.get("auto_model", ""),
                 "chat": info.get("chat") if isinstance(info.get("chat"), dict) else None,     # conversation.py
+                "team": info.get("team") if isinstance(info.get("team"), dict) else None,     # team.py
                 # how much one question may look up online
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
                 "apps": info.get("apps") if isinstance(info.get("apps"), list) else None,       # where the AI may look (connect.py)
@@ -2503,8 +2512,7 @@ class Api:
                     # account's memory can come to this computer right after signing in
                     ok = google_login(Config(data_dir=self.data_dir), url, drive=True, progress=stage)
                 if ok:
-                    with self.store.lock:
-                        self._paused.prune(all_items=True)
+                    self._drop_paused(account=True)
                     self._claimed = self._switched = False
                     self.login_state = {"running": False, "error": ""}
                 else:
@@ -2526,8 +2534,7 @@ class Api:
         from .privacy import save_settings
         if r.get("token"):
             with self._session_guard:
-                with self.store.lock:
-                    self._paused.prune(all_items=True)
+                self._drop_paused(account=True)
                 ask.save_relay_token(self.data_dir, r["token"])
                 self._claimed = self._switched = False
             s = self._settings()
@@ -2995,7 +3002,7 @@ class Api:
         if not preview:
             with self.store.lock:
                 self.store.set_meta("suggestions", "")
-                self._paused.prune(all_items=True)
+                self._drop_paused()
         if isinstance(body.get("ranges"), list) and not body.get("all"):
             ranges = [(float(a), float(b)) for a, b in body["ranges"][:2000] if float(b) > float(a)]
             if preview:
@@ -3192,7 +3199,7 @@ class Api:
         if op == "add" and body.get("purge"):
             self._use_ticket(body.get("ticket"))
             with self.store.lock:
-                self._paused.prune(all_items=True)
+                self._drop_paused()
                 self.store.conn.execute("PRAGMA secure_delete = ON")
                 ids = self._past(kind, value)
                 if ids is not None:
@@ -3274,7 +3281,7 @@ class Api:
             save_settings(self.data_dir, s)
         with self.store.lock:
             self.store.set_meta("ui:cloud_ask", "")
-            self._paused.prune(all_items=True)
+            self._drop_paused(account=True)
         from . import ask
         p = Path(self.data_dir) / ask.RELAY_TOKEN_FILE
         if p.exists():
@@ -3674,6 +3681,12 @@ class Api:
                                   "snippet": h.snippet} for h in hits
                                  if not own_window(h.app, h.window_title)]}
 
+    def watched(self, chat):
+        """The page asks how far the answer is: the user has this chat in front of them."""
+        with self._progress_lock:
+            if progress := self._chat_progress.get(chat):
+                progress["_seen"] = time.monotonic()
+
     def chat_progress(self, chat):
         """taken: how many of the additions to the question ("added") have reached the AI. The others wait.
         text: what the AI has written of its answer so far. title: what it is thinking about."""
@@ -3712,6 +3725,12 @@ class Api:
                         return players
         return players
 
+    def _drop_paused(self, *, account: bool = False) -> None:
+        """Questions that were stopped halfway can't go on any more. account: somebody else may be signed in now."""
+        with self.store.lock:
+            self._paused.prune(all_items=True)
+            self.team.forget(account)
+
     def _ask_session(self):
         from .ask import RELAY_TOKEN_FILE, load_ai_key
         cfg = self._settings()
@@ -3721,8 +3740,16 @@ class Api:
 
     def ask(self, question: str, chat: str = "", model: str = "", attach: dict | None = None,
             *, online: bool = False, interactive: bool = False, resume_id: str = "",
-            cancel_resume: bool = False, web: str = "off") -> dict:
+            cancel_resume: bool = False, web: str = "off", project: str = "", progress: dict | None = None) -> dict:
+        if chat and project:                       # its first question makes it one of the project's chats
+            with self.store.lock:
+                if projects.get(self.store, project) and not projects.item(self.store, chat):
+                    projects.put(self.store, chat, project, "chat")
         if not resume_id and not cancel_resume:
+            if chat and not online and (waits := self.team.waiting(chat)):
+                # A task waits in this chat until it is its turn. It gets this along with it, and begins.
+                turn = self._with(waits, [{"text": question, "attach": attach}])
+                return self._begin(chat, turn, model=model, web=web, attach=[attach] if attach else None)()
             return self._ask(question, chat, model, attach, online, interactive, web=web)
         if not cancel_resume and (interactive is not True or self._preview()):
             return {"error": "resume_expired"}
@@ -3741,13 +3768,25 @@ class Api:
                     self._finish_turn(chat, dict(turn, error="resume_cancelled",
                                       points=saved["pause"]["points"], online=saved["online"]), resume_id)
                 self._paused.discard(resume_id)
+                self.team.ended()
                 return {"cancelled": True}
             self._paused.running.add(resume_id)
         try:
-            return self._ask(saved["turn"]["q"], chat, saved["model"], None, saved["online"], True, saved)
+            return self._ask(saved["turn"]["q"], chat, saved["model"], None, saved["online"], True, saved, progress=progress)
         finally:
             with self.store.lock:
                 self._paused.running.discard(resume_id)
+
+    def _resume(self, chat: str, handle: str):
+        """Returns what goes on with a question that had stopped for want of Credits. The page can follow it from now on."""
+        progress = self._follow(chat)
+
+        def run() -> dict:
+            try:
+                return self.ask("", chat, interactive=True, resume_id=handle, progress=progress)
+            finally:
+                self._unfollow(chat, progress)
+        return run
 
     def web_answer(self, body: dict) -> dict:
         """The user's reply to "may the AI open this page?"."""
@@ -3761,8 +3800,11 @@ class Api:
             progress["_live"].changed.notify_all()
         return {"ok": True}
 
-    def _approve_web(self, progress, wanted):
-        """wanted: [{"page", "query"}], pages whose address the user hasn't given in this chat."""
+    def _approve_web(self, progress, wanted, watched=True):
+        """wanted: [{"page", "query"}], pages whose address the user hasn't given in this chat. watched: they are
+        waiting for this answer. Otherwise they are only asked when they have the chat open."""
+        if not watched and time.monotonic() - progress.get("_seen", -1e9) > LOOKING:
+            return False
         wait, live = {"id": secrets.token_hex(8)}, progress["_live"]
         stage = "confirm_pages" if len(wanted) > 1 else "confirm_page"
         with self._progress_lock:
@@ -3786,6 +3828,24 @@ class Api:
                 self._chat_progress[chat] = progress
         return progress
 
+    def _unfollow(self, chat, progress):
+        with self._progress_lock:              # only its own: another question may be under way by now
+            if self._chat_progress.get(chat) is progress:
+                del self._chat_progress[chat]
+
+    def answering(self) -> set[str]:
+        """The chats the AI works in at the moment."""
+        with self._progress_lock:
+            return set(self._chat_progress)
+
+    def live(self, chat: str) -> Live | None:
+        with self._progress_lock:
+            return progress["_live"] if (progress := self._chat_progress.get(chat)) else None
+
+    def looking(self) -> bool:
+        """Does the user have the app in front of them?"""
+        return time.monotonic() - self._looked < LOOKING
+
     def ask_stop(self, body: dict) -> dict:
         """ok False: there is nothing left to stop."""
         with self._progress_lock:
@@ -3802,15 +3862,20 @@ class Api:
             raise ValueError("nothing to add")
         item = {"text": text, "attach": attach, "file": self._attached(attach), "web": str(body.get("web", "")),
                 "model": str(body.get("model", ""))[:60]}
+        return {"ok": True} if self.add_to(chat, item, now=body.get("now") is True) else {
+            "ok": True, "next": self._go_on(chat, [item])}
+
+    def add_to(self, chat: str, item: dict, *, now: bool = False) -> bool:
+        """False: nothing is being answered there any more."""
         with self._progress_lock:
             progress = self._chat_progress.get(chat)
-        if not progress or not progress["_live"].add(item, now=body.get("now") is True):
-            return {"ok": True, "next": self._go_on(chat, [item])}
+        if not progress or not progress["_live"].add(item, now=now):
+            return False
         with self.store.lock:                      # it shows up in the chat, also after a reload
             if turn := progress.get("_turn"):
                 self._finish_turn(chat, dict(self._with(turn, progress["_live"].said), pending=True,
                                              _request=progress["_request"]), progress["_request"])
-        return {"ok": True}
+        return True
 
     def ask_now(self, body: dict) -> dict:
         """What waits goes to the AI at once: it drops what it is doing. ok False: nothing does."""
@@ -3819,27 +3884,38 @@ class Api:
         return {"ok": bool(progress) and progress["_live"].hurry()}
 
     def _go_on(self, chat: str, items: list[dict]) -> dict:
-        """Ask what came too late for the last answer, all of it as one question. The page follows it like any chat
-        that is being answered."""
+        """Ask what came too late for the last answer, all of it as one question."""
         first, *more = items
-        turn, handle, progress = self._new_turn(first["text"], first["attach"]), secrets.token_hex(16), self._follow(chat)
+        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages") if first.get(k)}}
         turn = self._with(turn, more)
-        with self.store.lock:
-            self._save_turn(chat, first["text"], dict(turn, pending=True, _request=handle))
-            progress.update(_request=handle, _turn=turn, _first=len(more))
+        work = self._begin(chat, turn, model=items[-1]["model"], web=items[-1]["web"], attach=[x["attach"] for x in items if x["attach"]])
+        threading.Thread(target=work, name="ask", daemon=True).start()
+        return {"att": turn["att"], **self._said(turn), "taken": len(more)}
 
-        def run():
+    def _begin(self, chat: str, turn: dict, *, question: str = "", model: str = "", web: str = "off", attach=None, notes=()):
+        """Get a question ready that doesn't come straight from the page. Returns what answers it: the page can follow that
+        like any other chat. turn: it may wait in the chat already (team.py). question: what the AI is asked, if that is
+        not what the chat shows. notes: what else goes along with it, [(what it is, the text)]."""
+        handle, progress, was = secrets.token_hex(16), self._follow(chat), turn["ts"]
+        if turn.pop("waits", None):
+            turn["ts"] = self._new_turn("", None)["ts"]
+        with self.store.lock:
+            self._save_turn(chat, turn["q"], dict(turn, pending=True, _request=handle), instead=was)
+            self.team.began(chat, was, turn["ts"])
+            progress.update(_request=handle, _turn=turn, _first=len(turn.get("added", [])))
+
+        def run() -> dict:
             try:
-                result = self._ask(turn["q"], chat, items[-1]["model"], [x["attach"] for x in items if x["attach"]],
-                                   False, True, web=items[-1]["web"], progress=progress, turn=turn)
+                result = self._ask(question or turn["q"], chat, model, attach, False, True, web=web, progress=progress, turn=turn, notes=notes)
             except Exception as e:                 # a bug
                 from . import crash
                 crash.record(self.data_dir, e, "web")
                 result = {"error": str(e)}
             if result.get("error") and not result.get("paused"):         # the chat may have it already
                 self._finish_turn(chat, {**self._with(turn, progress["_live"].said), "error": result["error"]}, handle)
-        threading.Thread(target=run, name="ask", daemon=True).start()
-        return {"att": turn["att"], **self._said(turn), "taken": len(more)}
+                self.team.ended()
+            return result
+        return run
 
     @staticmethod
     def _said(turn: dict) -> dict:
@@ -3865,12 +3941,15 @@ class Api:
                 **({"links": list(links.values())[:200]} if links else {})}
 
     def _with(self, turn: dict, items: list[dict]) -> dict:
-        """A turn with what the user added to the question. "q" has all of it, "added" the later parts once more."""
+        """A turn with what was added to the question. "q" has all of it, "added" the later parts once more.
+        by, pages: of what the main chat of the project has added (team.py)."""
         turn = dict(turn)
         for x in items:
             more = self._new_turn(x["text"], x["attach"])
             turn["q"] += "\n\n" + x["text"]
-            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"]}]
+            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **({"by": x["by"]} if x.get("by") else {})}]
+            if x.get("pages"):
+                turn["pages"] = turn.get("pages", []) + x["pages"]
             if more.get("file"):
                 turn["file"] = "\n\n".join(filter(None, [turn.get("file"), more["file"]]))
             if more.get("links"):
@@ -3888,28 +3967,28 @@ class Api:
                     self.store.conn.execute("UPDATE chats SET turns = ? WHERE id = ?", (json.dumps(turns, ensure_ascii=False), chat))
         self._me = None
 
-    def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off", progress=None, turn=None):
-        """progress, turn: of a question that _go_on has begun."""
+    def _ask(self, question, chat, model, attach, online, interactive, saved=None, web="off", progress=None, turn=None, notes=()):
+        """progress, turn, notes: of a question that _begin has got ready."""
         progress = progress or self._follow(chat)
         before = progress.pop("_before")
         if before and before["_live"].over:
             before["_live"].done.wait(10)          # so that its answer goes along with this question
         try:
-            return self._answer(question, chat, model, attach, online, interactive, saved, web, progress, turn)
+            return self._answer(question, chat, model, attach, online, interactive, saved, web, progress, turn, notes)
         finally:
             progress["_live"].over = True
-            with self._progress_lock:          # only its own: another question may be under way by now
-                if self._chat_progress.get(chat) is progress:
-                    del self._chat_progress[chat]
+            self._unfollow(chat, progress)
             progress["_live"].done.set()
+            self.team.ended()
 
-    def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun):
+    def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun, notes):
         from . import addresses, connect, conversation
         from .__main__ import make_asker
         from .ask import Answer, ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
         from .learn import FIRST
+        from .team import Orders, asks
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -3945,10 +4024,19 @@ class Api:
             asker.provider.model = self._version_of(account, model)
         asker.lang = cfg.ui_lang
         provider = asker.provider
+        how = projects.answers(self.store, chat)       # what is set for this chat, when it is in a project
+        records = not how or how["records"]    # may the AI search this computer?
+        ours = saved["turn"] if saved else begun or {}
+        by = ours.get("by", "")                # "main": the main chat of the project has asked this (team.py)
         # Only a server that knows the new policy may be asked for it. A saved question
         # keeps the choices it was sent with (they are in its checkpoint).
         features = account.get("features") or []
         asker.assistant = "assistant" in features or cfg.ai_provider != "relay"
+        if how and not saved:
+            if cfg.ai_provider == "relay" and "projects" not in features and account.get("ai", True):
+                # Never an answer that ignores the instructions. (Without a plan the server refuses by itself.)
+                return {"error": account.get("error") or ("Relay 401" if account.get("expired") else "projects_off")}
+            asker.records, asker.effort = records, how["effort"]
         if "auto_web" in features and explicit:
             live.offline = (saved["checkpoint"] or {}).get("web") != "auto" if saved else web != "auto"
             if web == "auto":
@@ -3971,6 +4059,8 @@ class Api:
                     self._paid_later(chat, turn_info["ts"], provider.spent)
 
             live.late = late
+        if ours.get("points"):                 # what the first attempt has cost, when this is another one
+            provider.spent = ours["points"]
         if saved:
             if owner != saved["owner"] or generation != self._paused.generation:
                 return {"error": "resume_expired"}
@@ -3985,7 +4075,7 @@ class Api:
         if online:
             if attach or not question.strip() or len(question) > 1200:
                 return {"error": "Invalid web query"}
-        if (not saved and not online and self.clips and self.clips.history.prefs.get("ai") == "1"
+        if (not saved and not online and records and self.clips and self.clips.history.prefs.get("ai") == "1"
                 and (own_clips_question(question) if asker.assistant else
                      not scope.preflight(question, supplied=bool(attach)))):
             clips = self.clips.history.matches(question)
@@ -3996,6 +4086,17 @@ class Api:
         old = self.chat_get(chat, whole=True) if chat else None
         turns = [x for x in (old or {}).get("turns", []) if not begun or x.get("ts") != begun["ts"]]
         asker.addresses = addresses.of_chat(turns)
+        for url in ours.get("pages") or []:
+            asker.addresses.note(url)
+        teamwork, orders = bool(how) and asker.assistant and ("team" in features or cfg.ai_provider != "relay"), None
+        if how and not saved:
+            asker.project = projects.brief(self.store, how, asker.addresses.given, team=teamwork)
+        if teamwork:
+            orders = asker.orders = Orders(self.store, how, self.answering() - {chat}, summing=bool(ours.get("sum")), lang=cfg.ui_lang)
+            if not ours.get("sum"):
+                notes = [*notes, *orders.news(turns)]
+        asker.notes = [(what, asker.addresses.seen(text)) for what, text in notes]
+        asker.mine, asker.team = by != "main", bool(by)
         file = self._attached(attach)
         full = question + ("\n\n" + file if file else "")
         turn_info = saved["turn"] if saved else begun or self._new_turn(question, attach)
@@ -4006,16 +4107,23 @@ class Api:
         # How much of a chat may go along. A server that doesn't say so gets the last few exchanges.
         size = (account.get("chat") if cfg.ai_provider == "relay" else conversation.OWN_KEY) if asker.assistant and chat else None
         if size:
-            asker.earlier = conversation.versions(turns, size["most"], size["short"], asked=scope.tokens(question + file))
+            asker.earlier = conversation.versions(turns, size["most"], size["short"],
+                                                  asked=scope.tokens(question + file) + sum(scope.tokens(text) for _, text in asker.notes))
         remember = memories.prefs(self.store)
-        if asker.assistant and remember["use"] and ("memory" in features or cfg.ai_provider != "relay"):
+        # A chat in a project can do without the memories. One of a project with its own still has those.
+        used = not how or how["memory"]
+        may_note = used or how["project"]["own"]
+        if asker.assistant and (remember["use"] and used or how and how["project"]["own"]) and (
+                "memory" in features or cfg.ai_provider != "relay"):
             asker.notebook = Notebook(self.store, chat=chat, keep=self._in_play([x for x in turns if x.get("answer")]),
-                                      was=self.memory.was, stay=any((x.get("window") or {}).get("memory") for x in turns))
-        if asker.assistant and "past_chats" in features:
+                                      was=self.memory.was, stay=any((x.get("window") or {}).get("memory") for x in turns),
+                                      project=how and how["project"], all=remember["use"] and used, mine=asker.mine)
+        if asker.assistant and "past_chats" in features and may_note:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
-        if asker.assistant and (cfg.ai_provider != "relay" or account.get("apps") is not None):
+        # Not for a scheduled task: the user knows that the AI looks there only when they ask something.
+        if asker.assistant and by != "task" and (cfg.ai_provider != "relay" or account.get("apps") is not None):
             asker.apps = connect.Lookup(self.data_dir, turns, account.get("apps"))
         asker.chat = chat
         number = len(turns) + 1
@@ -4032,9 +4140,9 @@ class Api:
                     progress["_turn"] = turn_info
                     if not begun:
                         self._save_turn(chat, question, dict(self._with(turn_info, live.said), pending=True, _request=handle))
-                if remember["learn"] and "auto_memory" in features:
+                if remember["learn"] and "auto_memory" in features and may_note and not by:
                     self.memory.begin(turn_info["ts"])
-                if asker.assistant and explicit and number <= FIRST:
+                if asker.assistant and explicit and number <= FIRST and not by:
                     self.memory.name(chat)     # what the list of chats calls it
 
             def stage(code):
@@ -4053,7 +4161,7 @@ class Api:
                     progress["_draft"] = new
 
             asker.on_stage, asker.on_did, asker.on_draft = stage, did, draft
-            asker.approve_web = lambda wanted: self._approve_web(progress, wanted)
+            asker.approve_web = lambda wanted: self._approve_web(progress, wanted, watched=not by)
         try:
             if online:
                 a = asker.online(question, cfg.ui_lang)
@@ -4099,6 +4207,8 @@ class Api:
             if chat and not self._finish_turn(chat, {**whole, **failure}, handle):
                 self._paused.discard(handle)
                 return {"error": "resume_expired"}
+            if how and failure.get("paused"):
+                self.team.later(how["project"], chat, {**whole, **failure})
             if saved and not failure.get("paused"):
                 self._paused.discard(handle)
             if not isinstance(e, ProviderError):
@@ -4110,6 +4220,10 @@ class Api:
         # What the user added has reached the AI, or else it is the next question. When they stopped the answer
         # it stays where it is, except for what they wrote after that.
         rest = live.finish()
+        needs_user = bool(a.choices)
+        if how and how["chat"]["part"] and not a.stopped:
+            a.text, open_question = asks(a.text)
+            needs_user = needs_user or open_question
         go_on = [x for x in rest if not a.stopped or live.go_on and x.get("later")]
         turn_info = self._with(turn_info, live.taken + [x for x in rest if x not in go_on])
         with self.store.lock:
@@ -4139,6 +4253,8 @@ class Api:
             out["did"] = a.did
         if a.choices:
             out["choices"] = a.choices
+        if orders and orders.chats and not a.stopped:
+            out["team"] = orders.chats         # the chats it gives work to
         if a.apps:
             out["apps"] = a.apps
         mem = {}
@@ -4168,11 +4284,20 @@ class Api:
                 turn["mem"] = mem
             if getattr(a, "window", None):
                 turn["window"] = a.window
-            done = self._finish_turn(chat, turn, handle)
-            if done and asker.assistant and explicit and number <= FIRST:
+            if how and needs_user:
+                turn["asks"] = True
+            with self.store.lock:
+                if out.get("team"):
+                    turn["team"] = out["team"]
+                done = self._finish_turn(chat, turn, handle)
+                if done and how and not a.stopped:
+                    projects.note(self.store, chat, asks=needs_user)
+                if done and out.get("team"):
+                    self.team.begin(how["project"]["id"], turn["ts"], orders)
+            if done and asker.assistant and explicit and number <= FIRST and not by:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
             if done and explicit and not online and a.steps and not a.stopped:
-                if remember["learn"] and "auto_memory" in features:
+                if remember["learn"] and "auto_memory" in features and may_note and not by:
                     self.memory.add(chat, turn["ts"])
                     out["noting"] = True       # the page looks again in a moment
                 if size:
@@ -4437,11 +4562,12 @@ class Api:
 
 
     # ---- chats (12-04): every conversation is kept and can be reopened ---------------------
-    def _save_turn(self, chat: str, question: str, turn: dict) -> None:
+    def _save_turn(self, chat: str, question: str, turn: dict, instead: float | None = None) -> None:
+        """instead: "ts" of the one that has waited for this."""
         now = time.time()
         with self.store.lock:
             row = self.store.conn.execute("SELECT turns FROM chats WHERE id = ?", (chat,)).fetchone()
-            turns = (json.loads(row[0]) if row else []) + [turn]
+            turns = [x for x in (json.loads(row[0]) if row else []) if instead is None or x.get("ts") != instead] + [turn]
             with self.store.conn:
                 if row:
                     self.store.conn.execute("UPDATE chats SET turns = ?, updated = ? WHERE id = ?",
@@ -4476,18 +4602,25 @@ class Api:
                 x["error"] = "interrupted: DeskMemory was closed while answering"
         return turns
 
-    def chat_list(self) -> dict:
+    def chat_list(self, *, inside: bool = False) -> dict:
         """Every chat, by title. 12-23: there is no limit any more, so only the ones that can still be
-        answering are taken apart."""
+        answering are taken apart. inside: only those of projects, which the page looks at every few seconds.
+        unread: something has happened there since the user last had it open, and no other chat says so."""
+        only = " AND id IN (SELECT id FROM project_items WHERE kind = 'chat' AND project <> '')" if inside else ""
         with self._progress_lock:
             busy = set(self._chat_progress)
         with self.store.lock:
-            rows = self.store.conn.execute("SELECT id, title, updated FROM chats ORDER BY updated DESC").fetchall()
-            recent = self.store.conn.execute("SELECT id, turns FROM chats WHERE updated > ?",
+            rows = self.store.conn.execute(f"SELECT id, title, updated FROM chats WHERE 1{only} ORDER BY updated DESC").fetchall()
+            recent = self.store.conn.execute(f"SELECT id, turns FROM chats WHERE updated > ?{only}",
                                              (time.time() - self.PENDING_MAX - 60,)).fetchall()
             pins = json.loads(self.store.get_meta("pinned_chats") or "[]")
+            theirs = {x["id"]: x for x in projects.items(self.store, kind="chat")}
+            jobs = {x["chat"]: x["state"] for x in projects.items(self.store, kind="job")}
         busy |= {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]"), i))}
-        out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins} for i, t, u in rows]
+        out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins,
+                **({"project": theirs[i]["project"], "state": (state := projects.state(theirs[i], u, i in busy, job=jobs.get(i, ""))),
+                    "unread": u > max(theirs[i]["seen"], theirs[i]["told"]) and state not in ("busy", "done")} if i in theirs else {})}
+               for i, t, u in rows]
         # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))
         return {"chats": out}
@@ -4583,6 +4716,9 @@ class Api:
             for key in () if whole else conversation.KEPT:
                 turn.pop(key, None)
             turn.pop("_request", None)
+            if turn.get("waits") and not self.team.jobs(chat=chat):       # it is from another computer, and that one sees to it
+                del turn["waits"]
+                turn["stopped"] = True
             if turn.get("paused") and not self._paused.load(self.store.key, turn.get("resume_id"), owner, chat):
                 turn["error"] = "resume_expired"
                 for key in ("paused", "resume_id", "quota", "expires_at", "required_points", "resets_at"):
@@ -4876,7 +5012,110 @@ class Api:
                 self._paused.discard(turn.get("resume_id"))
             self.store.conn.execute("DELETE FROM chats WHERE id = ?", (chat,))
             memories.withdraw(self.store.conn, "chat", chat)
+            if projects.item(self.store, chat):
+                self.team.let_go(chat, deleted=True)
+                projects.leave(self.store, chat)
         return self.chat_list()
+
+    # ---- projects (projects.py): chats with one goal, and the instructions, files and settings they share
+    def projects_list(self) -> dict:
+        chats = self.chat_list()["chats"]
+        with self.store.lock:
+            out, items = projects.every(self.store), projects.items(self.store)
+        for p in out:
+            mine = [c for c in chats if c.get("project") == p["id"]]
+            p["updated"] = max([p["updated"], *(c["updated"] or 0 for c in mine)])
+            p["chats"] = sum(c["id"] != p["main"] for c in mine)
+            mains = [c["state"] for c in mine if c["id"] == p["main"]]           # it repeats what is new in the others
+            p["states"] = {s: sum(c["state"] in same for c in mine if c["id"] != p["main"]) or sum(x in same for x in mains)
+                           for s, same in projects.STATES.items()}
+            p["files"], p["tasks"] = (sum(x["project"] == p["id"] and x["kind"] == kind for x in items) for kind in ("file", "task"))
+            p["rules"] = len(p["rules"])
+        return {"projects": out}
+
+    def project_get(self, id: str) -> dict:
+        """Everything its page shows. Of a chat only what is set for it: the rest comes with the list of chats."""
+        now = time.time()
+        with self.store.lock:
+            project = projects.get(self.store, id)
+            if not project:
+                return {"error": "gone"}
+            items = projects.items(self.store, id)
+            chats = [x for x in items if x["kind"] == "chat"]
+            turns = {x["id"]: json.loads(row[1]) for x in chats if (row := self.store.conn.execute(
+                "SELECT title, turns FROM chats WHERE id = ?", (x["id"],)).fetchone())}
+        month = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+        used = {i: sum(x.get("points") or 0 for x in rows if (x.get("ts") or 0) >= month) for i, rows in turns.items()}
+        rows = {kind: [{k: v for k, v in x.items() if k not in ("project", "kind")} for x in items if x["kind"] == kind]
+                for kind in ("file", "memory", "task")}
+        for task in rows["task"]:
+            task["next"] = projects.due(task, now) if task["on"] else 0
+        return {"project": project, "set": {x["id"]: {k: x[k] for k in projects.SET} for x in chats}, "used": used,
+                "files": sorted(rows["file"], key=lambda x: -x["at"]), "memories": sorted(rows["memory"], key=lambda x: -x["at"]),
+                "tasks": sorted(rows["task"], key=lambda x: x["next"] or 9e12)}
+
+    def projects_set(self, body: dict) -> dict:
+        """One change. The answer has the list of projects and, when it is about one of them, all of that one."""
+        op, id = str(body.get("op", "")), str(body.get("id", ""))[:40]
+        set_ = body.get("set") if isinstance(body.get("set"), dict) else {}
+        store, made = self.store, ""
+        if op == "remove":
+            with store.lock:
+                for job in self.team.jobs(id):
+                    self.team.let_go(job["chat"], deleted=True)
+                chats = projects.remove(store, id)
+            for chat in chats if body.get("chats") is True else ():
+                self.chat_delete({"id": chat})
+            return self.projects_list()
+        with store.lock:
+            if op == "add":
+                id = projects.add(store, set_)["id"]
+            elif op == "set":
+                projects.change(store, id, set_)
+                if set_.get("paused"):
+                    self.team.pause(id)
+                elif "paused" in set_ or set_.get("resume"):
+                    self.team.go_on(id)
+            elif op in ("start", "cancel"):         # what waits for the user's yes, or for its turn
+                (self.team.allow if op == "start" else self.team.cancel)(id, [str(x) for x in body.get("chats") or []])
+            elif op == "order":                     # the pinned ones, as the user dragged them
+                for at, pid in enumerate(body.get("ids") or [], 1):
+                    if projects.get(store, str(pid)):
+                        projects.change(store, str(pid), {"pin": at})
+            elif op == "chat":                      # also one with no question yet
+                chat = str(body.get("chat", ""))[:40]
+                if projects.get(store, id) and not projects.item(store, chat):
+                    projects.put(store, chat, id, "chat")
+                projects.set_chat(store, chat, set_)
+            elif op == "seen":                      # its answers so far
+                projects.set_chat(store, str(body.get("chat", "")), {"seen": True})
+            elif op == "done":
+                chat = str(body.get("chat", ""))[:40]
+                projects.set_chat(store, chat, {"done": body.get("on") is True, "asks": False, "seen": True})
+                self.team.enough(chat)
+            elif op == "move":
+                for chat in (body.get("chats") or [])[:200]:
+                    if (projects.item(store, str(chat)[:40]) or {}).get("project", id) != id:
+                        self.team.let_go(str(chat)[:40])
+                    projects.move(store, str(chat)[:40], id)
+            elif op == "file":
+                made = projects.add_file(store, id, set_)
+            elif op == "task":
+                made = projects.set_task(store, id, set_)
+                self.team.wake()
+            elif op == "run":                       # one of its scheduled tasks, now. made: the chat that is done in
+                found = projects.item(store, str(body.get("item", "")))
+                if found and found["project"] == id and found["kind"] == "task":
+                    made = self.team.run_task(found)
+            elif op == "memory":
+                made = projects.remember(store, id, set_.get("text", ""), str(set_.get("id", "")))
+            elif op == "drop":                      # a file, a memory or a task
+                found = projects.item(store, str(body.get("item", "")))
+                if found and found["project"] == id and found["kind"] != "chat":
+                    projects.leave(store, found["id"])
+            else:
+                raise ValueError("op")
+        return {**self.projects_list(), **({"open": self.project_get(id)} if id else {}), **({"made": made} if made else {})}
 
     def today(self, d: str) -> dict:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
@@ -5428,6 +5667,7 @@ def make_handler(api: Api, token: str, port: int):
                                               online=body.get("online") is True,
                                               interactive=body.get("interactive") is True,
                                               web=str(body.get("web", "")),
+                                              project=str(body.get("project") or "")[:40],
                                               resume_id=str(body.get("resume_id", "")),
                                               cancel_resume=body.get("cancel_resume") is True))
                 if url.path == "/api/capture/consent":
@@ -5459,6 +5699,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.rating_answer(body))
                 if url.path == "/api/chats/delete":
                     return self._json(api.chat_delete(body))
+                if url.path == "/api/projects":
+                    return self._json(api.projects_set(body))
                 if url.path == "/api/billing/stop":
                     if api._preview():
                         return self._json({"error": "preview"})
@@ -5675,7 +5917,17 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/rating":
                     return self._json(api.rating_status())
                 if url.path == "/api/chats":
+                    if "p" in qs:                           # what the projects are doing. w: the page is in front of the user
+                        if "w" in qs:
+                            api._looked = time.monotonic()
+                        works = api.team.works()            # asked first: what comes of it in between is in the list then
+                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else [], "works": works,
+                                           "tasks": bool(projects.items(api.store, kind="task"))})     # so it is worth another look
                     return self._json({**api.chat_list(), "naming": api.memory.listed()})
+                if url.path == "/api/projects":
+                    return self._json(api.projects_list())
+                if url.path == "/api/project":
+                    return self._json(api.project_get(qs.get("id", [""])[0][:40]))
                 if url.path == "/api/flag":
                     return self._json(api.flag(qs.get("name", [""])[0]))
                 if url.path == "/api/memories":
@@ -5683,6 +5935,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/memories/noted":
                     return self._json(api.memories_noted(qs.get("c", [""])[0][:40], float(qs.get("ts", ["0"])[0])))
                 if url.path == "/api/chat/progress":
+                    api.watched(qs.get("id", [""])[0][:40])
                     return self._json(api.chat_progress(qs.get("id", [""])[0][:40]))
                 if url.path == "/api/chat":
                     c = api.chat_get(qs.get("id", [""])[0][:40])
@@ -5805,6 +6058,7 @@ class WebUI:
         if self.api.recorder:
             threading.Thread(target=self._sessions, name="account-watch", daemon=True).start()
             threading.Thread(target=self._outside, name="outside-watch", daemon=True).start()
+            self.api.team.start()
         if getattr(sys, "frozen", False):
             threading.Thread(target=self._updates, name="release-watch", daemon=True).start()
         return self
@@ -5860,6 +6114,7 @@ class WebUI:
             todos.flush(timeout=2.0)
         self.api.stop_phone()
         self.api.memory.close()
+        self.api.team.close()
         if self.api.clips:
             self.api.clips.close()
         self.server.shutdown()

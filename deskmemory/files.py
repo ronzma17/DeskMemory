@@ -23,10 +23,13 @@ from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
+from .config import STORE_BASE
+
 # Folder names that are never interesting (anywhere in the path).
 IGNORE_DIRS = {
     ".git", "__pycache__", "node_modules", ".venv", "venv", ".pytest_cache",
     ".idea", ".vscode", "$RECYCLE.BIN", "System Volume Information",
+    STORE_BASE,              # our own screenshots, if somebody watches their whole user folder
 }
 # File-name patterns for temp / system files.
 IGNORE_NAMES = [

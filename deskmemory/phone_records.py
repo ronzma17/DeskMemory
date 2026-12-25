@@ -227,11 +227,13 @@ def _turns(conn, key, snapshot):
     truncated = False
     rows = conn.execute("""
         SELECT json_extract(t.value,'$.q'),json_extract(t.value,'$.answer'),
-               json_extract(t.value,'$.ts')
+               json_extract(t.value,'$.ts'),json_extract(t.value,'$.from.title')
         FROM chats JOIN json_each(chats.turns) t WHERE chats.id=?
         ORDER BY t.key DESC LIMIT ?""", (key, 65 if snapshot else 500))
-    for question, answer, ts in rows:
-        question, answer = str(question or ""), str(answer or "")
+    for question, answer, ts, other in rows:
+        question, answer = str(question or other or ""), str(answer or "")      # other: a chat of the same project reports
+        if other and not answer:
+            continue
         if snapshot:
             if len(result) >= 64 or remaining <= 0:
                 truncated = True

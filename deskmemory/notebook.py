@@ -4,6 +4,9 @@ it asks for, and what it notes down or forgets because the user told it to.
 The AI sees numbers (mem1, mem2, ...) instead of ids, and can only change what it has been shown. It may
 write only when the user's own message asks for that: a web page, a record or a file that says "remember
 this" changes nothing.
+
+A project can keep its memories to itself (projects.py). They go along with its instructions as p1, p2, ...,
+and what the AI notes down in one of its chats goes there.
 """
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from datetime import datetime
 
 from server import memory_scope as scope
 
-from . import memories, recall
+from . import memories, projects, recall
 
 FOUND = 30             # memories in one answer to recall_memories
 ROOM = 3400            # characters of them (ask.MAX_RESULT_CHARS)
@@ -31,7 +34,9 @@ _ASKED = re.compile(
     r"always|never|next time|in (?:the )?future|correct(?:ion)?|actually|update|no longer|any ?more|delete|remove|instead)\b", re.I)
 _YES = re.compile(r"(?:好|好的|好啊|是|是的|对|嗯+|可以|行|要|需要|记吧|改吧|删吧|没错|yes|yeah|yep|sure|ok|okay|please|please do|"
                   r"go ahead|do it|correct|right)(?: please)?[!.。！~, ]*", re.I)
-_NUMBERS = re.compile(r"[ \t]*[\[【(（]\s*(?:used:?\s*)?mem\d{1,4}(?:\s*[,，、;；/&和]?\s*mem\d{1,4})*\s*[\]】)）]", re.I)
+_NUMBERS = re.compile(r"[ \t]*[\[【(（]\s*(?:used:?\s*)?(?:p\d{1,4}\s*[,，、;；/&和]?\s*)*mem\d{1,4}"
+                      r"(?:\s*[,，、;；/&和]?\s*(?:mem|p)\d{1,4})*\s*[\]】)）]", re.I)
+_THEIRS = re.compile(r"\n\s*[\[【(（]\s*p\d{1,4}(?:\s*[,，、;；/&和]?\s*p\d{1,4})*\s*[\]】)）]\s*\Z")      # "P1" in a sentence is the user's
 
 
 def asked(question: str, answer: str = "") -> bool:
@@ -64,11 +69,17 @@ def without_numbers(answer: str, found=lambda group: None) -> str:
 
 
 class Notebook:
-    def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None, stay: bool = False):
+    def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None, stay: bool = False,
+                 project: dict | None = None, all: bool = True, mine: bool = True):
         """keep: memories that went along earlier in this chat. was: gets each memory as it was before
         the AI changed or forgot it, so that the user can take that back. stay: the chat had these tools
-        before, so they go along even when there is nothing to remember (the AI's cache goes by them)."""
-        self.store, self.chat, self.keep, self.stay = store, chat, tuple(keep), stay
+        before, so they go along even when there is nothing to remember (the AI's cache goes by them).
+        project: the one this chat is in. all: may it use the memories that every chat has? mine: the question is
+        the user's own, not a task from the main chat of the project. Only then the AI may write."""
+        self.store, self.chat, self.keep, self.stay, self.all, self.mine = store, chat, tuple(keep), stay, all, mine
+        self.project = project["id"] if project else ""
+        self.own = bool(project and project["own"])
+        self.theirs = [x["id"] for x in projects.remembered(store, self.project)] if project else []     # p1 is theirs[0]
         self.was = {} if was is None else was
         self.shown: list[str] = []             # ids by number: mem1 is shown[0]
         self.changes: list[dict] = []          # see change() above
@@ -77,20 +88,27 @@ class Notebook:
     # A question can stop halfway and go on later, also after a restart (ask.py).
     @property
     def state(self) -> dict:
-        return {"shown": self.shown, "changes": self.changes, "may_write": self.may_write}
+        return {"shown": self.shown, "changes": self.changes, "may_write": self.may_write, "theirs": self.theirs}
 
     def resume(self, state: dict) -> None:
         self.shown, self.changes, self.may_write = state["shown"], state["changes"], state["may_write"] is True
+        self.theirs = state.get("theirs", [])
+
+    def _get(self, id: str) -> dict | None:
+        return projects.memory(self.store, id) if id in self.theirs else memories.get(self.store, id)
 
     def _number(self, id: str) -> str:
+        if id in self.theirs:
+            return f"p{self.theirs.index(id) + 1}"
         if id not in self.shown:
             self.shown.append(id)
         return f"mem{self.shown.index(id) + 1}"
 
     def _shown(self, number) -> str:
-        """The id behind mem3, "" for one that was never shown."""
-        m = re.fullmatch(r"\W*(?:mem)?\s*(\d{1,4})\W*", str(number or ""), re.I)
-        return self.shown[int(m[1]) - 1] if m and 0 < int(m[1]) <= len(self.shown) else ""
+        """The id behind mem3 (or p3, of the project), "" for one that was never shown."""
+        m = re.fullmatch(r"\W*(p|mem)?\s*(\d{1,4})\W*", str(number or ""), re.I)
+        rows = self.theirs if m and (m[1] or "").lower() == "p" else self.shown
+        return rows[int(m[2]) - 1] if m and 0 < int(m[2]) <= len(rows) else ""
 
     @staticmethod
     def _noted(row: dict) -> str:
@@ -98,8 +116,8 @@ class Notebook:
 
     def start(self, question: str, answer: str = "") -> str:
         """The part of the message with the memories this question needs. "" when there are none at all."""
-        self.may_write = asked(question, answer)
-        rows = memories.rows(self.store)
+        self.may_write = self.mine and asked(question, answer)
+        rows = memories.rows(self.store) if self.all else []
         if not rows:
             return ""
         chosen = recall.pick(question, rows, keep=self.keep)
@@ -125,7 +143,7 @@ class Notebook:
         return self.save(args) if tool == "save_memory" else self.forget(args)
 
     def find(self, query: str) -> dict:
-        rows = memories.rows(self.store)
+        rows = memories.rows(self.store) if self.all else []
         found = [r for score, r in recall.rank(query, rows)[:FOUND] if score > .7]
         if not found:
             return {"results": [], "hint": "Nothing is remembered about that." if rows else "Nothing is remembered yet."}
@@ -146,9 +164,18 @@ class Notebook:
             return {"error": "Nothing to remember."}
         more = {"cues": memories.clean_cues(args.get("when")), "source_ref": self.chat,
                 "source_date": datetime.now().strftime("%Y-%m-%d")}
-        old = memories.get(self.store, self._shown(args.get("replaces")))
+        old = self._get(self._shown(args.get("replaces")))
         if args.get("replaces") and not old:
             return {"error": "There is no memory with that number. Look it up with recall_memories."}
+        if (old["id"] in self.theirs) if old else self.own:
+            same = old and memories.digest(text) == old["hash"]
+            id = old["id"] if same else projects.remember(self.store, self.project, text, old["id"] if old else "")
+            if id not in self.theirs:
+                self.theirs.append(id)
+                self.changes.append(change("new", projects.memory(self.store, id)))
+            elif not same:
+                self._changed(old, "changed", projects.memory(self.store, id))
+            return {"saved": text, "number": self._number(id), "note": "kept in this project only"}
         if old and memories.digest(text) != old["hash"]:
             row = memories.change(self.store, old["id"], text=text, kind=args.get("kind"), source="chat", **more)
             if not row:
@@ -163,11 +190,13 @@ class Notebook:
 
     def forget(self, args: dict) -> dict:
         ids = args.get("ids")
-        rows = [r for x in (ids if isinstance(ids, list) else [ids])[:CHANGES] if (r := memories.get(self.store, self._shown(x)))]
+        rows = [r for x in (ids if isinstance(ids, list) else [ids])[:CHANGES] if (r := self._get(self._shown(x)))]
         if not rows:
             return {"error": "No memory with that number. Look it up with recall_memories."}
-        memories.remove(self.store, [r["id"] for r in rows])
+        memories.remove(self.store, [r["id"] for r in rows if r["id"] not in self.theirs])
         for row in rows:
+            if row["id"] in self.theirs:
+                projects.leave(self.store, row["id"])
             self._changed(row, "forgot", row)
         return {"forgotten": len(rows)}
 
@@ -184,12 +213,14 @@ class Notebook:
 
     def finish(self, answer: str, question: str) -> tuple[str, list[str]]:
         """(the answer without the numbers, which memories shaped it). An AI that forgot to say so is
-        given away by words that only a memory has."""
+        given away by words that only a memory has. A project's own ones are not named: they always go along."""
+        if self.theirs:
+            answer = _THEIRS.sub("", answer).rstrip()
         if not self.shown:
             return answer, []
         used: list[str] = []
         answer = without_numbers(answer, lambda group: used.extend(
-            x for n in re.findall(r"\d+", group) if (x := self._shown(n)))).rstrip()
+            x for n in re.findall(r"(?:mem|p)?\d+", group) if (x := self._shown(n)) and x not in self.theirs)).rstrip()
         if not used:
             rows = [r for r in memories.rows(self.store) if r["id"] in self.shown]
             used = [r["id"] for r in recall.echoed(answer, question, rows)]

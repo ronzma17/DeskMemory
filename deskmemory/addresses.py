@@ -99,6 +99,10 @@ class Addresses:
         """The same for a text from earlier: the pages in it need the user's yes."""
         return self.given(text, ask=True)
 
+    def free(self, text: str) -> list[str]:
+        """The addresses in a text that may be opened without asking the user."""
+        return [url for _, url in _in(text) if (found := self.page(url)) and found[0] and not found[1]]
+
     def mail(self, text: str) -> str:
         """The same for a text from a mail or a page of the user. The addresses in there are often hundreds of characters
         long, so the AI gets only the beginning of those."""
@@ -124,11 +128,16 @@ class Addresses:
 
 def of_chat(turns: list[dict]) -> Addresses:
     """The pages that came up in the exchanges before this one."""
+    from .conversation import first_asked
     known = Addresses()
     for turn in turns:
         known.seen(str(turn.get("answer") or ""))
-        for text in (turn.get("q"), turn.get("file"), *(turn.get("links") or [])):
+        for x in ({"q": first_asked(turn), "by": turn.get("by")}, *(turn.get("added") or [])):
+            known.given(x["q"], ask=x.get("by") == "main")            # the AI of the main chat wrote that (team.py)
+        for text in (turn.get("file"), *(turn.get("links") or [])):
             known.given(str(text or ""))
+        for url in turn.get("pages") or []:                # ... and could open these without asking
+            known.note(url)
         for entry in turn.get("web") or []:
             for site in entry.get("sites") or []:
                 known.note(site["url"])

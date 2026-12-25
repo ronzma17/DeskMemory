@@ -79,9 +79,14 @@ def test_real_manifest_assets_and_default_cli(package, tmp_path):
     (b'Publisher="CN=', b'Publisher="CN=Other-'), (b'Version="1.2.3.0"', b'Version="1.2.4.0"'),
     (b'ProcessorArchitecture="x64"', b'ProcessorArchitecture="arm64"'),
     (b'Language="zh-tw"', b'Language="de-de"'), (b"StoreLogo.png", b"Missing.png"),
-    (b">disabled</desktop6:", b">enabled</desktop6:"),
-    (b'Name="unvirtualizedResources"', b'Name="wrong"'),
     (b'Name="runFullTrust"', b'Name="wrong"'),
+    (b'<rescap:Capability Name="runFullTrust"', b'<Capability Name="runFullTrust"'),
+    (b'Name="runFullTrust" />', b'Name="runFullTrust" /><rescap:Capability Name="unvirtualizedResources" />'),
+    (b'Name="runFullTrust" />', b'Name="runFullTrust" /><DeviceCapability Name="microphone" />'),
+    (b"</Properties>", b'<d6:FileSystemWriteVirtualization xmlns:d6="http://schemas.microsoft.com/appx/manifest/'
+                       b'desktop/windows10/6">disabled</d6:FileSystemWriteVirtualization></Properties>'),
+    (b"</Properties>", b'<v:FileSystemWriteVirtualization xmlns:v="http://schemas.microsoft.com/appx/manifest/'
+                       b'virtualization/windows10"><v:ExcludedDirectories/></v:FileSystemWriteVirtualization></Properties>'),
     (b'EntryPoint="Windows.FullTrustApplication">', b'EntryPoint="wrong">'),
     (b'Category="windows.startupTask"', b'Category="wrong"'),
     (b'Category="windows.startupTask" Executable="DeskMemory', b'Category="windows.startupTask" Executable="Other'),

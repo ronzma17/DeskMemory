@@ -23,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from server import memory_scope as scope
 
-from . import conversation, memories, recall
+from . import conversation, memories, projects, recall
 from .addresses import hide
 from .notebook import change, keep
 from .redact import redact_for_ai
@@ -370,6 +370,8 @@ class Learner:
         """What the user says for themselves in a turn. "" when there is nothing to learn from it."""
         if not turn.get("answer") or turn.get("online") or turn.get("stopped"):
             return ""
+        if turn.get("by") or any(x.get("by") for x in turn.get("added") or []):       # a task (team.py)
+            return ""
         said = own_words(str(turn.get("q") or ""))
         # "Forget that I..." must not teach it the same thing again.
         if not worth_reading(said) or _NOT_THIS.search(said) or any(
@@ -384,7 +386,8 @@ class Learner:
         if not said:
             return
         when = datetime.fromtimestamp(item["ts"])
-        near = self._near(said)
+        home = projects.keeps(self.store, item["chat"])                    # a project with memories of its own
+        near = [projects.memory(self.store, x["id"]) for x in projects.remembered(self.store, home)[-KNOWN:]] if home else self._near(said)
         found = self._ask(provider, {
             "task": "chat", "said": redact_for_ai(said)[:6000], "today": when.strftime("%Y-%m-%d %A"), "known": self._listed(near),
             # The AI memory never learns from the user's mail or Notion (connect.py). So an answer from there stays out,
@@ -392,7 +395,8 @@ class Learner:
             "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600],
                          "a": "" if any(x.get("apps") for x in turns[:i + 1]) else redact_for_ai(str(t.get("answer") or ""))[:600]}
                         for i, t in enumerate(turns[:n]) if i >= n - 2]})
-        self._mark(item, self.apply(found.get("changes"), near, "chat", item["chat"], when.strftime("%Y-%m-%d")))
+        self._mark(item, self._into(home, found.get("changes"), near) if home else
+                   self.apply(found.get("changes"), near, "chat", item["chat"], when.strftime("%Y-%m-%d")))
 
     def _near(self, text: str) -> list[dict]:
         """What is remembered about the same things. Those waiting for a yes count too, or they would be asked about again."""
@@ -436,6 +440,23 @@ class Learner:
             row, new = memories.add(self.store, text, str(c.get("kind")), source, chosen=False, status="pending" if wait else "active", **more)
             if new:
                 out.append(change("new", row))
+        return out
+
+    def _into(self, project: str, changes, known: list[dict]) -> list[dict]:
+        """The same for a project that keeps its memories to itself. Nothing private: there is no asking first."""
+        by, out = {f"mem{i}": r["id"] for i, r in enumerate(known, 1)}, []
+        for c in changes if isinstance(changes, list) else []:
+            op, old = c.get("op"), projects.memory(self.store, by.get(c.get("id"), ""))
+            text, hidden = memories.clean(c.get("text"))
+            if op != "forget" and (hidden or not text or c.get("private") is True or private(text)) or op != "add" and not old:
+                continue
+            if op == "forget":
+                projects.leave(self.store, old["id"])
+                out.append(change("forgot", old, keep(self.was, old)))
+            elif not any(_same(text, r["text"]) for r in known):
+                row = projects.memory(self.store, projects.remember(self.store, project, text, old["id"] if op == "change" else ""))
+                known = [r for r in known if r["id"] != row["id"]] + [row]
+                out.append(change("changed", row, keep(self.was, old)) if op == "change" else change("new", row))
         return out
 
     def _mark(self, item: dict, changes: list[dict]) -> None:
@@ -535,7 +556,8 @@ class Learner:
         for chat in chats:
             if self._closed:
                 raise RuntimeError("closed")
-            for t in self._turns(chat):
+            alone = projects.keeps(self.store, chat) or not projects.learns(self.store, chat)
+            for t in [] if alone else self._turns(chat):
                 if begin < float(t.get("ts") or 0) < end and self._telling(t):
                     out.append((t["ts"], chat))
             time.sleep(.002)                   # there can be thousands, and whatever the user does comes first

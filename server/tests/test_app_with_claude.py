@@ -269,6 +269,7 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
     plan("max")
     yield api
     api.memory.close()
+    api.team.close()
     store.close()
 
 
