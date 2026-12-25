@@ -3997,7 +3997,30 @@ def _invoice_credit_after(doc):
     return max(0, -ending) if type(ending) is int else None
 
 
-def _upgrade_preview(acct, item, target, credit):
+QUOTE_LASTS = 300                    # seconds in which somebody can agree to the price of an upgrade
+
+
+def _costs_later(doc, seconds):
+    """How many cents more an upgrade costs when it is paid that much later. What is left of a paid month is worth
+    less every second: a cent in 20 minutes for Pro, but one in two minutes for Max 10×."""
+    more = 0
+    for line in doc["lines"]["data"]:
+        amount, period = line.get("amount", 0), line.get("period") or {}
+        left = period.get("end", 0) - period.get("start", 0)
+        if amount < 0 < left:
+            more += min(-amount, math.ceil(-amount * seconds / left))
+    return more
+
+
+def _as_shown(quote, shown):
+    """The quote with the amount the app showed, which can be a few cents more than it costs by now, never less."""
+    if quote["amount_due"] > shown:
+        raise _PlanProblem(409, "quote_changed", "The price or selection changed. Review the new quote")
+    return {**quote, "amount_due": shown}
+
+
+def _upgrade_preview(acct, item, target, credit, *, new=False):
+    """What the upgrade costs. new: for the app to show, so it holds for as long as somebody can agree to it."""
     form = {"subscription": acct["stripe_sub"], "customer": acct["stripe_customer"],
             "subscription_details[items][0][id]": item["id"],
             "subscription_details[items][0][price]": target["price"],
@@ -4012,6 +4035,8 @@ def _upgrade_preview(acct, item, target, credit):
             or type(due) is not int or due < 0 or _price_id(row) != target["price"]
             or _product_of(cents) != target["to"]):
         raise _PlanProblem(502, "max_quote", "Could not verify the upgrade price")
+    if new and due and not credit:
+        due += _costs_later(doc, QUOTE_LASTS + 30)           # and Stripe needs a moment too
     quote = {"amount_due": due}
     if credit:
         balance = _invoice_credit_after(doc)
@@ -4153,21 +4178,22 @@ def _upgrade(user, acct, to, confirmation):
         raise HTTPException(409, "Please refresh the current plan")
     now = int(time.time())
     if confirmation:
-        stamp, _, signature = str(confirmation).partition(".")
-        if not (stamp.isascii() and stamp.isdigit() and len(stamp) <= 12 and signature.isascii()
-                and 0 <= now - int(stamp) <= 300):
+        agreed = re.fullmatch(r"(\d{1,12})\.(\d{1,9})\.[\w-]+", str(confirmation), re.ASCII)
+        if not agreed or not 0 <= now - int(agreed[1]) <= QUOTE_LASTS:
             raise _PlanProblem(409, "quote_changed", "Refresh the price before confirming")
-        at = int(stamp)
+        at, shown = int(agreed[1]), int(agreed[2])
     else:
         at = now
     # The original timestamp authenticates the quote and limits its lifetime.
     # It must not override the actual billing time on either Stripe request.
     credit = _annual_upgrade_credit(snapshot, item, last, now)
-    quote, end = _upgrade_preview(acct, item, target, credit)
+    quote, end = _upgrade_preview(acct, item, target, credit, new=not confirmation)
+    if confirmation:
+        quote = _as_shown(quote, shown)
     # Two quotes can both be $0 but leave different balances across an anniversary.
     key = _switch_key("upgrade", user, sub, latest_id, last["id"], item["id"], _price_id(item),
                       target, credit, quote, at)
-    token = f"{at}.{_sign(key)}"
+    token = f"{at}.{quote['amount_due']}.{_sign(key)}"
     if not confirmation:
         return {"preview": True, "confirmation": token, "currency": "usd", **quote,
                 "to": to, "billing_until": end}
@@ -4186,14 +4212,14 @@ def _upgrade(user, acct, to, confirmation):
         if (current.get("pending_upgrade") or {}).get("invoice", latest_id) != latest_id:
             raise HTTPException(409, "Refresh the pending payment")
         current.pop("pending_upgrade", None)
-        current["switch_request"] = {**target, "key": key, "at": at, "until": now + 300}
+        current["switch_request"] = {**target, "key": key, "at": at, "until": now + QUOTE_LASTS}
         return True
     if not _update_account(user, reserve):
         raise HTTPException(409, "Account changed")
     try:
         if snapshot.get("schedule"):
             _release_paid_downgrade(user, acct, quoted_item=item["id"])
-            if _upgrade_preview(acct, item, target, credit)[0] != quote:
+            if _as_shown(_upgrade_preview(acct, item, target, credit)[0], shown) != quote:
                 raise _PlanProblem(409, "quote_changed", "Review the new quote")
         if credit and _annual_upgrade_credit(snapshot, item, last, int(time.time())) != credit:
             raise _PlanProblem(409, "quote_changed", "Review the new quote")

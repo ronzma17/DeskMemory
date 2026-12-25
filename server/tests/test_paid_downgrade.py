@@ -167,7 +167,7 @@ def test_recheck_after_release_prevents_unconfirmed_charge(billing, monkeypatch,
             if effect == "changed_invoice":
                 b.current["latest_invoice"] = "in_changed"
         if path == "invoices/create_preview" and not b.schedule and effect == "changed_quote":
-            result["amount_due"] += 1
+            result["amount_due"] += 2                  # the quote covers one cent
         return result
 
     monkeypatch.setattr(b.r, "stripe_api", send)

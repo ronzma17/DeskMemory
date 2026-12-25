@@ -1,4 +1,5 @@
 """Paid plan changes through the actual ASGI endpoints. All Stripe I/O is in memory."""
+import math
 from copy import deepcopy
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -236,7 +237,9 @@ class Billing:
         paid = self.original["items"]["data"][0]["price"]["unit_amount"]
         credit = None if months is None else paid // 12 * months
         doc = invoice("in_new", target, NOW, NEW_END[target], old=self.original, annual_credit=credit)
-        assert quote["currency"] == "usd" and quote["amount_due"] == doc["amount_due"]
+        # Of a paid month less is left when somebody agrees five minutes later, and Stripe charges half a minute after that
+        most = math.ceil(paid * 330 / (self.end - self.start)) if months is None else 0
+        assert quote["currency"] == "usd" and quote["amount_due"] == doc["amount_due"] + most
         if months is not None:
             assert quote["unused_months"] == months and quote["pro_credit"] == credit
             assert quote["remaining_credit"] == -doc["ending_balance"]
@@ -317,25 +320,46 @@ def test_confirmed_paid_upgrade_starts_a_full_new_term(billing, before, target):
     b.check(target, NEW_END[target] + 30, "in_new")
 
 
-def test_first_month_credit_needs_fresh_consent_when_the_quote_changes_by_one_cent(billing):
+@pytest.mark.parametrize("before, target, room", [("pro", "max", 1), ("pro20", "max200", 1), ("max", "max200_year", 2),
+                                                  ("max200", "max500", 3)])
+@pytest.mark.parametrize("wait", [0, 1, 45, 130, 299, 300])
+def test_a_quote_holds_for_five_minutes_and_nobody_pays_more_than_it_says(billing, before, target, room, wait):
+    b = billing
+    b.paid_account(before)
+    quote = b.switch(target).json()
+    b.now += wait
+    result = b.switch(target, confirmation=quote["confirmation"])
+    assert result.status_code == 200 and result.json() == {"upgraded": True}, result.text
+    assert 0 <= quote["amount_due"] - b.invoices["in_new"]["amount_paid"] <= room
+
+
+def test_a_quote_cannot_be_changed_or_kept(billing):
+    b = billing
+    b.paid_account("max")
+    confirmation = b.switch("max200").json()["confirmation"]
+    at, due, signed = confirmation.split(".")
+    b.now += 60
+    for wrong in (f"{at}.{int(due) + 500}.{signed}", f"{at}.{int(due) - 1}.{signed}", f"{int(at) + 60}.{due}.{signed}",
+                  f"{at}.{signed}", f"{at}.{due}.", confirmation + ".0", "\u0663.1.a", [confirmation], {"at": at}):
+        result = b.switch("max200", confirmation=wrong)
+        assert result.status_code == 409 and result.json()["need"] == "quote_changed", wrong
+    b.now += 241
+    assert b.switch("max200", confirmation=confirmation).json()["need"] == "quote_changed"
+    assert all(path != SUB for path, *_ in b.calls)
+    b.check("max", b.end, "in_old")
+
+
+def test_the_quote_covers_the_cent_that_a_first_month_loses_meanwhile(billing):
     b = billing
     # In this Stripe fixture the unused $8.99 first month rounds down by one
     # cent between minute 23 and minute 25. The recurring list price is $16.99.
     start = NOW - 23 * 60
     b.paid_account("pro", period=(start, start + 30 * 86400), intro=True)
     quote = b.switch("max", from_plan="pro").json()
-    assert quote["preview"] and quote["amount_due"] == 9101
-    previous = b.r.usage.get_account(USER)
+    assert quote["preview"] and quote["amount_due"] == 9102          # 9101 if it were paid at once
     b.now += 120
-    rejected = b.switch("max", from_plan="pro", confirmation=quote["confirmation"])
-    assert rejected.status_code == 409 and rejected.json()["need"] == "quote_changed"
-    assert [path for path, *_ in b.calls] == ["invoices/create_preview"] * 2
-    assert b.r.usage.get_account(USER) == previous
-    b.check("pro", b.end, "in_old")
-    fresh = b.switch("max", from_plan="pro").json()
-    assert fresh["amount_due"] == 9102 and fresh["confirmation"] != quote["confirmation"]
-    assert b.switch("max", from_plan="pro", confirmation=fresh["confirmation"]).json()["upgraded"]
-    assert [path for path, *_ in b.calls] == ["invoices/create_preview"] * 4 + [SUB]
+    assert b.switch("max", from_plan="pro", confirmation=quote["confirmation"]).json()["upgraded"]
+    assert [path for path, *_ in b.calls] == ["invoices/create_preview"] * 2 + [SUB]
     assert b.invoices["in_new"]["amount_paid"] == 9102
     b.check("max", NEW_END["max"] + 120, "in_new")
 
@@ -743,19 +767,23 @@ def test_invalidated_quote_cannot_trigger_a_subscription_update(billing, monkeyp
     b = billing
     b.paid_account("pro")
     token = b.preview("max")
+    previous = b.r.usage.get_account(USER)
     if change == "expired":
         b.now += 301
     else:
         def repriced(path, form, **options):
             doc = b.post(path, form, **options)
             if path == "invoices/create_preview":
-                doc["amount_due"] += 1
+                doc["amount_due"] += 2                  # the quote covers one cent
             return doc
         monkeypatch.setattr(b.r, "stripe_api", repriced)
     result = b.switch("max", confirmation=token)
-    assert result.status_code == 409, result.text
+    assert result.status_code == 409 and result.json()["need"] == "quote_changed", result.text
     assert all(path != SUB for path, *_ in b.calls)
+    assert b.r.usage.get_account(USER) == previous
     b.check("pro", b.end, "in_old")
+    fresh = b.switch("max").json()["confirmation"]
+    assert fresh != token and b.switch("max", confirmation=fresh).json()["upgraded"]
 
 
 def test_lost_response_recovers_paid_receipt_without_a_second_charge(billing, monkeypatch):
