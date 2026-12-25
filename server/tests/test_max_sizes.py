@@ -472,11 +472,14 @@ def test_the_cards_the_allowance_and_the_mail_say_the_same(billing, monkeypatch)
     now, before = b.r._pro_card(), b.r._card("pro")
     assert site_pro == {key: offers["pro"][key] for key in site_pro} == {key: now[key] for key in site_pro}
     facts = " ".join(memory_scope.PRODUCT_FACTS.split())      # what the AI answers when asked about the plans
-    assert f"US{now['month']}/month, or US{now['year']}/year ({now['each']}/month)" in facts
+    saves = {name: 100 - CENTS[name + "_year"] * 100 // (CENTS[name] * 12) for name in ("pro20", "max", "max200", "max500")}
+    assert f"US{now['month']}/month, or US{now['year']}/year prepaid ({now['each']}/month, {saves.pop('pro20')}% off)" in facts
+    assert set(saves.values()) == {11} and "A year of any size is 11% off" in facts
     assert f"US{before['month']} or US{before['year']} while" in facts
     assert mail.PLANS["pro20"][2:] == (now["month"], now["year"]) and mail.PLANS["pro"][2:] == (before["month"], before["year"])
     for card in cards:
-        assert re.search(rf"\b{card['times']}x [^.]*?for US\{card['month']}(/month)? or US\{card['year']}\b", facts), card
+        assert re.search(rf"\b{card['times']}x [^.]*?for US\{card['month']}(/month)? or US\{card['year']}(/year prepaid)? \(\{card['each']}/month\)",
+                         facts), card
         name = b.r._product("max", card["id"])
         plan = b.r.max_size(b.r.DEFAULT_PLANS["max"], card["id"])
         assert (plan["points"], plan["diary"]) == (card["times"] * pro, card["updates"]) == (MONTH[name], UPDATES[name])

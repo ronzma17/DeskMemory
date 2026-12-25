@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 # here and links to the website. Keep this in step with site/privacy.html, site/terms.html
 # and the plans in server/relay.py when any of them change.
 SITE = "https://mydeskmemory.com"
-PLANS_ON_SALE = """  Pro US$8.99 for an eligible first monthly payment, then US$20/month, or US$204/year ($17/month) prepaid.
+PLANS_ON_SALE = """  Pro US$8.99 for an eligible first monthly payment, then US$20/month, or US$204/year prepaid ($17/month, 15% off).
   Members from before keep US$16.99 or US$179.88 while they stay on Pro.
-  Max has 5x the Credits of Pro for US$100/month or US$1,068/year prepaid.
-  Where Settings > Subscription offers them, bigger sizes of Max have 10x for US$200 or US$2,136 and 25x for US$500
-  or US$5,340. Every size has the same features. The bigger ones only add Credits and AI organization runs (24 and 48).
+  Max has 5x the Credits of Pro for US$100/month or US$1,068/year prepaid ($89/month).
+  Where Settings > Subscription offers them, bigger sizes of Max have 10x for US$200 or US$2,136 ($178/month) and
+  25x for US$500 or US$5,340 ($445/month). A year of any size is 11% off. Every size has the same features. The
+  bigger ones only add Credits and AI organization runs (24 and 48).
   Plan Credits reset every week on Pro (2,500), every two weeks on Max 5x and 10x (25,000 and 50,000) and every
   month on Max 25x (250,000), counted from the subscription day and time (UTC). The last week or two weeks of a
   month last until its next monthly date. Older subscriptions reset monthly until changed. Settings > Subscription
