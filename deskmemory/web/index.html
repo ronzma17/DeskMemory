@@ -16889,8 +16889,6 @@ const maxTimes = () => {              // "5 to 25"
 };
 const rankOf = ({plan, size = 0}) => plan === "max" ? size : plan === "pro" ? 1 : 0;
 const myPlan = account => ({plan:account?.plan, size:sizeOf(account), year:account?.billing_cycle === "year"});
-// 12-13: no yearly total on the Subscription page, just how it renews
-const yearNote = plan => localPrice("Renews yearly until canceled.", "按年自动续费，可随时取消。", "按年自動續訂，可隨時取消。");
 const hasAccountPromo = () => !!(promo?.code && promo.owner === me?.user);
 // 12-14: signed out, show the first-month price like the website does (before: the full price, because
 // only a signed-in account knows whether it's eligible; the server checks again at checkout)

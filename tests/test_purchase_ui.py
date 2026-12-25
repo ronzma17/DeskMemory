@@ -17,7 +17,7 @@ def receipts():
             + html[html.index("function packReviewText()"):html.index("function wirePacks()")]
             + html[html.index("const paidPlan ="):html.index("const PRO = `<i class=")]
             + html[html.index("const isPrice ="):html.index("function openExternal(")]
-            + html[html.index("const maxSizes ="):html.index("const yearNote =")]
+            + html[html.index("const maxSizes ="):html.index("const hasAccountPromo =")]
             + html[html.index("const balanceLabel ="):html.index("const nextName =")]
             + html[html.index("const payRef ="):html.index("function promoText(")]
             + html[html.index("const hasAccountPromo ="):html.index("\n", html.index("const hasAccountPromo ="))]

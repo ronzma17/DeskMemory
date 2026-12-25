@@ -10,13 +10,19 @@ const DeskPlans = (() => {
     {id: 200, times: 10, updates: 24, days: 14, month: "$200", year: "$2,136", each: "$178"},
     {id: 500, times: 25, updates: 48, days: null, month: "$500", year: "$5,340", each: "$445"}
   ];
+  // How much less a year costs than twelve single months, in percent. Rounded down, so it never promises too much.
+  const saving = plan => {
+    const [month, year] = [plan.month, plan.year].map(price => Math.round(price.replace(/[$,]/g, "") * 100));
+    return Math.floor(100 - year * 100 / (month * 12));
+  };
   const en = {
     title: "Your PC <mark>remembers</mark>. AI sorts it out.",
     sub: "Search locally for free. Try AI with your welcome gift, then choose the plan that fits.",
     cycle: "Billing cycle",
     monthly: "Monthly",
     annual: "Yearly",
-    save: "Save more",
+    off: "{0}% off",
+    offMost: "Up to {0}% off",
     recommend: "✦ For everyday work",
     free: "Free",
     taglines: ["A few words bring it all back.", "Ask as you go. Get a weekly draft.", "Stronger AI for tougher questions."],
@@ -27,8 +33,7 @@ const DeskPlans = (() => {
     freeNote: "Unlimited recording and local search. No card needed.",
     intro: "For eligible new subscribers. Renews at {pro}/month until canceled.",
     monthlyNote: "Renews monthly until you cancel. Cancel anytime.",
-    annualNote: "{0} a year, renews yearly until you cancel.",
-    annualShort: "Renews yearly until you cancel. Cancel anytime.",
+    annualNote: "Billed at {0} once a year. Renews yearly until you cancel.",
     gift: "Welcome gift",
     webGift: { title: "Free Gift", amount: "1,000 free Credits", term: "For new users · Valid for 30 days", extra: "AI updates · Up to 2/day", stamp: "No card" },
     trial: "After 10 minutes of use, new users can claim <strong>1,000 free Credits</strong> while signed in. Enjoy your Credits, AI summaries and to-do updates for 30 days. No card needed.",
@@ -80,7 +85,7 @@ const DeskPlans = (() => {
       ["Priority access at peak times", "—", "—", "Opus is reserved for Max, so you never compete with other users for it"],
       ["Daily / weekly summaries", "Haiku for 30 days", "Flash-Lite / 3.8 Flash by default. You can switch.", "3.8 Flash for both by default. Opus available."],
       ["Monthly", "$0", "$8.99 for the first eligible month, then {pro}/month", "{month}/month"],
-      ["Yearly", "$0", "{proYear}/year ({proEach}/month)", "{year}/year ({each}/month)"]
+      ["Yearly", "$0", "{proEach}/month ({proOff}% off), billed at {proYear} once a year", "{each}/month ({off}% off), billed at {year} once a year"]
     ],
     notes: [
       "<b>Search speed.</b> A local keyword benchmark on a 113 MB database took 73 ms. Results depend on the device, data and query. Opening files, loading pages and AI responses take additional time.",
@@ -102,7 +107,8 @@ const DeskPlans = (() => {
     cycle: "计费周期",
     monthly: "月付",
     annual: "年付",
-    save: "更划算",
+    off: "省 {0}%",
+    offMost: "最多省 {0}%",
     recommend: "✦ 日常办公推荐",
     free: "免费版",
     taglines: ["记得几个字，就能找回那一页。", "日常随时问，周报自动写。", "复杂问题，交给更强的 AI。"],
@@ -113,8 +119,7 @@ const DeskPlans = (() => {
     freeNote: "无需绑卡，录制和本地搜索不限次数",
     intro: "符合条件的新订户享首月优惠，之后每月自动续费 {pro}，可随时取消",
     monthlyNote: "每月自动续费，可随时取消",
-    annualNote: "每年 {0}，自动续费，可随时取消",
-    annualShort: "每年自动续费，可随时取消",
+    annualNote: "每年 {0} 一次付清，自动续费，可随时取消",
     gift: "新人礼遇",
     webGift: { title: "新人礼包", amount: "免费领取 1,000 点", term: "领取后 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "无需绑卡" },
     trial: "新用户累计使用满 10 分钟，登录后可手动领取 <strong>1,000 点</strong>和 AI 整理体验。领取后 30 天有效，无需绑卡。",
@@ -166,7 +171,7 @@ const DeskPlans = (() => {
       ["高峰期优先访问", "—", "—", "Opus 只对 Max 开放，高峰期也不用跟其他用户抢"],
       ["每日小结 / 周报", "体验期使用 Haiku", "默认 Flash-Lite / 3.8 Flash，可更换", "默认均为 3.8 Flash，可换用 Opus"],
       ["月付", "$0", "符合条件的首次月订阅首月 $8.99，之后 {pro}/月", "{month}/月"],
-      ["年付", "$0", "{proYear}/年，折合 {proEach}/月", "{year}/年，折合 {each}/月"]
+      ["年付", "$0", "折合 {proEach}/月（省 {proOff}%），每年 {proYear} 一次付清", "折合 {each}/月（省 {off}%），每年 {year} 一次付清"]
     ],
     notes: [
       "<b>搜索速度</b> 项目在 113 MB 本地数据库上的一次关键词检索测试结果为 73 毫秒。实际速度取决于设备、数据量和关键词，不含打开文件、加载网页或 AI 回答的时间。",
@@ -188,7 +193,8 @@ const DeskPlans = (() => {
     cycle: "計費週期",
     monthly: "月付",
     annual: "年付",
-    save: "更划算",
+    off: "省 {0}%",
+    offMost: "最多省 {0}%",
     recommend: "✦ 日常辦公推薦",
     free: "免費版",
     taglines: ["記得幾個字，就能找回那一頁。", "日常隨時問，週報自動寫。", "複雜問題，交給更強的 AI。"],
@@ -199,8 +205,7 @@ const DeskPlans = (() => {
     freeNote: "無需綁卡，錄製和本機搜尋不限次數",
     intro: "符合資格的新訂戶享首月優惠，之後每月自動續訂 {pro}，可隨時取消",
     monthlyNote: "每月自動續費，可隨時取消",
-    annualNote: "每年 {0}，自動續費，可隨時取消",
-    annualShort: "每年自動續訂，可隨時取消",
+    annualNote: "每年 {0} 一次付清，自動續費，可隨時取消",
     gift: "新人禮遇",
     webGift: { title: "新人禮包", amount: "免費領取 1,000 點", term: "領取後 30 天有效", extra: "AI 整理每天最多 2 次", stamp: "無需綁卡" },
     trial: "新用戶累計使用滿 10 分鐘，登入後可手動領取 <strong>1,000 點</strong>和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
@@ -252,7 +257,7 @@ const DeskPlans = (() => {
       ["高峰期優先訪問", "—", "—", "Opus 只對 Max 開放，高峰期也不用跟其他使用者搶"],
       ["每日小結 / 週報", "體驗期使用 Haiku", "預設 Flash-Lite / 3.8 Flash，可更換", "預設均為 3.8 Flash，可換用 Opus"],
       ["月付", "$0", "符合條件的首次月訂閱首月 $8.99，之後 {pro}/月", "{month}/月"],
-      ["年付", "$0", "{proYear}/年，折合 {proEach}/月", "{year}/年，折合 {each}/月"]
+      ["年付", "$0", "折合 {proEach}/月（省 {proOff}%），每年 {proYear} 一次付清", "折合 {each}/月（省 {off}%），每年 {year} 一次付清"]
     ],
     notes: [
       "<b>搜尋速度</b> 專案在 113 MB 本地資料庫上的一次關鍵字檢索測試結果為 73 毫秒。實際速度取決於裝置、資料量和關鍵字，不含開啟檔案、載入網頁或 AI 回答的時間。",
@@ -295,28 +300,27 @@ const DeskPlans = (() => {
     const copy = lang === "en" ? en : ["zht", "zh-Hant"].includes(lang) ? zht : zhs;
     const intro = !year && (!app || app.intro);
     const names = [copy.free, "Pro", "Max"];
-    const offered = app?.sizes || sizes;
+    const offered = (app?.sizes || sizes).map(s => ({...s, off: saving(s)}));
     const max = offered.find(s => s.id === size) || offered[0], one = app?.pro || pro;
     // The table has one column for Max, so it lists every size: "5, 10 or 25".
     const every = key => {
-      const values = offered.map(s => s[key]), last = values.pop();
+      const values = [...new Set(offered.map(s => s[key]))], last = values.pop();
       return values.length ? values.join(copy.list[0]) + copy.list[1] + last : last;
     };
-    const all = Object.fromEntries(["times", "updates", "month", "year", "each"].map(key => [key, every(key)]));
+    const all = Object.fromEntries(["times", "updates", "month", "year", "each", "off"].map(key => [key, every(key)]));
     // "every two weeks (5×, 10×) or every month (25×)". Only "every two weeks" when all sizes do that.
     const reset = size => copy.resets[size.days || "month"], kinds = [...new Set(offered.map(reset))];
     all.resets = kinds.map(kind => kinds.length < 2 ? kind : kind + copy.only[0].replace("{0}", offered.filter(s => reset(s) === kind)
       .map(s => copy.times.replace("{0}", s.times)).join(copy.list[0]))).join(copy.only[1]);
     all.Resets = all.resets[0].toUpperCase() + all.resets.slice(1);
-    Object.assign(all, {pro: one.month, proYear: one.year, proEach: one.each});
+    const proOff = saving(one), most = Math.max(proOff, ...offered.map(s => s.off));
+    Object.assign(all, {pro: one.month, proYear: one.year, proEach: one.each, proOff});
     const monthly = ["$0", one.month, max.month];
     const prices = year ? ["$0", one.each, max.each] : ["$0", intro ? "$8.99" : monthly[1], monthly[2]];
     const notes = [copy.freeNote, intro ? fill(copy.intro, all) : copy.monthlyNote, copy.monthlyNote];
-    if (year) {
-      // 12-13: in the app the cards don't show the yearly total
-      notes[1] = app ? copy.annualShort : copy.annualNote.replace("{0}", one.year);
-      notes[2] = app ? copy.annualShort : copy.annualNote.replace("{0}", max.year);
-    }
+    // 12-25: a yearly plan shows what it is a month and how much that saves, and in the note what is paid at once
+    if (year) [notes[1], notes[2]] = [one, max].map(plan => copy.annualNote.replace("{0}", plan.year));
+    const off = (words, percent) => percent > 0 ? `<small class="dp-off">${words.replace("{0}", percent)}</small>` : "";
     const picker = offered.length < 2 ? "" : `<div class="dp-size" role="group" aria-label="${copy.size}">
       <span aria-hidden="true">${copy.size}</span><div>${offered.map(s => `<button type="button" data-size="${s.id}"
         aria-pressed="${s === max}">${copy.times.replace("{0}", s.times)}</button>`).join("")}</div></div>`;
@@ -334,7 +338,7 @@ const DeskPlans = (() => {
       return `<article class="plan ${tier}${current ? " cur" : ""}">
         ${ribbon}<div class="dp-top"><h3 class="dp-name">${names[i]}</h3>${label}${mascot(tier, app?.brain)}</div>
         <p class="dp-tagline">${copy.taglines[i]}</p>
-        <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` : ""}</div>
+        <div class="pprice"><strong>${prices[i]}</strong>${original}${unit}${year && i ? `<s class="dp-monthly" aria-label="${copy.monthly} ${monthly[i]}">${monthly[i]}</s>` + off(copy.off, tier === "max" ? max.off : proOff) : ""}</div>
         ${app ? "" : `<p class="dp-note">${notes[i]}</p>`}
         ${extra ? '<div class="dp-listwrap">' : ""}${tier === "max" ? picker : ""}
         <ul class="dp-list">${copy.benefits[i].map(text => `<li>${fill(text, {...max, reset: reset(max)})}</li>`).join("")}</ul>
@@ -348,7 +352,7 @@ const DeskPlans = (() => {
       <div class="dp-cycle" role="group" aria-label="${copy.cycle}">
         ${["month","year"].map((cycle, i) => `<button type="button" data-cycle="${cycle}"
           aria-pressed="${year === Boolean(i)}" ${app?.waiting ? "disabled" : ""}>
-          ${i ? copy.annual + " <small>" + copy.save + "</small>" : copy.monthly}</button>`).join("")}
+          ${i ? copy.annual + off(offered.every(s => s.off === proOff) ? copy.off : copy.offMost, most) : copy.monthly}</button>`).join("")}
       </div>
       <div class="plans prices">${cards.join("")}</div>
       ${app?.showGift ? `<div class="dp-gift"><b>${copy.gift}</b><span>${copy.trial}</span></div>` : ""}

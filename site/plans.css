@@ -13,7 +13,8 @@
 .dmPlans .dp-cycle button { border:0; background:none; border-radius:7px; padding:6px 20px; gap:8px; }
 .dmPlans .dp-cycle button[aria-pressed=true] { background:#261c37; color:white; }
 .dmPlans .dp-cycle button:disabled { cursor:wait; opacity:.7; }
-.dmPlans .dp-cycle small { background:#c7f3da; color:#19563f; border-radius:4px; padding:0 5px; font-size:12px; }
+.dmPlans .dp-off { background:#c7f3da; color:#19563f; border-radius:4px; padding:0 5px; font-size:12px; white-space:nowrap; }
+.dmPlans .pprice .dp-off { border:1px solid #58a987; border-radius:5px; padding:1px 7px; font-size:13px; }
 .dmPlans .plans { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px; text-align:left; margin:0 6px; }
 .dmPlans .plan { --ink:#261c37; --muted:#655e72; --panel:#fff; --line:#d9cfda; color:var(--ink); min-width:0; overflow-wrap:anywhere;
   border:2px solid var(--ink); box-shadow:5px 5px var(--ink); border-radius:17px; padding:24px; position:relative;
@@ -42,9 +43,10 @@
 /* 12-13 app: the billing line sits under the button; the price gets the space instead */
 .dmPlans .dp-monthly { color:var(--muted); font:600 16px/1.2 Arial,sans-serif; white-space:nowrap;
   text-decoration:line-through 1.5px; font-variant-numeric:tabular-nums; }
-@container plan-area (min-width:660px) and (max-width:810px) {
+@container plan-area (min-width:660px) and (max-width:900px) {
   .dmPlans .pprice:has(.dp-monthly) { gap:4px; font-size:13px; }
   .dmPlans .pprice .dp-monthly { font-size:14px; }
+  .dmPlans .pprice .dp-off { font-size:12px; padding:0 5px; }
 }
 .dmPlans .plan:has(.dp-under) .pprice { margin-bottom:18px; }
 /* 12-13: "By upgrading you agree to Terms / Privacy" under the billing line, as plain links */
@@ -101,7 +103,7 @@
 .dmPlans .max .dp-mascot:after { background:#ebbc533b; }
 .dmPlans .max .dp-mascot:before { content:""; position:absolute; width:3px; height:3px; left:-5px; top:10px; color:#ffdc7f;
   background:currentColor; box-shadow:0 -3px,0 3px,3px 0,-3px 0,62px 15px,62px 12px,62px 18px,59px 15px,65px 15px,54px -9px,0 23px; }
-.dmPlans .max small { padding:1px 6px; border:1px solid #ae8745; border-radius:5px; background:#392e1b; color:#ffdb81; white-space:nowrap; }
+.dmPlans .max .pprice .dp-off { border-color:#ae8745; background:#392e1b; color:#ffdb81; }
 .dmPlans .dp-limits { margin:18px auto 0; max-width:68ch; text-align:center; font-size:14px; line-height:1.55; color:var(--muted); }
 .dmPlans .dp-gift { margin:26px auto 12px; gap:10px; flex-wrap:wrap; }
 .dmPlans .dp-gift b { background:#fff0b6; color:#261c37; padding:2px 8px; border:1.5px solid; border-radius:6px; }
@@ -163,7 +165,7 @@
   html[data-theme] .dmPlans .dp-cycle button[aria-pressed=true] {
     background:#3a344b; color:#f5f0ff; box-shadow:inset 0 0 0 1px #6a5d8a;
   }
-  html[data-theme] .dmPlans .dp-cycle small { background:#1c3b34; color:var(--dp-mint); }
+  html[data-theme] .dmPlans :is(.dp-cycle,.pro) .dp-off { background:#1c3b34; color:var(--dp-mint); border-color:#457f71; }
   html[data-theme] .dmPlans .plan:not(.max) {
     --ink:#eeedf4; --panel:#201f28; --muted:#bcb9cb; --line:#504c60;
     color:#dedce7; border-color:#45685f; box-shadow:5px 5px var(--dp-shadow);

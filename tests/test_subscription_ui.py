@@ -153,7 +153,7 @@ for (const [server,[month,each,year]] of [[{},now], [{price:'$16.99/month',pro:r
   Object.assign(billing,server);
   me=buyer;
   assert.deepEqual([price(false),price(true)],[month,each]);
-  assert.ok(planCards().includes(LANG==='en' ? `${year}/year (${each}/month)` : year));
+  assert.ok(planCards().includes(`${each}/month (${year==='$204' ? 15 : 11}% off), billed at ${year} once a year`));
   me={...buyer,intro_eligible:true};
   assert.equal(price(false),'$8.99');
   assert.ok(card(false).includes(`Renews at ${month}/month`) && introNote().includes(`then ${month}/month`));
@@ -171,6 +171,38 @@ await run('pro20_year');
 assert.deepEqual(calls.at(-1).data,{to:'pro20_year',from_plan:'max'});
 assert.match(confirmations.at(-1)[1],/\$204 per year/);
 assert.equal(me.next_plan.plan,'pro');
+""")
+
+
+def test_a_yearly_plan_shows_a_month_of_it_what_that_saves_and_what_is_paid_at_once(js):
+    check(js, SIZES + r"""
+me={...base,plan:'free',why:'free'};
+const said={en:[n=>`${n}% off`,'Up to 15% off',y=>`Billed at ${y} once a year.`],
+  'zh-Hans':[n=>`省 ${n}%`,'最多省 15%',y=>`每年 ${y} 一次付清，`],'zh-Hant':[n=>`省 ${n}%`,'最多省 15%',y=>`每年 ${y} 一次付清，`]};
+const off=html=>[...html.matchAll(/<small class="dp-off">(.*?)<\/small>/g)].map(m=>m[1]);
+for (LANG of ['en','zh-Hans','zh-Hant']) for (const s of DeskPlans.sizes) {
+  const [less,most,once]=said[LANG];
+  for (const app of [true,false]) for (const yearly of [true,false]) {
+    annualPlans=yearly; maxPick=s.id;
+    const html=app ? planCards() : DeskPlans.html(LANG,yearly,null,s.id);
+    assert.deepEqual(off(html),yearly ? [most,less(15),less(11)] : [most]);
+    const [,pro,max]=html.split('</article>');
+    for (const [card,{month,each,year}] of [[pro,DeskPlans.pro],[max,s]]) {
+      const price=card.match(/<div class="pprice">.*?<\/div>/)[0], note=card.match(/<p class="dp-note[^>]*>(.*?)<\/p>/)[1];
+      assert.equal(price.includes(`<strong>${each}</strong>`),yearly);
+      assert.equal(price.includes(`>${month}</s>`),yearly || card === pro && !app);     // the website's first month
+      assert.equal(note.includes(once(year)),yearly);
+    }
+  }
+}
+// a member who keeps Pro's price from before saves a little less, and nothing is promised when a year saves nothing
+LANG='en'; annualPlans=true; maxPick=0;
+billing.price='$16.99/month';
+me={...base,product:'pro'};
+assert.deepEqual(off(planCards()),['11% off','11% off','11% off']);
+assert.ok(planCards().includes('Billed at $179.88 once a year.'));
+const same={id:'pro20',month:'$20',year:'$240',each:'$20'};
+assert.deepEqual(off(DeskPlans.html('en',true,{pro:same,sizes:[{...DeskPlans.sizes[0],year:'$1,200',each:'$100'}],actions:{}})),[]);
 """)
 
 
