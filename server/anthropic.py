@@ -88,8 +88,7 @@ def _carried(part: dict) -> list:
 def to_messages(model: str, body: dict, *, plain: bool = False) -> dict:
     """plain: leave out what only the options ask for."""
     options = None if plain else body.get("options")
-    system = "\n\n".join(p.get("text", "") for p in ((body.get("systemInstruction") or {}).get("parts") or [])
-                         if p.get("text"))
+    systems = [p["text"] for p in ((body.get("systemInstruction") or {}).get("parts") or []) if p.get("text")]
     messages: list[dict] = []
     open_calls: list[tuple[str, str]] = []          # (id, name) asked for and not answered yet
     for i, c in enumerate(body.get("contents") or []):
@@ -124,8 +123,8 @@ def to_messages(model: str, body: dict, *, plain: bool = False) -> dict:
             messages.append({"role": role, "content": blocks})
     out = {"model": model, "max_tokens": int(((body.get("generationConfig") or {}).get("maxOutputTokens")) or MAX_TOKENS),
            "messages": messages, "cache_control": {"type": "ephemeral"}}   # the tool loop re-sends the start: cached
-    if system:
-        out["system"] = system
+    if systems:
+        out["system"] = "\n\n".join(systems)
     if options:
         # Thinking that no longer fits (another model, another set of tools) is left out, not an error.
         out["thinking"] = {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"},
@@ -137,8 +136,9 @@ def to_messages(model: str, body: dict, *, plain: bool = False) -> dict:
         # The instructions, and the chat up to the current question, are the same in the next question.
         # What only this question looked up stays in the cache for five minutes, like before.
         mark = {"type": "ephemeral", **({"ttl": "1h"} if options.get("keep", 0) > 300 else {})}
-        if system:
-            out["system"] = [{"type": "text", "text": system, "cache_control": mark}]
+        if systems:                            # ours are the same in every chat, a project's in all of its chats
+            out["system"] = [{"type": "text", "text": text, **({"cache_control": mark} if i < 2 else {})}
+                             for i, text in enumerate(systems)]
         for message in reversed(messages[:-1]):
             if message["role"] == "assistant" and all(b["type"] == "text" for b in message["content"]):
                 message["content"][-1]["cache_control"] = mark

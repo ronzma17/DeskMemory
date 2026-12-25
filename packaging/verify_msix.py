@@ -19,7 +19,6 @@ METADATA = REQUIRED | {"appxsignature.p7x", "appxmetadata/codeintegrity.cat"}
 NS = {
     "appx": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
     "desktop": "http://schemas.microsoft.com/appx/manifest/desktop/windows10",
-    "desktop6": "http://schemas.microsoft.com/appx/manifest/desktop/windows10/6",
     "rescap": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities",
 }
 PRIVATE = {"key.recovery", "settings.json", "settings.json.enc", "settings.v1-backup.json",
@@ -91,11 +90,13 @@ def _check_manifest(raw, identity, version, members):
     for field in ("DisplayName", "PublisherDisplayName"):
         if doc.findtext("appx:Properties/appx:" + field, namespaces=NS) != identity[field]:
             raise ValueError(f"Manifest {field} mismatch")
-    # Keep encrypted history outside the package so uninstall does not remove it.
-    caps = {c.get("Name") for c in doc.findall("appx:Capabilities/rescap:Capability", NS)}
-    virtualization = doc.findtext("appx:Properties/desktop6:FileSystemWriteVirtualization", namespaces=NS)
-    if virtualization != "disabled" or not {"unvirtualizedResources", "runFullTrust"} <= caps:
-        raise ValueError("Missing desktop capabilities or persistent storage setting")
+    # Both settings need unvirtualizedResources, which the Store does not give apps like this one.
+    # The memory starts outside AppData instead (config.store_data_dir), so uninstalling keeps it.
+    caps = [c.get("Name") for c in doc.findall("appx:Capabilities/*", NS)]
+    if (caps != ["runFullTrust"] or doc.find("appx:Capabilities/rescap:Capability", NS) is None
+            or doc.find(".//{*}FileSystemWriteVirtualization") is not None
+            or doc.find(".//{*}RegistryWriteVirtualization") is not None):
+        raise ValueError("The Store package may only ask for runFullTrust")
     apps = doc.findall("appx:Applications/appx:Application", NS)
     if len(apps) != 1 or apps[0].get("Id") != "DeskMemory":
         raise ValueError("Unexpected application entry point")

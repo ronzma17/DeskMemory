@@ -63,10 +63,14 @@ def fullscreen_in_front() -> bool:
 # Steam also sells tools, and somebody works in those.
 GAME_FOLDERS = ("\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\xboxgames\\",
                 "\\gog galaxy\\games\\", "\\gog games\\", "\\ubisoft game launcher\\games\\", "\\ea games\\", "\\wegameapps\\")
-GAMES = {"league of legends.exe"}      # wherever it is installed, in a window too (its lobby is another program)
+GAMES = {"league of legends.exe"}      # wherever it is installed, in a window too
 # Windows' own list can have these in it, for a game in a web page or a stream.
 NOT_GAMES = {"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
-             "discord.exe", "obs64.exe", "vlc.exe", "steam.exe", "steamwebhelper.exe", "explorer.exe"}
+             "discord.exe", "obs64.exe", "vlc.exe", "steam.exe", "steamwebhelper.exe", "explorer.exe",
+             # 12-24: where somebody picks a game or waits for one. No title bar, in the folders above, or in Windows' list.
+             "leagueclient.exe", "leagueclientux.exe", "riot client.exe", "riotclientux.exe", "riotclientservices.exe",
+             "epicgameslauncher.exe", "battle.net.exe", "wegame.exe", "eadesktop.exe", "ubisoftconnect.exe", "upc.exe",
+             "galaxyclient.exe"}
 GAMES_KEY = r"System\GameConfigStore\Children"
 _games: tuple[float, frozenset] = (float("-inf"), frozenset())     # (when read, the programs)
 

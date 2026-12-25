@@ -28,7 +28,7 @@ OWN_KEY = {"most": 24_000, "short": 4_000}        # tokens, for an AI key of the
 QUESTION, ANSWER = 20_000, 60_000                 # characters of one message. Longer ones are pasted by accident
 NOT_HERE = "(Some of what was said before this message is not included. search_this_chat finds it.)"
 
-KEPT = ("file", "links", "recap", "window")       # what a turn holds for the AI only: the page doesn't get it
+KEPT = ("file", "links", "pages", "recap", "window")       # what a turn holds for the AI only: the page doesn't get it
 STOPPED = "[The user stopped this answer before it was finished.]"
 
 RECAP_TOKENS = 30_000                             # exchanges in one request for a summary (scope.MAX_RECAP with room to spare)
@@ -37,12 +37,34 @@ RECAP_QUESTION, RECAP_FILE, RECAP_ANSWER = 8_000, 6_000, 14_000
 
 def answered(turn: dict) -> str:
     """What the AI said in a turn, as far as it got. "" while there is no answer, or when it failed."""
-    said = str(turn.get("answer") or "")
+    said = "" if turn.get("from") else str(turn.get("answer") or "")       # "from": what another chat reports (team.py)
     return (said + "\n\n" + STOPPED).strip() if turn.get("stopped") else said
 
 
 def finished(turns: list[dict]) -> list[dict]:
-    return [t for t in turns if answered(t)]
+    """The exchanges with an answer. "reports": what other chats had come back with before the question."""
+    out, reports = [], []
+    for turn in turns:
+        if turn.get("from"):
+            reports = reports + [turn]
+        elif answered(turn):
+            out.append({**turn, "reports": reports} if reports else turn)
+            reports = []
+    return out
+
+
+def unheard(turns: list[dict]) -> list[dict]:
+    """What other chats have reported since the last answer."""
+    last = max((i for i, turn in enumerate(turns) if answered(turn)), default=-1)
+    return [turn for turn in turns[last + 1:] if turn.get("from")]
+
+
+def reported(reports: list[dict]) -> str:
+    """The way the AI gets that. The user sees the same words in the main chat, below their heading."""
+    said = [f"## {x['from']['title']} ({x['from']['chat']}): " + (
+        "waits for the user's answer" if x["from"].get("asks") else "couldn't be finished" if x["from"].get("failed") else "done")
+        + "\n" + str(x.get("answer") or "") for x in reports]
+    return "\n\n".join([scope.REPORTS, *said]) if said else ""
 
 
 def first_asked(turn: dict) -> str:
@@ -57,22 +79,23 @@ def _cut(text: str, size: int) -> str:
 
 
 def _words(turn: dict) -> list[str]:
-    """What was asked, the file that came with it, and the answer, without private numbers."""
+    """What was asked, the file that came with it, what other chats had reported, and the answer, without private numbers."""
     answer = hide(answered(turn))
     if not (turn.get("memory") or {}).get("general"):        # made without records: nothing to mask, only code to break
         answer = redact_for_ai(answer)
-    return [redact_for_ai(hide(str(turn.get("q") or ""))), str(turn.get("file") or ""), answer]
+    return [redact_for_ai(hide(str(turn.get("q") or ""))), str(turn.get("file") or ""),
+            redact_for_ai(hide(reported(turn.get("reports") or []))), answer]
 
 
 def exchange(turn: dict, most: int) -> list[dict]:
     """A question and its answer, the way the AI gets them. `most`: tokens for one exchange, however long."""
-    q, file, a = _words(turn)
-    texts = [_cut(q, QUESTION), file, _cut(a, ANSWER)]
+    q, file, reports, a = _words(turn)
+    texts = [_cut(q, QUESTION), file, reports, _cut(a, ANSWER)]
     size = sum(map(scope.tokens, texts))
     if size > most:
         texts = [_cut(text, len(text) * most // size) for text in texts]
-    return [{"role": "user", "parts": [{"text": text} for text in texts[:2] if text]},
-            {"role": "model", "parts": [{"text": texts[2] + activity_note(turn.get("memory") or {})}]}]
+    return [{"role": "user", "parts": [{"text": text} for text in texts[:-1] if text]},
+            {"role": "model", "parts": [{"text": texts[-1] + activity_note(turn.get("memory") or {})}]}]
 
 
 def _size(messages: list[dict]) -> int:
@@ -170,8 +193,8 @@ def to_summarize(turns: list[dict], short: int):
     before = turns[done]["recap"] if done >= 0 else ""
     rows, size = [], scope.tokens(before)
     for turn in rest[:end]:
-        q, file, a = _words(turn)
-        q = _cut(q, RECAP_QUESTION) + ("\n\n" + _cut(file, RECAP_FILE) if file else "")
+        q, *more, a = _words(turn)
+        q = "\n\n".join([_cut(q, RECAP_QUESTION), *(_cut(text, RECAP_FILE) for text in more if text)])
         a = _cut(a, RECAP_ANSWER)
         size += scope.tokens(q) + scope.tokens(a)
         if rows and size > RECAP_TOKENS:

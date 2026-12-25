@@ -70,7 +70,9 @@ the app. Only remember the gist? Ask AI in plain words.
   screenshots with AES-256-GCM. Windows DPAPI or macOS Keychain protects the
   local key. Other programs running as you may have access. The defaults are
   `%LOCALAPPDATA%\DeskMemory` on Windows and
-  `~/Library/Application Support/DeskMemory` on macOS. `DESKMEMORY_HOME`
+  `~/Library/Application Support/DeskMemory` on macOS. The Microsoft Store
+  version starts a new memory in `%USERPROFILE%\DeskMemory Data`, and carries
+  on with the Windows folder above if there is one. `DESKMEMORY_HOME`
   overrides the location. Clipboard history uses a separate encrypted database
   and stays out of DeskMemory backups. Opening Clipboard for the first time
   enables history and AI lookup. If you ask AI about copied items, matching

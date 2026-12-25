@@ -182,7 +182,9 @@ and the beginning of their answers are sent, after the same redaction as everyth
 |---|---|---|
 | `RELAY_ASSISTANT` | `1` | `0` turns all of this off, and memory and automatic search with it |
 | `RELAY_AUTO_MODELS` | `{"pro": "claude-sonnet-5-6", "max": "claude-opus-5-6"}` | who answers on Auto |
-| `RELAY_THINKING` | Haiku high, Sonnet and Opus 5.6 medium | `{"claude-opus-5-6": "high"}` lets it think longer |
+| `RELAY_THINKING` | Haiku high, Sonnet and Opus 5.6 medium | `{"claude-opus-5-6": "high"}` lets it think longer. A chat in a project can have a setting of its own |
 | `RELAY_LIVE` | `1` | `0`: an answer or a summary reaches the app when all of it is there |
+| `RELAY_PROJECTS` | `1` | `0`: no answers in [projects](PROJECTS.md). Their chats say so and can be moved out |
+| `RELAY_TEAM` | `1` | `0`: the main chat of a project can't give work to other chats. Everything else in projects goes on |
 | `RELAY_CHAT_TOKENS` | `96000,24000` | how much of a chat, for Max and for everyone else. `0`: the last eight exchanges |
 | `RELAY_MEMORY_USD` | `2` | what memory, summaries and titles may cost us for one Max account and month. A quarter of it for Pro, a twentieth for the others |

@@ -55,6 +55,7 @@ def app(tmp_path, monkeypatch):
     api.ai, api.account = ai, account
     yield api
     api.memory.close()
+    api.team.close()
     store.close()
 
 
