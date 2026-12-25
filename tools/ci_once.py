@@ -710,5 +710,148 @@ def second(part):
         account(exe, small)
 
 
+def hide(result, stays):
+    """Close the window. Its program ends, or (with "stay") only hides it."""
+    if not stays:
+        return close_windows(result)
+    for h in result["windows"]:
+        win32gui.PostMessage(h, 0x10, 0, 0)
+    t = time.monotonic()
+    while any(win32gui.IsWindow(h) and win32gui.IsWindowVisible(h) for h in result["windows"]) and time.monotonic() - t < 6:
+        time.sleep(.01)
+    CLOSING.append((round((time.monotonic() - t) * 1000), 0))
+    time.sleep(2)
+
+
+def everything(app, label):
+    """All of our programs and the browser engine's, also those whose starter has ended."""
+    rows, total = [], 0
+    known = {p.pid: ("tray" if n == "tray" else "ours") for n, p in app.family()}
+    for p in psutil.process_iter(["name"]):
+        n = p.info["name"] or ""
+        if n.lower() in ("msedgewebview2.exe", "deskmemory.exe") or p.pid in known:
+            try:
+                m = p.memory_full_info().uss / 1e6
+                line = p.cmdline()
+                kind = next((x.split("=")[1] for x in line if x.startswith("--type=")), "")
+                rows.append(f"{'tray' if known.get(p.pid) == 'tray' else n.split('.')[0]} {kind} {m:.0f}".replace("  ", " "))
+                total += m
+            except psutil.Error:
+                pass
+    say(f"   => memory, {label}: {total:.0f} MB in {len(rows)} programs: {'; '.join(rows)}")
+    return round(total)
+
+
+def third(part):
+    exe = Path(sys.argv[1]) / "DeskMemory.exe"
+    mode = win32api.EnumDisplaySettings(None, -1)
+    mode.PelsWidth, mode.PelsHeight = 1920, 1080
+    say("1920x1080:", win32api.ChangeDisplaySettings(mode, 0), "| cores:", psutil.cpu_count(), "| memory:", round(psutil.virtual_memory().total / 1e9), "GB")
+    from deskmemory import config
+    from urllib.parse import urlsplit
+    hosts = Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
+    with hosts.open("a") as f:
+        f.write(f"\n127.0.0.1 {urlsplit(config.DEFAULT_RELAY).hostname}\n")
+    plain = TEMP / "small"
+    history(plain, 1800)
+    (plain / "ui").mkdir(exist_ok=True)
+    clip = TEMP / "small-clip"
+    shutil.copytree(plain, clip)
+    clips(clip)
+    base = "me,import,shared,filter"
+    kinds = {"as it is now": "", "small fixes, ends at once": base + ",quit", "kept ready, only hides": base + ",spare,first,stay",
+             "kept ready, only hides, little memory": base + ",spare,first,stay,low"}
+
+    def fresh(name, source, flags):
+        data = TEMP / ("t-" + "".join(c if c.isalnum() else "-" for c in name))
+        shutil.copytree(source, data)
+        return data, App([str(exe)], data, DM_FAST=(flags + ",log").lstrip(","))
+
+    def speed(name, flags):
+        stays = "stay" in flags
+        data, app = fresh(name, clip, flags)
+        row = {}
+        rows = []
+        for n in range(2):
+            r = watch(f"first start {n + 1}", app.start, 14, ours, quiet=1.5)
+            rows.append(r)
+            time.sleep(2)
+            hide(r, stays)
+            if n == 0:
+                app.quit()
+        row["first start"] = [r["settled"] for r in rows]
+        time.sleep(8)
+        for what, trigger, count in (("from the tray", app.ring, 5), ("by the icon", app.icon, 3)):
+            rows = []
+            for n in range(count):
+                r = watch(f"{what} {n + 1}", trigger, 7, ours, quiet=1.3, picture=n == 1)
+                if n < 2:
+                    say("      ", steps(data, r["wall"]))
+                rows.append(r)
+                hide(r, stays)
+                time.sleep(2.5)
+            row[what] = med(rows, "settled")
+            row[what + ", visible"] = med(rows, "visible")
+        if stays:
+            time.sleep(100)
+            r = watch("from the tray, after 100 s of rest", app.ring, 7, ours, quiet=1.3)
+            row["after 100 s of rest"] = (r["visible"], r["settled"])
+            hide(r, stays)
+        for gap in (.3, 1.2):
+            seen = []
+            for n in range(2):
+                a = watch(f"open, to close it again ({gap})", app.ring, 7, ours, quiet=.6)
+                for h in a["windows"]:
+                    win32gui.PostMessage(h, 0x10, 0, 0)
+                time.sleep(gap)
+                r = watch(f"open again {gap} s after closing", app.ring, 6, ours, quiet=1.3)
+                seen.append(r["settled"] if r["visible"] is not None else "nothing")
+                hide(r if r["windows"] else a, stays)
+                time.sleep(3.5)
+            row[f"again after {gap} s"] = seen
+        rows = []
+        for n in range(3):
+            r = watch(f"quick search {n + 1}", lambda: press(ord("M"), 0x12), 6, ours, quiet=1.3, picture=n == 1)
+            rows.append(r)
+            hide(r, stays)
+            time.sleep(2.5)
+        row["quick search"] = med(rows, "settled")
+        app.quit()
+        say("   left behind:", leftovers(), [p.info["name"] for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == "msedgewebview2.exe"])
+        return row
+
+    def memory(name, flags, source, clipboard):
+        stays = "stay" in flags
+        label = name + (", clipboard on" if clipboard else ", clipboard off")
+        data, app = fresh(label, source, flags)
+        r = watch("first start", app.start, 14, ours, quiet=1.5)
+        time.sleep(3)
+        hide(r, stays)
+        time.sleep(18)
+        row = {"closed": everything(app, "window closed, 20 s")}
+        r = watch("from the tray", app.ring, 7, ours, quiet=1.3)
+        time.sleep(4)
+        row["open"] = everything(app, "window open")
+        hide(r, stays)
+        app.idle("window closed", 20)
+        time.sleep(15)
+        row["closed, later"] = everything(app, "window closed, 35 s")
+        app.quit()
+        return row
+    table = {}
+    if part == "windows":
+        for name, flags in kinds.items():
+            session(f"{name} [{flags or 'nothing'}]", lambda: table.__setitem__(name, speed(name, flags)))
+    else:
+        for source, clipboard in ((plain, False), (clip, True)):
+            for name, flags in kinds.items():
+                if "small" not in name:
+                    session(f"memory: {name}, clipboard {'on' if clipboard else 'off'}",
+                            lambda: table.__setitem__(name + (", clipboard on" if clipboard else ", clipboard off"), memory(name, flags, source, clipboard)))
+    say("######## compared")
+    for name, row in table.items():
+        say(f"   => {name}: {row}")
+
+
 if __name__ == "__main__":
-    second(sys.argv[2]) if sys.argv[2] in ("windows", "rest") else main()
+    third(sys.argv[2])

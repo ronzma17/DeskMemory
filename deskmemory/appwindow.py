@@ -62,6 +62,9 @@ class AppWindow:
             self.spare = (fast.MacSpare if sys.platform == "darwin" else fast.Spare)(self._start, url)
 
     def show(self, url: str, *, panel_signal: str = "", mode: str = "full") -> None:
+        if self.gone is not None and self.gone.proc is self.proc and self.proc.poll() is None and not self.gone.visible():
+            self.gone.go(url, mode)
+            return
         if self.proc and self.proc.poll() is None:     # still open (or still starting up:
             bring_to_front(self.proc.pid)              # a window takes ~1 s to appear)
             return                                     # never a second window
@@ -875,6 +878,8 @@ def run_window(url: str, data_dir: Path) -> int:
         WindowModes(data_dir).listen(bridge._window)
         show_when_ready(bridge._window)
         bridge._window.events.before_show += lambda: fast.log(data_dir, "window: made")
+        if "quit" in fast.ON:
+            bridge._window.events.closed += lambda: os._exit(0)
         bridge._window.events.loaded += lambda: (fast.keep_folder(), fast.log(data_dir, "window: page loaded"))
         if sys.platform == "darwin":
             from .mac_native import style_window

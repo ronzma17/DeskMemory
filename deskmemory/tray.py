@@ -656,6 +656,10 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
     try:
         old = window.proc
         spare = getattr(window, "spare", None)
+        hidden = getattr(window, "gone", None)
+        if hidden is not None and hidden.proc is old and old is not None and old.poll() is None and not hidden.visible():
+            window.show(url, mode=mode)
+            return False
         window.show(url, mode=mode) if spare else window.show(url)
         opened = window.proc is not None and window.proc is not old
         if spare and opened and spare.url and mode == "mini":

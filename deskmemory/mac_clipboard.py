@@ -374,7 +374,6 @@ def show_panel(url, data_dir):
                 wanted[0:1] = b"0"
                 turn_to(False)
             elif action == "ready":
-                from . import fast
                 fast.log(data_dir, "panel: page ready")
                 if fallback.isValid():
                     fallback.invalidate()

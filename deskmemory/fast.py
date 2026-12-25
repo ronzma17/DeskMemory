@@ -109,10 +109,16 @@ class Spare:
 
         import win32event
         self.box.seek(0)
-        self.box.write(f"{mode} {url}".encode().ljust(4096, b"\0"))
+        self.box.write(f"{mode} {url}".encode().ljust(3900, b"\0"))
+        self.box[4000:4001] = b"1"
         ctypes.windll.user32.AllowSetForegroundWindow(self.proc.pid)
         win32event.SetEvent(self.event)
         return self.proc
+
+
+    def visible(self):
+        """With "stay": closing the window only hides it, and its page is loaded again for the next time."""
+        return "stay" not in ON or self.box[4000:4001] == b"1"
 
 
 def _on_form(window, work):
@@ -178,17 +184,39 @@ def run_spare(url, data_dir):
         form.Show()
         form.Activate()
 
+    again, kept = threading.Event(), {"url": url}
+
+    def closing():
+        if "stay" not in ON:
+            return None
+        window.native.Hide()
+        box[4000:4001] = b"0"
+        again.set()
+        return False
+    window.events.closing += closing
+
     def wait():
+        show_once()
+        while "stay" in ON:
+            again.wait()
+            again.clear()
+            window.events.loaded.clear()
+            kept["url"] = kept["url"] or bridge._url
+            window.load_url(kept["url"] + "&spare=1")
+            show_once(first=False)
+
+    def show_once(first=True):
+        url = kept["url"]
         window.events.loaded.wait(30)
         keep_folder()
         _memory(window, True)
         log(data_dir, "spare: ready", "with the page" if url else "empty")
         if win32event.WaitForMultipleObjects([parent, go], False, win32event.INFINITE) == win32event.WAIT_OBJECT_0:
-            return window.destroy()
-        mode, target = bytes(box[:]).rstrip(b"\0").decode().split(" ", 1)
+            os._exit(0)
+        mode, target = bytes(box[:3900]).rstrip(b"\0").decode().split(" ", 1)
         log(data_dir, "spare: go")
-        if not a.only_window(data_dir):
-            return window.destroy()
+        if first and not a.only_window(data_dir):
+            os._exit(0)
         bridge._url = target
         _memory(window, False)
         if url and mode == "mini":           # the bar only: not the whole window first
@@ -211,8 +239,9 @@ def run_spare(url, data_dir):
                     log(data_dir, "spare: page loaded, shown")
             window.events.loaded += show
             window.load_url(target)
-        WindowModes(data_dir).listen(window)
-        a.watch_for_hangs(data_dir)
+        if first:
+            WindowModes(data_dir).listen(window)
+            a.watch_for_hangs(data_dir)
     threading.Thread(target=wait, daemon=True, name="spare").start()
     fewer_detours()
     webview.start(gui="edgechromium", private_mode=True, icon=a.icon_file(data_dir), **storage(data_dir))
@@ -222,6 +251,9 @@ def run_spare(url, data_dir):
 # ---- the same on a Mac: a helper that is ready waits for a line on its standard input (closed: the tray is gone) ----
 
 class MacSpare:
+    def visible(self):
+        return True
+
     def __init__(self, start, url=""):
         self.url = url
         self.proc = start({SPARE: "pipe", "DESKMEMORY_UI_URL": url}, stdin=-1)
