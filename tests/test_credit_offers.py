@@ -1,5 +1,6 @@
-"""Credit packs cost the same wherever the app, the website and the AI name them, and what the server charges."""
+"""Credit packs and the free reset are the same wherever the app, the website and the AI name them, and on the server."""
 import re
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -42,3 +43,22 @@ def test_packs_and_automatic_reload(monkeypatch):
         assert [named(x, unit, price) for x in lines] == [packs, reload]
     facts = " ".join(memory_scope.PRODUCT_FACTS.split())
     assert named(facts[facts.index("can buy extra Credits"):], "", r"for \$(\d+)") == packs and "at 40% off" in facts
+
+
+def test_the_free_reset(monkeypatch):
+    for name in ("RELAY_PLANS", "RELAY_ADMINS", "RELAY_COMPED"):
+        monkeypatch.delenv(name, raising=False)
+    now, most = time.time(), []
+    for plan, size in (("pro", None), ("max", 100), ("max", 200), ("max", 500)):
+        member = {"plan": plan, "paid_plan": plan, "max_size": size, "why": "paid", "credit_version": 2,
+                  "invoice_start": now - 60, "invoice_end": now + 30 * 86400, "until": now + 31 * 86400}
+        most.append(relay.plan_of("a@example.com", member)["reset_most"])
+    assert most == [2500, 25000, 50000, 125000] and relay.RESET_MONTHS == 3
+    terms = (ROOT / "site/terms.html").read_text(encoding="utf8").splitlines()
+    for start, months in (("gets one free reset", "three months"), ("获赠一次免费重置", "三个月"), ("獲贈一次免費重設", "三個月")):
+        line, = (x for x in terms if start in x)
+        assert [int(n.replace(",", "")) for n in re.findall(r"\d+,\d+", line)] == most and months in line
+    plans = (ROOT / "site/plans.js").read_text(encoding="utf8")
+    for words in ("any time within 3 months", "3 个月内可把用掉的点数补回来", "3 個月內可把用掉的點數補回來"):
+        assert plans.count(words) == 1
+    assert "one free reset per account, valid 3 months" in " ".join(memory_scope.PRODUCT_FACTS.split())

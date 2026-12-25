@@ -53,6 +53,7 @@ const DeskPlans = (() => {
       [
         "Everything in Free, plus <b>AI chat and automatic summaries</b>",
         "<b>New Credits every week</b> for more questions and follow-ups.",
+        "<b>One free reset</b> when you subscribe. Get back the Credits you’ve used, any time within 3 months.",
         "<b>Only remember the gist?</b> Ask AI to find the answer and check the screenshots and files it cites.",
         "<b>Up to 6 AI updates a day</b> for summaries, weekly reports and to-do checks. No Credits used.",
         "Unlock more Claude and Gemini models. <b>Auto</b> picks one for each question."
@@ -72,6 +73,7 @@ const DeskPlans = (() => {
       ["Ultra-fast file transfers with iPhone", "Included", "Included", "Included"],
       ["Ask and Chat", "1,000 free Credits · 30 days", "New Credits every week", "{times} times the Credits of Pro"],
       ["Credits reset", "—", "Every week", "{Resets}"],
+      ["Free reset", "—", "1 when you subscribe", "1 when you subscribe"],
       ["AI updates", "Up to 2/day for 30 days", "Up to 6/day", "Up to {updates}/day"],
       ["Auto model selection", "Usually Haiku 5.5", "Usually Claude Sonnet 5.6", "Usually Claude Opus 5.6"],
       ["Manual selection", "Haiku 5.5, Flash-Lite and Sonnet 5.6", "Free models plus Gemini 3.8 Flash and Gemini 4 Carbon", "Pro models plus Claude Opus 5.6"],
@@ -85,6 +87,7 @@ const DeskPlans = (() => {
       "<b>Credits.</b> Ask and Chat share Credits. Usage depends on the model and how much it reads and writes. On Auto in the desktop app, a question without the web takes about 2 to 3 Credits with the gift, 10 to 35 with Pro and 15 to 80 with Max. Longer chats take more. Claude 5.6 models need desktop 1.0.7 or later. On Auto, the iPhone app and earlier versions use Haiku, Gemini 3.8 Flash or Gemini 4 Carbon. Pro Credits reset every week. Max Credits reset {resets}. On monthly and yearly plans this counts from your subscription date and time (UTC). The last week or two weeks of a month may be a few days longer, until your next monthly date. Unused plan Credits do not roll over. The exact amounts are in the Terms and under Usage. Members whose Credits reset monthly keep that for as long as they renew the same plan and billing cycle.",
       "<b>Web.</b> On desktop 1.0.7 and later, the AI goes online when a question needs it. A search with usable sources costs 20 Credits, two cost 40. A web page costs 5. AI use for the answer is added. Without usable sources, only actual use is charged. Versions 1.0.2 to 1.0.6 charge 20 Credits per distinct search query, including AI use. Earlier versions use the rate shown in the app.",
       "<b>Low balance.</b> On desktop 1.0.2 and later, the current step pauses until you have enough Credits. After your Credits reset or you buy more, choose Continue once your balance is verified.",
+      "<b>Free reset.</b> A new Pro or Max subscription, or an upgrade to a bigger plan, brings one free reset per account. Use it within 3 months on desktop, in Settings > Subscription. You get back the plan Credits you’ve used since the last reset, half a month’s at most. Your next reset date stays the same. Renewals and extra Credits don’t bring one.",
       "<b>AI updates.</b> Daily summaries, weekly reports and to-do checks share a daily run limit and budget. Long inputs can exhaust the budget sooner. Earlier gifts and uninterrupted renewals on the same plan and cycle keep their limits. New limits apply when you resubscribe or change plans or billing cycles. Adding Credits does not raise these limits.",
       { app: "<b>Welcome gift.</b> After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. ",
         web: "<b>Free Gift.</b> After 10 minutes of use, new users can sign in and click the gift icon in the app to claim 1,000 free Credits. ",
@@ -136,6 +139,7 @@ const DeskPlans = (() => {
       [
         "包含免费版全部功能，解锁 <b>AI 聊天与自动整理</b>",
         "<b>每周都有新点数</b>，提问和聊天共用",
+        "<b>订阅就送 1 次免费重置</b>，3 个月内可把用掉的点数补回来",
         "<b>只记得个大概？</b> AI 快速查记录、找答案，还能点开相关截图和文件核对",
         "<b>AI 整理每天最多 6 次</b>，小结、周报和待办检查共享，不扣点数",
         "解锁更多 Claude 和 Gemini 模型，由 AI 根据问题<b>智能匹配</b>"
@@ -155,6 +159,7 @@ const DeskPlans = (() => {
       ["iPhone 超快速文件传输", "包含", "包含", "包含"],
       ["问 AI 和聊天", "赠送 1,000 点，领取后 30 天有效", "每周都有新点数", "Pro 的 {times} 倍点数"],
       ["点数重置", "—", "每周", "{Resets}"],
+      ["免费重置", "—", "订阅就送 1 次", "订阅就送 1 次"],
       ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 {updates} 次"],
       ["智能选择模型", "优先用 Haiku 5.5", "优先用 Claude Sonnet 5.6", "优先用 Claude Opus 5.6"],
       ["手动选择模型", "可选 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免费版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
@@ -168,6 +173,7 @@ const DeskPlans = (() => {
       "<b>点数怎么算？</b> 问 AI 和聊天共用点数。用的模型不同、阅读的资料长短不同，每次花的点数也不同。桌面版的自动模式下，一次不联网的提问，礼包大约 2 到 3 点，Pro 大约 10 到 35 点，Max 大约 15 到 80 点，对话越长越多。Claude 5.6 模型需要桌面版 1.0.7 或更高版本。iPhone 版和更早的版本在自动模式下用 Haiku、Gemini 3.8 Flash 或 Gemini 4 Carbon。Pro 的点数每周重置，Max 的点数{resets}重置。月付和年付都从订阅日期和时间（UTC）算起。每个月的最后一周（或两周）可能长几天，到下个月的订阅日才重置。没用完的不累计。具体点数见使用条款和「用量」。原来每月重置的会员，按原套餐和付费周期续费时不变。",
       "<b>联网</b> 桌面版 1.0.7 起，AI 需要时会自动上网。有可用来源的搜索每次 20 点，两次共 40 点。打开一个网页 5 点。AI 回答的用量另计。没有可用来源时只按实际用量扣点。1.0.2 至 1.0.6 版按不同搜索词计费，每个 20 点，已含 AI 用量。更早版本按应用内显示的价格计费。",
       "<b>点数不足</b> 桌面版 1.0.2 起，余额不足时会暂停当前步骤。等点数重置或一次性加购，确认余额足够后点击「继续」。",
+      "<b>免费重置</b> 新订阅 Pro 或 Max，或升级到更高的套餐，每个账号送 1 次。3 个月内可以在桌面版的「设置 → 订阅」里使用，把上次重置后用掉的套餐点数补回来，最多补回半个月的量。下次重置日期不变。续费和加购点数不赠送。",
       "<b>AI 整理</b> 每日小结、周报和待办检查共用每日次数与预算。内容越多，越可能先用完预算。此前已领取的礼包和同周期的原套餐续费保留原额度。重新订阅、换套餐或更改付费周期后适用新额度。加购点数不增加整理额度。",
       { app: "<b>新人如何领取？</b> 新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。",
         web: "<b>新人礼包</b> 新用户累计使用满 10 分钟，登录后可在应用内点击礼物图标领取 1,000 点，领取后 30 天有效。",
@@ -219,6 +225,7 @@ const DeskPlans = (() => {
       [
         "包含免費版全部功能，解鎖 <b>AI 聊天與自動整理</b>",
         "<b>每週都有新點數</b>，提問和聊天共用",
+        "<b>訂閱就送 1 次免費重設</b>，3 個月內可把用掉的點數補回來",
         "<b>只記得個大概？</b> AI 快速查記錄、找答案，還能點開相關截圖和檔案核對",
         "<b>AI 整理每天最多 6 次</b>，摘要、週報和待辦檢查共用，不扣點數",
         "解鎖更多 Claude 和 Gemini 模型，由 AI 根據問題<b>智慧匹配</b>"
@@ -238,6 +245,7 @@ const DeskPlans = (() => {
       ["iPhone 超快速檔案傳輸", "包含", "包含", "包含"],
       ["問 AI 和聊天", "贈送 1,000 點，領取後 30 天有效", "每週都有新點數", "Pro 的 {times} 倍點數"],
       ["點數重設", "—", "每週", "{Resets}"],
+      ["免費重設", "—", "訂閱就送 1 次", "訂閱就送 1 次"],
       ["AI 整理", "前 30 天每天最多 2 次", "每天最多 6 次", "每天最多 {updates} 次"],
       ["智慧選擇模型", "優先用 Haiku 5.5", "優先用 Claude Sonnet 5.6", "優先用 Claude Opus 5.6"],
       ["手動選擇模型", "可選 Haiku 5.5、Flash-Lite、Sonnet 5.6", "免費版模型，另加 Gemini 3.8 Flash 和 Gemini 4 Carbon", "全部 Pro 模型，另加 Claude Opus 5.6"],
@@ -251,6 +259,7 @@ const DeskPlans = (() => {
       "<b>點數怎麼算？</b> 問 AI 和聊天共用點數。用的模型不同、閱讀的資料長短不同，每次花的點數也不同。桌面版的自動模式下，一次不聯網的提問，禮包大約 2 到 3 點，Pro 大約 10 到 35 點，Max 大約 15 到 80 點，對話越長越多。Claude 5.6 模型需要桌面版 1.0.7 或更新版本。iPhone 版和更早的版本在自動模式下用 Haiku、Gemini 3.8 Flash 或 Gemini 4 Carbon。Pro 的點數每週重設，Max 的點數{resets}重設。月付和年付都從訂閱日期和時間（UTC）算起。每個月的最後一週（或兩週）可能長幾天，到下個月的訂閱日才重設。沒用完的不累計。具體點數見使用條款和「用量」。原本每月重設的會員，依原方案和付款週期續訂時不變。",
       "<b>聯網</b> 桌面版 1.0.7 起，AI 需要時會自動上網。有可用來源的搜尋每次 20 點，兩次共 40 點。打開一個網頁 5 點。AI 回答的用量另計。沒有可用來源時只依實際用量扣點。1.0.2 至 1.0.6 版依不同搜尋詞計費，每個 20 點，已含 AI 用量。更早版本依應用程式內顯示的價格計費。",
       "<b>點數不足</b> 桌面版 1.0.2 起，餘額不足時會暫停目前的步驟。等點數重設或一次加購，確認餘額足夠後點選「繼續」。",
+      "<b>免費重設</b> 新訂閱 Pro 或 Max，或升級到更高的方案，每個帳號送 1 次。3 個月內可以在桌面版的「設定 → 訂閱」裡使用，把上次重設後用掉的方案點數補回來，最多補回半個月的量。下次重設日期不變。續訂和加購點數不贈送。",
       "<b>AI 整理</b> 每日小結、週報和待辦檢查共用每日次數與預算。內容越多，越可能先用完預算。先前已領取的禮包和同週期的原方案續訂保留原額度。重新訂閱、變更方案或付款週期後適用新額度。加購點數不會增加整理額度。",
       { app: "<b>新人如何領取？</b> 新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。",
         web: "<b>新人禮包</b> 新用戶累計使用滿 10 分鐘，登入後可在應用程式內點選禮物圖示領取 1,000 點，領取後 30 天有效。",
