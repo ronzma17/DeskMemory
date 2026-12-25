@@ -240,11 +240,11 @@ def test_a_change_to_yearly_starts_a_whole_year(run):
     run.server["RELAY_PRO_PORTAL_CONFIG"] = "bpc_gone"                  # nothing to change, and no reason to stop
     pages["bpc_max"]["features"]["subscription_update"]["enabled"] = False
     said, _ = run("beta", "--make")
-    assert "whole year" not in said and pages["bpc_pro"] == before["bpc_pro"]
+    assert "starts a whole year" not in said and pages["bpc_pro"] == before["bpc_pro"]
     pages["bpc_max"]["features"]["subscription_update"]["enabled"] = True
     run.server["RELAY_PRO_PORTAL_CONFIG"] = "bpc_pro"
     said, _ = run("beta", "--make")
-    assert said.count("  made     portal") == said.count("whole year") == 2
+    assert said.count("  made     portal") == said.count("starts a whole year") == 2
     assert {row["features"]["subscription_update"].pop("billing_cycle_anchor") for row in pages.values()} == {"now"}
     assert {kind: pages[kind] for kind in before} == before             # and nothing else
 
@@ -321,27 +321,40 @@ def test_stops_at_what_was_changed_by_hand(run):
 
 
 def test_says_what_the_account_does(run, monkeypatch):
+    def member(n, mode, every, status="active", cents=None, **more):
+        price = {"month": 10000, "year": 106800}[every]
+        return {"id": f"sub_{n}", "status": status, "billing_mode": {"type": mode}, "cancel_at": None, "cancel_at_period_end": False,
+                "items": {"data": [{"price": {"unit_amount": price, "recurring": {"interval": every}}}]},
+                "latest_invoice": {"lines": {"data": [{"amount": -300}, {"amount": cents or price}]}}, **more}
+
     rows = run.stripe.rows
-    rows["subscriptions"] = {str(n): {"id": str(n), "status": status, "billing_mode": {"type": mode}} for n, (mode, status) in
-                             enumerate([("classic", "canceled"), ("flexible", "active"), ("flexible", "active")])}
+    rows["subscriptions"] = {row["id"]: row for row in (
+        member(1, "flexible", "month"), member(2, "classic", "month", "canceled", cancel_at=9), member(3, "flexible", "month", cancel_at=9),
+        member(4, "classic", "year", cancel_at=9, cancel_at_period_end=True), member(5, "flexible", "year"),
+        member(6, "flexible", "year", cents=97900), member(7, "flexible", "year", "past_due", cents=10000))}
     rows["webhook_endpoints"] = {
         "1": {"id": "1", "status": "enabled", "api_version": None, "enabled_events": sorted(tool.EVENTS - {"charge.refunded"})},
         "2": {"id": "2", "status": "disabled", "api_version": "2025-08-27.basil", "enabled_events": ["*"]}}
-    said, _ = run("beta")
-    for line in ("RELAY_PRO_PORTAL_CONFIG: create_prorations, at the end of the period: shortening_interval",
-                 "Subscriptions so far: 1 classic canceled, 2 flexible active",
-                 "Events: enabled, API version of the account, MISSING charge.refunded",
-                 "Events: disabled, API version 2025-08-27.basil, nothing is missing"):
-        assert line + "\n" in said
-    # A restricted key may not be allowed to read those
+    facts = ["RELAY_PRO_PORTAL_CONFIG: create_prorations, billing cycle unchanged, at the end of the period: shortening_interval",
+             "RELAY_MAX_PORTAL_CONFIG: create_prorations, billing cycle unchanged, at the end of the period: shortening_interval",
+             "Subscriptions so far: 1 classic monthly canceled, 1 classic yearly active, 2 flexible monthly active, "
+             "2 flexible yearly active, 1 flexible yearly past_due",
+             "Yearly, but the last invoice isn't for a whole year: 2", "Won't renew, and only cancel_at says so: 1",
+             "Events: enabled, API version of the account, MISSING charge.refunded",
+             "Events: disabled, API version 2025-08-27.basil, nothing is missing"]
+    assert "\n".join(facts) + "\n" in run("beta")[0]
+    assert run("beta", "--facts")[0].splitlines() == ["Stripe sandbox", *facts] and not run.stripe.made
+    # A restricted key may not be allowed to read one of them
     known = run.stripe.call
 
     def call(method, path, form=None, **more):
         return sys.exit("Stripe said 403: not allowed") if path == "subscriptions" else known(method, path, form, **more)
 
     monkeypatch.setattr(tool, "call", call)
+    assert run("beta", "--facts")[0].splitlines() == [
+        "Stripe sandbox", *facts[:2], "This can't be read with this key. Stripe said 403: not allowed", *facts[5:]]
     said, value = run("beta", "--make")
-    assert "The rest can't be read with this key. Stripe said 403: not allowed" in said and value
+    assert "billing cycle now" in said and value
 
 
 def test_needs_the_right_key_and_the_former_links(run):

@@ -5,6 +5,7 @@ pages for the former prices too. Run it in Cloud Shell, from the root of the rep
     python3 -m server.tools.stripe_plans beta          # what is there and what isn't. Changes nothing
     python3 -m server.tools.stripe_plans beta --make   # makes what is missing in the sandbox
     python3 -m server.tools.stripe_plans live --make   # the same in the live account
+    python3 -m server.tools.stripe_plans live --facts  # only how the account bills its members. Changes nothing
 
 It reads the Stripe key and the links sold so far from the Cloud Run service. A new link copies the settings of the one
 that sells the same kind of thing now. At the end it says how this account bills and what it tells the server, and prints
@@ -105,6 +106,13 @@ def pages(path, **more) -> list:
         rows += page["data"]
         if not page.get("has_more"):
             return rows
+
+
+def part_of_a_year(sub) -> bool:
+    """Whether it renews yearly, but no line of its last invoice has the price of a year."""
+    price = sub["items"]["data"][0]["price"]
+    lines = ((sub.get("latest_invoice") or {}).get("lines") or {}).get("data") or []
+    return price["recurring"]["interval"] == "year" and price["unit_amount"] not in [line["amount"] for line in lines]
 
 
 def dollars(cents):
@@ -305,29 +313,47 @@ class Setup:
         return {**out, "RELAY_CREDIT_PACKS": packs, "RELAY_CREDIT_RELOAD": "on", "RELAY_STRIPE_LINKS": self.known}
 
     def facts(self):
-        """What only this account can say. It explains what members see, and nothing here stops the rest."""
-        for row in self.portals:
+        """What only this account can say. It explains what members see. What the key may not read is left out."""
+        for part in (self.plan_changes, self.subscriptions, self.events):
+            try:
+                part()
+            except SystemExit as error:
+                print(f"This can't be read with this key. {error}")
+
+    def plan_changes(self):
+        for row in pages("billing_portal/configurations", active="true"):
             names = [name for name, value in self.settings.items() if value == row["id"] and name in READ]
             if names:
                 now = row["features"]["subscription_update"]
                 later = [one["type"] for one in (now.get("schedule_at_period_end") or {}).get("conditions") or []]
-                print(f"{' and '.join(names)}: {now.get('proration_behavior')}, at the end of the period: "
-                      + (", ".join(later) or "nothing"))
-        try:
-            kinds = Counter(((row.get("billing_mode") or {}).get("type"), row["status"]) for row in pages("subscriptions", status="all"))
-            print("Subscriptions so far: " + (", ".join(f"{n} {mode} {status}" for (mode, status), n in kinds.items()) or "none"))
-            for row in pages("webhook_endpoints"):
-                missing = [] if "*" in row["enabled_events"] else sorted(EVENTS - set(row["enabled_events"]))
-                print(f"Events: {row['status']}, API version {row.get('api_version') or 'of the account'}, "
-                      + ("MISSING " + ", ".join(missing) if missing else "nothing is missing"))
-        except SystemExit as error:
-            print(f"The rest can't be read with this key. {error}")
+                print(f"{' and '.join(names)}: {now.get('proration_behavior')}, billing cycle "
+                      f"{now.get('billing_cycle_anchor') or 'unchanged'}, at the end of the period: {', '.join(later) or 'nothing'}")
+
+    def subscriptions(self):
+        """Counts only. A server from before 12-25 doesn't recognize the last two."""
+        rows = pages("subscriptions", status="all", **{"expand[]": "data.latest_invoice"})
+        kinds = Counter(((row.get("billing_mode") or {}).get("type"), row["items"]["data"][0]["price"]["recurring"]["interval"],
+                         row["status"]) for row in rows)
+        print("Subscriptions so far: " + (", ".join(f"{n} {mode} {every}ly {status}" for (mode, every, status), n
+                                                    in sorted(kinds.items(), key=str)) or "none"))
+        alive = [row for row in rows if row["status"] not in ("canceled", "incomplete_expired")]
+        print(f"Yearly, but the last invoice isn't for a whole year: {sum(map(part_of_a_year, alive))}")
+        print("Won't renew, and only cancel_at says so: "
+              + str(sum(bool(row["cancel_at"] and not row["cancel_at_period_end"]) for row in alive)))
+
+    def events(self):
+        for row in pages("webhook_endpoints"):
+            missing = [] if "*" in row["enabled_events"] else sorted(EVENTS - set(row["enabled_events"]))
+            print(f"Events: {row['status']}, API version {row.get('api_version') or 'of the account'}, "
+                  + ("MISSING " + ", ".join(missing) if missing else "nothing is missing"))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="stripe_plans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("where", choices=SERVICES)
-    ap.add_argument("--make", action="store_true", help="make what is missing")
+    how = ap.add_mutually_exclusive_group()
+    how.add_argument("--make", action="store_true", help="make what is missing")
+    how.add_argument("--facts", action="store_true", help="only say how the account bills its members")
     args = ap.parse_args(argv)
     project, name, mode = SERVICES[args.where]
     settings = service_settings(project, name)
@@ -341,6 +367,8 @@ def main(argv=None):
               "Subscriptions, Customers and PaymentMethods: Read. If this stops with 403, put a key that may make "
               "products in STRIPE_SECRET_KEY for this run.")
     setup = Setup(settings, mode, args.make)
+    if args.facts:
+        return setup.facts()
     out = setup.run()
     print()
     for what in ("pro", "max"):
