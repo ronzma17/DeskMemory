@@ -7355,7 +7355,7 @@ function watchTitles(cid) {
     for (const c of chatList) {
       if (!titles.get(c.id) || titles.get(c.id) === c.title) continue;
       c.title = titles.get(c.id);
-      const shown = document.querySelector(`.chi[data-id="${CSS.escape(c.id)}"] b.ellip`);
+      const shown = document.querySelector(`.chi[data-id="${CSS.escape(c.id)}"]:not(.pjmain) b.ellip`);
       if (shown?.lastChild) shown.lastChild.nodeValue = c.title;       // in place: you may be typing below
     }
     // Right after sending, the question may not have arrived yet.
@@ -7574,7 +7574,7 @@ function stepWhat(s) {
   return words ? localPrice(`“${words}”`, `「${words}」`) : from === to ? from : !to ? localPrice(`since ${from}`, `${from}起`) :
     !from ? localPrice(`until ${to}`, `到 ${to}`) : `${from} – ${to}`;
 }
-const stepWords = (all, and) => (" " + all.filter(Boolean).join(and)).trimEnd().replace(/ 「/g, "「").replace(/」 /g, "」");
+const stepWords = (all, and) => (" " + [...new Set(all.filter(Boolean))].join(and)).trimEnd().replace(/ 「/g, "「").replace(/」 /g, "」");
 function stepLine({tool, rows}) {
   const labels = {
     search_screen: ["Searched screen history", "查了屏幕记录", "查了螢幕記錄"],

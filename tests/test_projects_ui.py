@@ -3,6 +3,7 @@ import json
 import re
 import time
 from contextlib import contextmanager
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -110,6 +111,20 @@ def test_a_project_from_nothing_to_its_first_answers(browser, tmp_path, monkeypa
         card = page.locator(".pjcard")
         expect(card).to_contain_text("Autumn fair")
         expect(card).to_contain_text("1 chat · 1 file")
+
+
+def test_the_main_chat_keeps_its_name(browser, tmp_path, monkeypatch):
+    """The AI gives every chat a title, a moment after its first question. This one is still called the main chat."""
+    with _app(browser, tmp_path, monkeypatch) as (page, api, ai):
+        _make(page)
+        answered = Event()
+        titles = SimpleNamespace(remember=lambda body: answered.wait(20) and {"titles": ["Three booths"] * len(body["chats"])})
+        api.memory.connect = lambda asked: (titles, FEATURES)
+        _ask(page, "Who is cheapest?")
+        page.wait_for_function("() => chatList.some(c => c.title === 'Who is cheapest?')")
+        answered.set()
+        page.wait_for_function("() => chatList.some(c => c.title === 'Three booths')")
+        expect(page.locator(".pjmain b")).to_have_text("Main chat")
 
 
 def test_what_is_set_for_one_chat(browser, tmp_path, monkeypatch):

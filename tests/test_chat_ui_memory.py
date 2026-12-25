@@ -123,6 +123,10 @@ def test_the_steps_fold_into_a_button_under_the_answer(browser, tmp_path):
         page.evaluate("() => { LANG = 'en'; }")
         answered(STEPS[:1])
         playwright.expect(chat.get_by_role("button", name="Took 1 step", exact=True)).to_be_visible()
+        # what is the same in one line is said once
+        answered([{"tool": "search_past_chats", "round": 1, "chat": chat} for chat in ("Main chat", "Main chat", "Offers", "Main chat")])
+        chat.get_by_role("button", name="Took 1 step").click()
+        playwright.expect(chat.locator(".steps li")).to_have_text(["Looked through earlier chats “Main chat”, “Offers”"])
         # the web and memories have a button that says more
         answered([STEPS[-2], NOW, {"tool": "recall_memories", "round": 1, "query": "food", "found": 2}])
         assert not chat.locator("[data-drew]").count()
