@@ -32,7 +32,6 @@ def desk(browser, tmp_path, monkeypatch, mails, pages):  # noqa: F811
         page.evaluate("me.features = ['assistant','stop','auto_web']; me.web = {searches:5, pages:5}; fillModels(); window.opened = []; openExternal = (url) => { opened.push(url); }; 0")
         page.relay, page.api, page.pages, page.servers = relay, api, pages, servers
         yield page
-        api.memory.close()
 
 
 def settings(page, lang="en"):
