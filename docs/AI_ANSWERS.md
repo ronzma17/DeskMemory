@@ -81,6 +81,36 @@ What it costs:
 A server without `stop` in `features` can't do any of this. The app then only stops waiting: the answer is charged as
 a whole, and additions become the next question.
 
+## Words appear while the AI writes them
+
+An answer, the summary of a day and the weekly report are on the page as they are written. This costs nothing extra.
+
+A server with `live` in `features` takes `"live": true` with a question. It then sends lines on the way, and the reply
+as always at the end:
+
+| Line | |
+|---|---|
+| `{"live": {"title": "Looking at Tuesday"}}` | what Claude is thinking about, in its own words. Gemini doesn't say |
+| `{"live": {"now": "writing"}}` | the first word is there |
+| `{"live": {"text": "On Tues"}}` | the next words |
+| `{"live": {"again": true}}` | what came before is not the answer: the AI looks something up after all, or another model takes over |
+
+An error can no longer be in the status line then, so the reply says it: `{"status": 503, ...}`.
+
+Words that are on the page can't be taken back. So the server says only that the AI is writing if the balance might
+not cover the answer, which would then be held until there are more Credits.
+
+In the app, a `Draft` (`draft.py`) collects the words of one request. The page asks for them a few times a second:
+`/api/chat/progress` has the whole answer so far as `text`, `/api/summary/progress` has `summary`, or `done` and
+`next`. They are cleaned like the finished answer: private numbers are masked, citations that lead nowhere are left
+out. `tidy` closes bold and code that are still open, and leaves out half a link or a table without its second line.
+A summary comes as JSON, and `diary.so_far` reads what is there of it.
+
+The finished answer replaces all of that. If an answer is stopped, the words that were on the page stay.
+
+A server without `live` sends everything at the end. An answer or a summary then comes out bit by bit on the page once
+it is there, in 2.5 seconds at most. So does an answer that was held.
+
 ## When the user has to choose
 
 Often there are several good ways to go on, and only the user knows which one suits them: what kind of trip, which
@@ -145,5 +175,6 @@ and the beginning of their answers are sent, after the same redaction as everyth
 | `RELAY_ASSISTANT` | `1` | `0` turns all of this off, and memory and automatic search with it |
 | `RELAY_AUTO_MODELS` | `{"pro": "claude-sonnet-5-6", "max": "claude-opus-5-6"}` | who answers on Auto |
 | `RELAY_THINKING` | Haiku high, Sonnet and Opus 5.6 medium | `{"claude-opus-5-6": "high"}` lets it think longer |
+| `RELAY_LIVE` | `1` | `0`: an answer or a summary reaches the app when all of it is there |
 | `RELAY_CHAT_TOKENS` | `96000,24000` | how much of a chat, for Max and for everyone else. `0`: the last eight exchanges |
 | `RELAY_MEMORY_USD` | `2` | what memory, summaries and titles may cost us for one Max account and month. A quarter of it for Pro, a twentieth for the others |
