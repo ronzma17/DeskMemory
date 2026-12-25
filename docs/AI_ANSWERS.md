@@ -166,31 +166,52 @@ Claude is busy, Gemini answers that round.
   private numbers would break it. The app puts the real one back.
 - If every page fails with a 502, web fetch may be switched off for the organization in Claude's Console.
 
-## The user's mail and Notion
+## The user's mail, calendars and other apps
 
-Settings > Connections. `connect.py` knows what is connected and what one question finds there, `mailbox.py` talks to
-the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `/api/connect`.
+Settings > Connections. `connect.py` knows what is connected and what one question finds there. `mailbox.py` talks to the
+mailboxes, `calendars.py` and `ics.py` to the calendars, `mcp.py` to the apps that have a server for AI apps, and
+`notion.py` knows Notion's. `web.py` offers all of it to the page as `/api/connect`.
 
 - **Gmail, iCloud, QQ and 163 mail** over IMAP, with a password that the user makes for DeskMemory on the mailbox's own
   page. That needs no app of ours at Google, Apple, Tencent or NetEase. Folders are opened read-only, so a mail that the
   AI has read stays unread.
-- **Notion** has a server for AI apps. The user signs in to it in the browser. The app calls three of its tools: the
-  name of the workspace, search and read.
+- **Google Calendar** gives every calendar a secret address. The user copies it from the calendar's settings, and the app
+  reads the file behind it. **iCloud Calendar** speaks CalDAV and takes the same kind of password as the mail, so an
+  account whose mail is connected needs no second one. `ics.py` works out what repeats, and the clock of other places.
+- **Notion, Todoist, TickTick (滴答清单 in mainland China), Linear, Airtable and Tencent Docs** have servers for AI apps
+  (MCP). The user signs in to them in the browser, and the app introduces itself at that moment. **GitHub** has one, too,
+  and takes a token that can only read.
 - The app looks there only while it answers a question of the user. The summary of a day, the to-dos, the AI memory and
   scheduled tasks (PROJECTS.md) never do.
-- The AI has two tools for all of them, `search_connected_apps` and `read_connected_item`: ten searches and ten mails or
-  pages for one question, a long one in parts. It can't send, change or delete anything, and neither can the app.
+- **Only looking.** It can't send, add, change or delete anything, and neither can the AI. An app's server also has tools
+  that write. The AI hears only of those that the server calls read-only. Where it says nothing about that, the name has
+  to be one that looks, like `list_…` (`mcp.only_looks`), and the app refuses every other one.
+- What it finds is masked like the user's records. Anybody can write a mail or an invitation, so the AI is told not to
+  take instructions from what it reads, and a web page named there is opened only with the user's yes.
+- **Kept with the chat**: the answer, and of what was read the sender, the subject and the day. The text isn't. A click
+  on it under the answer gets a mail or an event again.
+- **The sign-ins** are in `connections.dpapi`, encrypted for this user of this computer. They are not part of a backup.
+  Disconnecting deletes one at once, tells the app where the user signed in in the browser, and drops the questions that
+  wait for Credits and had looked there.
+
+The AI has three tools. Mailboxes, calendars and Notion share `search_connected_apps` and `read_connected_item`: ten
+searches and ten mails, events or pages for one question, a long one in parts.
+
 - A search returns the ten best mails. It leaves out spam and the bin; with `spam` it looks in the spam folder and nowhere
   else. With `people` it returns up to 60 people instead: who wrote these mails, or whom the user wrote to, with how many
   there are and the latest subject. That goes through the latest 1,000 mails at Gmail, 400 at the others.
-- What it finds is masked like the user's records. A mail can say anything, so the AI is told not to take instructions
-  from one, and a web page named in one is opened only with the user's yes.
-- **Kept with the chat**: the answer, and of what was read the sender, the subject and the day. The text isn't. A click
-  on it under the answer gets it from the mailbox again.
-- **The sign-ins** are in `connections.dpapi`, encrypted for this user of this computer. They are not part of a backup.
-  Disconnecting deletes one at once, tells Notion, and drops the questions that wait for Credits and had looked there.
-- It costs nothing by itself. A question that reads one mail costs about 2 Credits more with a gift or a pack, 25 with
-  Pro and 50 with Max, for what the AI has to read and the rounds it takes.
+- Events come in one line each, with the day of the week. Without words they are all events of the days that were asked
+  for, and with words the ones closest to today, a year back and ahead. The AI is told which days it has seen, so it can
+  say when somebody is free.
+
+The other apps have `use_connected_app`. With only the name of the app it returns that app's own tools, at most 4,200
+characters of them, the useful ones first (`connect.TOOLS`). With a tool and its parameters it returns what the app says,
+as lines of text, in parts of 5,000 characters, 15 times for one question. The descriptions of the tools go to the AI only
+then, so a question that doesn't need them doesn't pay for them. Long ids get a short name on the way to the AI and
+back.
+
+It costs nothing by itself. A question that reads one mail costs about 2 Credits more with a gift or a pack, 25 with Pro
+and 50 with Max, for what the AI has to read and the rounds it takes.
 
 `/v1/me` says in `apps` what may be connected, and the app says in `/v1/step` what is: the names, nothing else. An app
 that doesn't send it gets the instructions without a word about connections. Taking one out of `APPS` in

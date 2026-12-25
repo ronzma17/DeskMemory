@@ -18,7 +18,7 @@ chat it has named gets a job. That is a row of its own in project_items:
     at      since when it waits. after, tries: when it may be tried again, and how often it went wrong
 
 "timed" in a turn, or in what was added to one: it comes from the main chat's answer to a scheduled task. The AI looks in
-the user's mail and Notion only when they ask something themselves (asked).
+the user's connected apps only when they ask something themselves (asked).
 
 While it waits, its question is in the chat already, as a turn with "waits". One thread (Team) moves the jobs on. It
 goes only by what the chats say in the database: whatever comes in between, the app closing or the connection or the
