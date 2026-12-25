@@ -60,6 +60,15 @@ The first-year target alone may reduce a higher allowance as far as 30 MB per da
 - This cannot be undone, so Settings asks first when there are key images already. Going back to Original only affects pictures kept from then on.
 - An automatic Drive backup leaves the originals of a cleanup in the last two days for a later run, so that each picture goes up once. **Back up now** sends everything.
 
+## Earlier memories
+
+A restore, or a merge with the memory of the account, swaps in a new data folder. The one from before stays next to it as `<data folder>.before-restore-<date>-<time>`, a full copy that is as big as the memory itself.
+
+- **Settings → Storage** lists these folders with their size. Deleting one asks who you are, the same way as deleting screenshots.
+- A folder put aside by this version holds `put-aside.json`. It is deleted 14 days later, but only once DeskMemory has run on three different days since. Folders from older versions have no such file and stay until the user deletes them. So does a memory that was put aside because it couldn't be opened.
+- **Delete memory** deletes all of them as well.
+- Deleting first renames the folder to `….deleting`, in one step, then empties it in the background. What an interruption leaves behind goes at the next hourly check. A folder with a file that is open in another program can't be renamed on Windows, and stays as it is.
+
 ## Text database
 
 The encrypted database stores every distinct line of text once, and which lines each screenshot shows. A screenshot shares nearly all of its 130 to 200 lines with the one before, so most of what it used to store was repetition. No text is dropped, and there is nothing to choose.

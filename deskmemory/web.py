@@ -2907,6 +2907,23 @@ class Api:
         self._storage = (time.time(), r)
         return r
 
+    def storage_earlier(self, body: dict | None = None) -> dict:
+        """12-26: the memories from before a restore or a merge, beside the data folder (restore.py).
+        {"id", "ticket"} deletes one: it may hold screenshots that are nowhere else, so it asks for the PIN."""
+        from . import restore
+        if body is not None:
+            if body.get("id") not in {x["id"] for x in restore.earlier(self.data_dir)}:
+                raise ValueError("id")
+            self._use_ticket(body.get("ticket"))
+            try:
+                restore.drop_earlier(self.data_dir, body["id"])
+            except OSError:
+                return {"error": "in_use"}
+            finally:
+                self._storage = None              # the drive has more room soon
+                threading.Thread(target=restore.clear_dropped, args=(self.data_dir,), name="earlier", daemon=True).start()
+        return {"earlier": restore.earlier(self.data_dir)}
+
     # ---- one-click clean-up (12-09): old full screenshots become a few small key ones ----------
     def _keeps(self) -> list[int]:
         k = self._settings().keep_screenshots_days or 7
@@ -3248,7 +3265,13 @@ class Api:
         files = self._gone_files(paths)
         if body.get("all"):
             import shutil
+            from . import restore
             shutil.rmtree(self.data_dir / "opened", ignore_errors=True)
+            try:
+                restore.drop_earlier(self.data_dir)       # 12-26: what was there before a restore is this memory too
+            except OSError:
+                print("[forget] an earlier memory is in use: it goes within the hour")
+            threading.Thread(target=restore.clear_dropped, args=(self.data_dir,), name="earlier", daemon=True).start()
         print(f"[forget] deleted {screens} screens, {files} pictures")
         return {"deleted": screens, "pictures": files}
 
@@ -5835,6 +5858,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.favs_set(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
+                if url.path == "/api/storage/earlier":
+                    return self._json(api.storage_earlier(body))
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
                 if url.path == "/api/forget/ticket":
@@ -6015,6 +6040,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage())
                 if url.path == "/api/storage/progress":
                     return self._json(api.clean_status())
+                if url.path == "/api/storage/earlier":
+                    return self._json(api.storage_earlier())
                 if url.path == "/api/storage/plan":
                     return self._json(api.storage_plan(int(qs.get("keep", ["0"])[0]), float(qs.get("at", ["0"])[0])))
                 if url.path == "/api/search":

@@ -329,6 +329,7 @@ STOPPED = {
 
 
 REMIND_SEC = 30
+EARLIER_SEC = 3600       # how often to look for an earlier memory that may go (restore.py)
 MEETING_WORDS = ("zoom meeting", "zoom 会议", "zoom 會議", "meeting | microsoft teams", "会议 | microsoft teams", "google meet", "腾讯会议", "webex")
 
 
@@ -1031,6 +1032,21 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 print(f"[tray] reminders: {e}")
                 st = None
 
+    def earlier_memories() -> None:
+        """12-26: the memory from before a restore goes after two weeks (restore.tidy_earlier). Not in
+        the recorder: it has to go while recording is paused too."""
+        from . import restore
+        while not control.stop.wait(EARLIER_SEC):
+            try:
+                if busy_now():           # thousands of files: not during a game or a talk
+                    continue
+                with busy.background():
+                    gone = restore.tidy_earlier(cfg.data_dir)
+                if gone:
+                    print(f"[restore] deleted what was put aside on {', '.join(gone)}")
+            except Exception as e:      # never let this stop the tray
+                print(f"[tray] earlier memories: {type(e).__name__}")
+
     def setup(icon) -> None:
         icon.visible = True
         if show_event is not True:
@@ -1048,6 +1064,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             return
         gate.refresh()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
+        threading.Thread(target=earlier_memories, name="earlier", daemon=True).start()
         from . import hotkey
         if sys.platform in ("win32","darwin"):
             try:
