@@ -25,8 +25,8 @@ WHICH = {"question": "18 or 36 square metres?", "options": [{"label": "18, a cor
 
 
 class AI:
-    """says(words in the question, reply, ...): a text, a tool (its name, what it gets, the words before), an error, or an
-    Event to wait for first."""
+    """says(words in the question, reply, ...): a text, a tool (its name, what it gets, the words before), an error, an
+    Event to wait for first, or a list of both: a text that is written bit by bit."""
 
     def __init__(self):
         self.said, self.seen, self.lock = [], [], threading.Lock()
@@ -47,6 +47,14 @@ class AI:
             assert provider.live.do(lambda: reply.wait(20))
         if isinstance(reply, Exception):
             raise reply
+        if isinstance(reply, list):
+            provider.on_live({"now": "writing"})
+            for piece in reply:
+                if isinstance(piece, str):
+                    provider.on_live({"text": piece})
+                else:
+                    assert provider.live.do(lambda: piece.wait(20))
+            reply = "".join(x for x in reply if isinstance(x, str))
         if isinstance(reply, str):
             return {"role": "model", "parts": [{"text": reply}]}
         return {"role": "model", "parts": [*({"text": x} for x in reply[2:]), {"functionCall": {"name": reply[0], "args": reply[1]}}]}
@@ -74,7 +82,7 @@ def _fair(browser, tmp_path, monkeypatch, lang="en", **about):  # noqa: F811
         try:
             yield SimpleNamespace(page=page, api=api, ai=ai, account=account, id=fair["id"], main=fair["main"])
         finally:
-            for reply in [x for _, replies in ai.said for x in replies if isinstance(x, threading.Event)]:
+            for reply in [y for _, replies in ai.said for x in replies for y in (x if isinstance(x, list) else [x]) if isinstance(y, threading.Event)]:
                 reply.set()
             api.memory.close()
             api.team.close()
@@ -253,6 +261,27 @@ def test_what_the_user_adds_and_reads_there(browser, tmp_path, monkeypatch):  # 
         expect(page.locator(".pjteam")).to_have_count(0)
         expect(page.locator(".pjreport .meta")).to_contain_text("“Booth builders” is done")
         expect(page.locator(".pjreport button")).to_have_count(0)
+
+
+def test_what_one_of_them_writes_can_be_followed(browser, tmp_path, monkeypatch):  # noqa: F811
+    """As in any other chat. Only the line that says that it needs the user is never seen."""
+    with _fair(browser, tmp_path, monkeypatch) as app:
+        page, waits = app.page, [threading.Event(), threading.Event()]
+        offers = "There are **two** good offers. Muster & Holz builds with wood and asks for 42,000 yuan. Fangyuan builds with metal and asks for 39,000."
+        app.ai.says("Compare the offers", [offers, waits[0], " Which one do you want?\n\n[ask]\n", waits[1]])
+        _give(app, PLAN[:1])
+        page.click(".pjteam button")
+        live = page.locator("#chatScroll .answer.live")
+        expect(live).to_have_text(offers.replace("*", ""))
+        waits[0].set()
+        expect(live).to_have_text(offers.replace("*", "") + " Which one do you want?")
+        waits[1].set()
+        expect(live).to_have_count(0)
+        expect(page.locator("#chatScroll .answer")).to_have_text(offers.replace("*", "") + " Which one do you want?")
+        expect(page.locator(".chatlist .chgrp")).to_have_text("Needs your reply1")
+        page.click(".pjmain .cht")
+        expect(page.locator(".pjreport .answer")).to_contain_text("Which one do you want?")
+        assert "[ask]" not in page.locator("#chatScroll").inner_text()
 
 
 def test_the_credits_run_out(browser, tmp_path, monkeypatch):  # noqa: F811

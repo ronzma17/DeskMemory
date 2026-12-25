@@ -135,6 +135,7 @@ class Plan:
     smart: bool = False
     expanded_cost: dict[int, int] = field(default_factory=dict)
     bytes_kept: int = 0                                                # native bytes or legacy JPEG estimate
+    damaged: set[int] = field(default_factory=set)                     # can't be read: they stay as they are
 
     def empty(self) -> bool:
         return not (self.to_keyframe or self.to_drop or self.old_captures or self.old_events)
@@ -155,13 +156,15 @@ def _media_revision(path):
 
 
 def _expanded_size(key, src, preview_costs):
-    """Reuse only the measured byte count across choices in one desktop preview."""
+    """Reuse only the measured byte count across choices in one desktop preview. None if it's damaged."""
     revision = _media_revision(src) if preview_costs is not None else None
     if revision and src in preview_costs:
         previous, anchor, base_revision, size = preview_costs[src]
         if previous == revision and base_revision == _media_revision(anchor):
             return size
 
+    if delta.damaged(key, src):
+        return None
     raw = decrypt_bytes(key, src.read_bytes())
     # Use the authenticated filename, not a possibly stale database reference.
     # A detached image can already be a standalone WebP with the old suffix.
@@ -174,7 +177,8 @@ def _expanded_size(key, src, preview_costs):
     return size
 
 
-def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float("-inf"), preview_costs=None):
+def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float("-inf"), preview_costs=None,
+                check=False):
     """Score a complete local day even if only the morning is old enough.
 
     The remainder stays untouched until due. Subtract keys already retained on
@@ -194,7 +198,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
         if not any(ts < cutoff and not is_keyframe_path(rel) for _, ts, rel, *_ in batch):
             continue
         remaining = key_mb * budget.MB
-        candidates, due, pixels = [], {}, {}
+        candidates, due, pixels, files = [], {}, {}, {}
         for cid, ts, rel, app, title, dhash, w, h in batch:
             path = managed_media(data_dir, rel)
             cost = budget.allocated(path)
@@ -234,21 +238,37 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
                     continue
                 due[cid] = (rel, size)
             candidates.append((cid, ts, app, title, dhash, cost))
+            files[cid] = path
             if type(w) is int and type(h) is int and min(w, h) > 0:
                 pixels[cid] = w * h
         if not due:
             continue
-        chosen = keyframes.select(store.conn, candidates, max(0, remaining), pixels=pixels)
-        if not chosen and remaining == key_mb * budget.MB:
-            # No previous keys and nothing fits. Preserve a representative
-            # rather than removing a whole day's pictures.
-            chosen = {min(candidates, key=lambda row: row[5])[0]}
+        sizes = {}                                    # of the ones opened. None: damaged
+        while candidates:
+            chosen = keyframes.select(store.conn, candidates, max(0, remaining), pixels=pixels)
+            if not chosen and remaining == key_mb * budget.MB:
+                # No previous keys and nothing fits. Preserve a representative
+                # rather than removing a whole day's pictures.
+                chosen = {min(candidates, key=lambda row: row[5])[0]}
+            for cid in chosen - sizes.keys():
+                if cid in due and due[cid][0].endswith(".dmd.enc"):
+                    sizes[cid] = _expanded_size(store.key, files[cid], preview_costs)
+                elif check:
+                    sizes[cid] = None if delta.damaged(store.key, files[cid]) else 0
+            bad = {cid for cid in chosen if sizes.get(cid, 0) is None}
+            if not bad:
+                break
+            # They stay as they are. Choose again without them: no picture may
+            # go because one that can't be read any more shows the same.
+            plan.damaged |= bad
+            candidates = [row for row in candidates if row[0] not in bad]
+            for cid in bad & due.keys():
+                plan.bytes_now -= due.pop(cid)[1]
         patch_room = remaining - sum(cost for cid, *_, cost in candidates
                                      if cid in chosen and not due.get(cid, ("",))[0].endswith(".dmd.enc"))
         for cid, (rel, size) in due.items():
             if cid in chosen and rel.endswith(".dmd.enc"):
-                src = managed_media(data_dir, rel)
-                size = _expanded_size(store.key, src, preview_costs)
+                size = sizes[cid]
                 actual = SMALL_COST if small else budget._round(size)
                 plan.expanded_cost[cid] = actual
                 if actual > patch_room and (len(chosen) > 1 or remaining != key_mb * budget.MB):
@@ -304,7 +324,10 @@ def preview_recent(store, data_dir, s, now=None):
 
 
 def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=True, key_mb=None,
-              preview_costs=None) -> Plan:
+              preview_costs=None, check=False) -> Plan:
+    """What to keep and what to remove. check (12-24), for a plan that will be carried out: open the
+    pictures worth keeping first. A power cut can leave one that will never be read again. That one
+    stays as it is and another one is kept instead. It used to stop every clean-up, for good."""
     now = now or time.time()
     plan = Plan(smart=getattr(s, "smart_storage", False))
     plan.width = max(320, getattr(s, "keyframe_width", THUMB_WIDTH) or THUMB_WIDTH)
@@ -326,7 +349,7 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
     if s.keep_screenshots_days and plan.smart:
         if key_mb is None:
             key_mb = budget.project_for_store(store, data_dir, s, auto_every(store))["effective_key_mb"]
-        _smart_days(store, data_dir, s, now, starred, plan, key_mb, preview_costs=preview_costs)
+        _smart_days(store, data_dir, s, now, starred, plan, key_mb, preview_costs=preview_costs, check=check)
     elif s.keep_screenshots_days:
         cutoff = now - s.keep_screenshots_days * DAY
         last_key: dict[tuple, float] = {}   # (app, title) -> ts of its last key screenshot
@@ -376,7 +399,30 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
         for table in ("file_events", "web_visits", "web_downloads"):
             plan.old_events += store.conn.execute(
                 f"SELECT COUNT(*) FROM {table} WHERE ts < ?", (cutoff,)).fetchone()[0]
+    if check:
+        _keep_needed(store, data_dir, plan)
+        if plan.damaged:
+            print(f"[keep] {len(plan.damaged)} damaged screenshots stay as they are")
     return plan
+
+
+def _keep_needed(store, data_dir: Path, plan: Plan) -> None:
+    """Before a screenshot goes, the patches on it that stay become pictures of their own. With a damaged
+    one that can't be done, so neither of the two goes, and everything else does."""
+    going, old = {cid for cid, _ in plan.to_keyframe + plan.to_drop}, set(plan.old_captures)
+    pictures, texts = set(), set()
+    for child, base, rel in store.conn.execute(
+            "SELECT r.child, r.base, c.image_path FROM shot_refs r JOIN captures c ON c.id=r.child"):
+        if child in going or not (base in going or base in old and child not in old):
+            continue
+        if rel.endswith(".dmd.enc") and delta.damaged(store.key, managed_media(data_dir, rel)):
+            plan.damaged.add(child)
+            pictures.add(base)
+            if child not in old:
+                texts.add(base)
+    plan.to_keyframe = [row for row in plan.to_keyframe if row[0] not in pictures]
+    plan.to_drop = [row for row in plan.to_drop if row[0] not in pictures]
+    plan.old_captures = [cid for cid in plan.old_captures if cid not in texts]
 
 
 def make_keyframe(key: bytes, src: Path, width: int = THUMB_WIDTH) -> tuple[Path, int]:
@@ -740,7 +786,7 @@ def run(store, data_dir: Path, s, now: float | None = None, quiet=None, guard=No
     quiet (12-10): a context manager held around the compaction (the recorder pauses)."""
     from . import jobs
     with jobs.heavy("upkeep"):
-        plan = make_plan(store, data_dir, s, now)
+        plan = make_plan(store, data_dir, s, now, check=True)
         result = apply_plan(store, data_dir, plan, guard=guard)
         if guard:
             guard()

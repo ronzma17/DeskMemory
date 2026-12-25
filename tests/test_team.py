@@ -629,6 +629,16 @@ def test_the_page_looks_again_until_the_main_chat_has_heard_of_an_answer(app):
     assert not app.team.works() and turns(app, app.main)[-1]["from"]["chat"] == chat
 
 
+def test_a_result_that_asks_something():
+    """What the user should say to it is never left out."""
+    long = "选木石展示。\n\n| 公司 | 报价 |\n|---|---|\n| 木石展示 | 42,000 |\n\n" + "很长。" * 400
+    asked = "按哪个面积算？\n\n- 18 平方米\n- 36 平方米"
+    for end in (asked, "把图纸发给我。"):
+        turn = {"answer": f"{long}\n\n{end}", "asks": True}
+        assert team.told(turn) == f"选木石展示。\n\n{end}" and team.wanted(turn) == end
+    assert team.told({"answer": asked, "asks": True}) == asked and team.told({"answer": f"{long}\n\n{asked}"}) == "选木石展示。"
+
+
 def test_the_beginning_of_a_result():
     assert team.lead("## 结论\n\n选木石展示。\n\n## 细节\n\n" + "很长。" * 400) == "## 结论\n\n选木石展示。"
     assert team.lead("选木石展示。\n\n```py\nx = 1\n```") == "选木石展示。"

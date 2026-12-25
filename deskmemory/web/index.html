@@ -1320,6 +1320,7 @@
   .chatWait { display:inline-block; padding:10px 15px;
     max-width:100%; box-sizing:border-box; border-radius:14px; border:1px solid var(--line);
     background:linear-gradient(110deg,#ea87bc18,#948bff10),var(--panel); }
+  .chatWait[hidden] { display:none; }
   .chatWait .now { display:flex; align-items:center; gap:14px; }
   .chatWait .now > div { min-width:0; overflow-wrap:anywhere; font-size:13.5px; line-height:1.5; }
   .chatWait .dots { --tb:20px; margin:0; flex:none; gap:2px; }
@@ -7546,6 +7547,7 @@ function chatWaitText(stage) {
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
+    writing: ["Writing the answer", "正在写回答", "正在寫回答"],
     stopping: ["Stopping", "正在停止", "正在停止"]
   };
   return localPrice(...(labels[stage] || labels.prepare));
@@ -7624,9 +7626,11 @@ function confirmWeb(box, cid, ask) {
 function watchChatWait(cid) {
   const box = document.querySelector("#chatScroll .chatWait");
   if (!box) return;
-  const list = box.querySelector(".steps"), start = Number(box.dataset.start);
+  const list = box.querySelector(".steps"), start = Number(box.dataset.start), line = box.parentNode;
   const put = (what, html) => { const el = box.querySelector(what); if (el.was !== html) el.innerHTML = el.was = html; };
-  let {stage = "", did = []} = thread.find(x => x.pending) || {}, fetching = false;     // drawn anew: it goes on where it was
+  let {stage = "", did = [], title = "", text = ""} = thread.find(x => x.pending) || {};       // drawn anew: it goes on where it was
+  let whole = drawnAnswer({answer:text}), size = whole.textContent.length, shown = size, pace = 0, words;
+  let due = 0, asked = false, fetching = false;
   const current = () => box.isConnected && page === "chats" && cid === chatId;
   function paint(first) {
     const sc = $("chatScroll"), tall = sc.scrollHeight, atEnd = tall - sc.scrollTop - sc.clientHeight < 30;
@@ -7638,29 +7642,59 @@ function watchChatWait(cid) {
       list.children[i].was = html;
       if (!old && !first) list.children[i].classList.add("fadein");
     });
-    put(".waitLabel", chatWaitText(now));
+    put(".waitLabel", title && /^re(quest|view)$/.test(now) ? esc(title) : chatWaitText(now));
     put(".waitWords", now === "stopping" ? "" : stepWords(did.filter(s => s.on).map(stepWhat), localPrice(", ", "、")));
-    if (atEnd && sc.scrollHeight !== tall) sc.scrollTop = sc.scrollHeight;
+    if (atEnd && sc.scrollHeight !== tall) moveChat(sc, sc.scrollHeight);
   }
-  function tick() {
-    if (!current()) { clearInterval(timer); return; }
-    if (document.hidden) return;
-    paint();
-    if (fetching) return;
+  // Once the AI writes its answer, the words take the bubble's place. They come in lumps and are let out evenly.
+  // A short text waits: the AI may only be saying what it looks up next.
+  function write() {
+    if (stopping[cid] || !words && text.replace(/[\u3000-\u9fff\uff00-\uffef]/g, "123").length < 120) return;
+    shown = Math.min(size, shown + pace);
+    if (words?.whole === whole && words.shown === shown) return;
+    const sc = $("chatScroll"), keep = !lookedAway(sc) && inView(line), atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 30;
+    if (!words) {
+      line.style.minHeight = line.offsetHeight + "px";                    // what is below stays where it is
+      box.insertAdjacentHTML("afterend", `<div class="answer live"></div>`);
+      words = box.nextElementSibling;
+      words.onclick = e => { const a = e.target.closest("a[data-id]"); if (a) openViewer(+a.dataset.id); };
+    }
+    box.hidden = !!text;
+    if (text) { Object.assign(words, {whole, shown}); redraw(words, upTo(whole, shown)); }
+    else { words.remove(); words = null; line.style.minHeight = ""; }
+    if (keep) follow(); else if (atEnd) sc.scrollTop = sc.scrollHeight;
+  }
+  function look() {
     fetching = true;
     api("/api/chat/progress?id="+encodeURIComponent(cid)).then(next => {
-      if (!current()) return;
-      if (next?.stage) stage = next.stage;
-      if (next?.did) did = next.did;
       const wait = thread.find(x => x.pending);
-      if (wait) Object.assign(wait, {stage, did});
-      if (wait && next?.taken > (wait.taken || 0)) { wait.taken = next.taken; paintLine(); }
-      confirmWeb(box, cid, next?.confirm);
-      paint();
+      if (!current() || !wait || !next?.stage) return;
+      const before = text;
+      ({stage, did = [], title = "", text = ""} = next);
+      if (CJK.test(wait.q) && !CJK.test(title)) title = "";               // not in the language of the question
+      text = text.replace(/\n?.*\u2060$/, "");                            // a line in bold, or a title? (tidy in draft.py)
+      Object.assign(wait, {stage, did, title, text});
+      if (text !== before) { whole = drawnAnswer({answer:text}); size = whole.textContent.length; }
+      if (!asked || calm() || shown > size) shown = size;
+      asked = true;
+      pace = (size - shown) / 12;                                         // 0.4 s for what has come: until then there is more
+      if (stage === "writing") due = performance.now() + 250;
+      if (next.taken > (wait.taken || 0)) { wait.taken = next.taken; paintLine(); }
+      confirmWeb(box, cid, next.confirm);
+      paint(); write();
     }).catch(()=>{}).finally(()=>{ fetching = false; });
   }
-  paint(true);
-  const timer = setInterval(tick, 500);
+  function tick() {
+    if (!box.isConnected) { clearInterval(timer); return; }
+    if (!current() || document.hidden) return;                             // you may be back before this page is gone
+    write();
+    if (performance.now() < due) return;
+    due = performance.now() + 500;
+    paint();
+    if (!fetching) look();
+  }
+  paint(true); write();
+  const timer = setInterval(tick, 33);
   tick();
 }
 // A saved turn only carries a reference to the encrypted desktop checkpoint.
@@ -7830,7 +7864,7 @@ function turnHtml(x, k) {
       ${picOr(s, 240, "thumb", false, 6) || `<div class="noimg">${t("textOnly")}</div>`}
       <div style="margin-top:6px">#${s.id} · ${fmt(s.ts)}</div><div class="ellip">${app(s.app)} — ${esc(s.title)}</div></div>`).join("");
 
-  const stopped = x.stopped ? chatStopped() + " · " : "", points = `<span data-cost>${turnCost(x)}</span>`;
+  const points = `<span data-cost>${turnCost(x)}</span>`;
   if (x.stopped && !x.answer) return mine + `<div class="bot" data-k="${k}"><div class="drewOn">${drewOn(x)}</div>
       <div class="meta">${chatStopped()}${points}</div><div class="memNoted" role="status">${memNoted(x)}</div></div>`;
   return mine + `<div class="bot" data-k="${k}">
@@ -7839,7 +7873,7 @@ function turnHtml(x, k) {
       <div class="after"><div class="drewOn">${drewOn(x)}</div>
         <div class="tools2"><button class="ic" data-speak="${k}" title="${t("readAloud")}" aria-label="${t("readAloud")}">${SPEAK}</button>
           <button class="ic" data-copy="${k}" title="${t("copy")}" aria-label="${t("copy")}">${COPY}</button>
-          <span class="meta">${stopped}${esc(x.model || "")} · ${t("secs", x.s)}${points}</span></div>
+          <span class="meta">${[x.stopped && chatStopped(), esc(x.model || ""), t("secs", x.s)].filter(Boolean).join(" · ")}${points}</span></div>
         ${x.online ? webEvidence(x) : clipResults(x.clips) + jumpHtml(x, k)}
         <div class="memNoted" role="status">${memNoted(x)}</div></div></div>`;
 }
@@ -7912,7 +7946,7 @@ function renderChat(typed, still) {
     head.innerHTML = projHead(); head.insertAdjacentHTML("afterend", projStop()); wireProjHead();
     bar.innerHTML = projBar(); $("pjChatSet").onclick = () => chatSettings();
   }
-  const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop;
+  const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop, atEnd = sc.scrollHeight - at - sc.clientHeight < 30;
   if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
   if (fresh) sc.innerHTML = turns;
   chatDrawn = { chats, turns };
@@ -7956,7 +7990,7 @@ function renderChat(typed, still) {
   });
   wireJumps();
   if (typed) typeOut(thread.indexOf(typed));
-  if (fresh && still) sc.scrollTop = at;
+  if (fresh && still) { sc.scrollTop = at; if (atEnd) moveChat(sc, sc.scrollHeight, "smooth"); }
   else if (fresh) follow(typed ? thread.indexOf(typed) : undefined);
   if (!stays || focused === document.body || focused === $("cSend")) box.focus({preventScroll:true});
   const wait = thread.find(x => x.pending);
@@ -8082,34 +8116,70 @@ async function stopAnswer() {
 function follow(k, behavior) {
   const sc = $("chatScroll"), asked = sc && [...sc.querySelectorAll(".me:not(.more), .pjsum")]; if (!sc) return;
   const me = asked.at(k === undefined ? -1 : thread.slice(0, k).filter(x => !x.from).length);
-  sc.scrollTo({ top: me ? me.offsetTop - 8 : sc.scrollHeight, behavior });           // .chat is position: relative
+  moveChat(sc, me ? me.offsetTop - 8 : sc.scrollHeight, behavior);           // .chat is position: relative
 }
+function moveChat(sc, to, behavior) {
+  sc.scrollTo({ top: to, behavior: calm() ? "auto" : behavior });
+  sc.put = Math.max(0, Math.min(to, sc.scrollHeight - sc.clientHeight));
+}
+const lookedAway = sc => Math.abs(sc.scrollTop - sc.put) > 2;         // you have scrolled: from then on the view is yours
 const inView = el => {
   const a = el.getBoundingClientRect(), b = $("chatScroll").getBoundingClientRect();
   return a.bottom > b.top && a.top < b.bottom;
 };
-// the answer appears word by word, like other AI chat apps (it is complete already: this is
-// only how it's shown, so it stays quick: at most ~2.5 s however long the answer is)
+// The answer appears word by word, like in other AI chat apps. It is complete by now: what you haven't seen of it yet
+// (x.shown: what came while the AI was writing) takes 2.5 s at most, however long it is.
 function typeOut(k) {
-  const el = $("ans" + k), x = thread[k]; if (!el || !x || !x.answer) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const el = $("ans" + k), x = thread[k]; if (!el || !x || !x.answer || calm()) return;
   const after = [...el.closest(".bot").querySelectorAll(".pick, .after")]; after.forEach(a => a.style.display = "none");
-  const full = leadOf(x), step = Math.max(2, Math.ceil(full.length / 150));
-  let n = 0; clearInterval(typing);
-  el.innerHTML = `<span class="caret"></span>`;
-  typing = setInterval(() => {
+  const whole = drawnAnswer(x), size = whole.textContent.length, step = Math.max(2, Math.ceil((size - (x.shown || 0)) / 150));
+  let n = x.shown || 0; clearInterval(typing);
+  el.innerHTML = "";
+  const type = () => {
     if (!el.isConnected) { clearInterval(typing); typing = null; return; }
-    n = Math.min(full.length, n + step);
-    el.innerHTML = richText(full.slice(0, n)) + `<span class="caret"></span>`;
-    follow(k);
-    if (n >= full.length) {
-      clearInterval(typing); typing = null;
-      el.innerHTML = answerHtml(x);
-      el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
-      after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
-      follow(k, "smooth");
-    }
-  }, 16);
+    n += step;
+    if (n < size) { redraw(el, upTo(whole, n)); return follow(k); }
+    clearInterval(typing); typing = null;
+    redraw(el, whole);
+    el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
+    after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
+    follow(k, "smooth");
+  };
+  typing = setInterval(type, 16);
+  type();
+}
+const CJK = /[\u3400-\u9fff]/, calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function drawnAnswer(x) {
+  const box = document.createElement("div"); box.innerHTML = answerHtml(x);
+  return box;
+}
+// The first n characters of what is drawn, never half a word, and the caret.
+function upTo(whole, n) {
+  const part = whole.cloneNode(true), walk = document.createTreeWalker(part, NodeFilter.SHOW_TEXT), rest = document.createRange();
+  const caret = document.createElement("span"); caret.className = "caret";
+  let last, end;
+  while (n > 0 && walk.nextNode()) {
+    const {data, length} = walk.currentNode;
+    if (data.trim()) { last = walk.currentNode; end = n < length ? n + data.slice(n).search(/[\s\u3000-\u9fff\uff00-\uffef]|$/) : length; }
+    n -= length;
+  }
+  if (!last) { part.replaceChildren(caret); return part; }
+  rest.setStart(last, end); rest.setEnd(part, part.childNodes.length); rest.deleteContents();
+  last.after(caret);
+  return part;
+}
+// Only what is different is drawn: what you have marked with the mouse stays marked.
+function redraw(el, next) {
+  const all = [...next.childNodes];
+  all.forEach((want, i) => {
+    const have = el.childNodes[i];
+    if (!have) el.append(want);
+    else if (have.isEqualNode(want)) return;
+    else if (have.nodeType === 3 && want.nodeType === 3 && want.data.startsWith(have.data)) have.appendData(want.data.slice(have.length));
+    else if (have.nodeType === 1 && want.nodeType === 1 && have.cloneNode().isEqualNode(want.cloneNode())) redraw(have, want);
+    else have.replaceWith(want);
+  });
+  while (el.childNodes.length > all.length) el.lastChild.remove();
 }
 // read an answer out loud (the voices built into Windows; Chinese or English by its text)
 let speaking = null;
@@ -8534,7 +8604,9 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
   markChatsNav();
   // The next question went out by itself. You may still be reading the answer before it.
-  const line = document.querySelector("#chatScroll .chatWait"), still = here && wait.byItself && !!line && !inView(line);
+  const line = document.querySelector("#chatScroll .chatWait")?.parentNode, words = line?.querySelector(".live");
+  const still = here && !!line && (words && lookedAway($("chatScroll")) || wait.byItself && !inView(line));
+  turn.shown = words?.shown;
   if (page === "chats") renderChat(here && !still && !turn.error && !turn.stopped && turn, still);
   if (chatList.some(c => c.id === cid && c.title === mine[0]?.q?.trim().slice(0, 80))) watchTitles(cid);   // a link says little, its answer more
   if (pj) watchTeam().catch(showErr);
@@ -8802,10 +8874,8 @@ async function watchTeam() {
   if (page === "projects" && changed && !document.querySelector(".pjcard.dragging")) return showProjects();
   if (!here) return;
   if (was.get(chatId)?.project && !mine && !asking[chatId]) return showChats(pj.project.main);          // it was only made for work that is off
-  const sc = $("chatScroll"), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
   const more = mine && !asking[chatId] && chatMark(mine) !== threadAt && await newTurns(mine);
   if ((more || changed) && page === "chats" && pj) renderChat(false, true);
-  if (more && atEnd) $("chatScroll").scrollTop = $("chatScroll").scrollHeight;
   if (more && seq === teamSeq) { clearTimeout(teamTimer); teamTimer = setTimeout(() => watchTeam().catch(showErr), 300); }    // the list is a moment older than what has come
 }
 // Something may have come into the open chat that this page hasn't asked for: a report, a task, the answer to one.
@@ -9229,27 +9299,43 @@ function refreshPaused(result) {
   toast(localPrice("Try again in " + n + "s. No extra run used.", n + " 秒后可再更新，本次未扣次数。", n + " 秒後可再更新，本次未扣次數。"));
   return true;
 }
-// A summary that was just written comes out bit by bit, like an answer in a chat (typeOut). It is complete by then,
-// so this stays quick: 2.5 s at most. The words to come already have their places: nothing moves as they appear.
-const typedFrom = {};           // "day 2026-12-24" -> when it began: a page drawn again meanwhile goes on from there
-function typeSummary(box, key) {
-  if (!(key in typedFrom)) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { delete typedFrom[key]; return; }
-  const began = typedFrom[key] ||= performance.now(), parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+// A summary appears as the AI writes it. From a server that doesn't say how far the AI is, it comes out bit by bit once
+// it is there, in 2.5 s at most. Words that don't show yet have their places already: nothing moves as they appear.
+const typed = {};               // "day 2026-12-24" -> { n: letters that show, html, ended }: a page drawn again goes on from there
+const sumBox = (key, html, waiting) => `<span data-sum="${key}">${html || loading(t(waiting))}</span>`;
+const dayHtml = s => s?.summary ? md(esc(s.summary)) : "";
+const weekHtml = ({ done = [], next = [] }) => !done.length && !next.length ? "" : `<b>${t("done")}</b>\n${
+  done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${next.length ? `\n\n<b>${t("next")}</b>\n${next.map(x => "· " + esc(x)).join("\n")}` : ""}`;
+async function followSummary(key, busy, toHtml, waiting) {
+  const [what, d] = key.split(" ");
+  for (; busy[d]; await later(200)) {
+    const so = await api(`/api/summary/progress?what=${what}&d=${d}`).catch(() => ({})), html = toHtml(so), at = typed[key];
+    if (!busy[d] || html === (at?.html || "") && (!at || at.ended === so.ended)) continue;
+    if (html) typed[key] = Object.assign(at || { n: 0 }, { html, ended: so.ended }); else delete typed[key];      // it begins again
+    const box = document.querySelector(`[data-sum="${key}"]`);
+    if (box) { box.innerHTML = html || loading(t(waiting)); typeSummary(key, true); }
+  }
+}
+function typeSummary(key, writing) {
+  const box = document.querySelector(`[data-sum="${key}"]`), at = typed[key]; if (!box || !at) return;
+  if (calm()) { if (!writing) delete typed[key]; return; }
+  const parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), caret = document.createElement("span"), run = at.run = {};
   let length = 0;
   while (walk.nextNode()) {
     const shown = walk.currentNode, text = shown.data;
     parts.push({ shown, text, from: length, rest: document.createElement("span") }); length += text.length;
   }
-  const pace = Math.max(1 / 16, length / 2500), caret = document.createElement("span");      // characters in a millisecond
+  if (length !== at.length)                                      // pace: letters in a millisecond
+    Object.assign(at, { length, last: performance.now(), pace: Math.max(1 / 16, (length - at.n) / (at.n ? 1000 : 2500)) });
   caret.className = "caret over";
   for (const { shown, text, rest } of parts) {
     rest.style.visibility = "hidden"; rest.textContent = text;
     shown.data = ""; shown.after(rest);
   }
   const draw = () => {
-    if (!box.isConnected) return;
-    const n = 1 + Math.floor((performance.now() - began) * pace);
+    if (!box.isConnected || at.run !== run) return;
+    const now = performance.now(), n = 1 + Math.floor(at.n = Math.min(length, at.n + (now - at.last) * at.pace));
+    at.last = now;
     while (parts.length && n > parts[0].from) {
       const { shown, text, from, rest } = parts[0];
       const k = n - from + text.slice(n - from).search(/[\s\u3000-\u9fff\uff00-\uffef]|$/);     // never half a word
@@ -9257,8 +9343,9 @@ function typeSummary(box, key) {
       if (k < text.length) break;
       rest.remove(); parts.shift();
     }
-    if (parts.length) requestAnimationFrame(draw);
-    else { caret.remove(); delete typedFrom[key]; }
+    if (parts.length) { requestAnimationFrame(draw); return; }
+    if (!writing || at.ended) caret.remove();
+    if (!writing) delete typed[key];
   };
   draw();
 }
@@ -9275,10 +9362,13 @@ async function showToday(d, again = false) {
   const auto = r.can_write && f.activities.length && !writingDay[f.day] && (again || (!early && (!s || r.stale) && !tried[f.day]));
   renderToday(r, auto || !!writingDay[f.day]);
   if (auto) {
+    const key = "day " + f.day;
     tried[f.day] = true; writingDay[f.day] = true; delete failedDay[f.day];
+    followSummary(key, writingDay, dayHtml, "writingDay");
     let w;
     try { w = await diaryCall(() => api(`/api/today/summary?d=${f.day}`).catch(e => ({ error: e.message })), again); }
     finally { delete writingDay[f.day]; }
+    const at = typed[key]; delete typed[key];
     if (w.signin) {                                   // nobody signed in (or it expired): say so, not "failed"
       r.signin = true; r.can_write = false; loadMe(true).catch(() => {});
       if (todayDay === f.day && page === "today") renderToday(r, false);
@@ -9297,7 +9387,7 @@ async function showToday(d, again = false) {
       else if (k) toast(summaryFailure(w.error, 33), 33);
       return;
     }
-    typedFrom["day " + f.day] = 0;
+    typed[key] = at || { n: 0 };
     showToday(f.day);
   }
 }
@@ -9397,7 +9487,8 @@ function renderToday(r, writing) {
   const prevDay = i > 0 ? r.days[i - 1] : r.days.filter(x => x < f.day).pop();
   const nextDay = i >= 0 ? r.days[i + 1] : r.days.find(x => x > f.day);
   todayR = r;
-  const sumText = writing ? `${loading(t("writingDay"))}` : s && s.summary ? `<span id="tSum">${md(esc(s.summary))}</span>`
+  const key = "day " + f.day;
+  const sumText = writing ? sumBox(key, typed[key]?.html, "writingDay") : s && s.summary ? sumBox(key, dayHtml(s))
     : f.activities.length ? `<div>${localSummary(f)}</div>${r.signin ? signLine("dayNeedSignin", "tSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("sumPro")}</span><button class="linkbtn" id="tPro">${t("seePro")}</button></div>`
       : typeof failedDay[f.day] === "string" ? `<div class="lockline"><span>${esc(netWait(failedDay[f.day]))}</span></div>`
       : failedDay[f.day] ? `<div class="lockline"><span>${esc(sceneText(33))}</span><button class="linkbtn" id="tRetry">${t("retry")}</button></div>` : ""}` : "";
@@ -9429,7 +9520,7 @@ function renderToday(r, writing) {
         ${r.signin ? signLine("loopsSignin", "lSignin") : needsDiaryPlan() ? `<div class="lockline">${PRO}<span>${t("loopsPro")}</span><button class="linkbtn" id="lPro">${t("seePro")}</button></div>` : ""}</aside></div>`;
   ["tSignin", "lSignin"].forEach(id => { if ($(id)) $(id).onclick = openSignIn; });
   if ($("macScrGo")) $("macScrGo").onclick = () => api("/api/system/open", { what: "mac_screen" }).catch(() => null);
-  if ($("tSum")) typeSummary($("tSum"), "day " + f.day);
+  typeSummary(key, writing);
   drawRank(r);
   document.querySelectorAll("#rankSeg [data-rank]").forEach(b => b.onclick = () => {
     if (todayRank === b.dataset.rank) return;
@@ -13569,10 +13660,13 @@ async function showWeek(d, rewrite = false) {
   const auto = !writingWeek[w.monday] && !short && (rewrite || (w.can_write && has && (!w.report || w.stale) && !triedWeek[w.monday]));
   renderWeek(w, auto || !!writingWeek[w.monday]);
   if (auto) {
+    const key = "week " + w.monday;
     triedWeek[w.monday] = true; writingWeek[w.monday] = true; delete failedWeek[w.monday];
+    followSummary(key, writingWeek, weekHtml, "writingWeek");
     let r;
     try { r = await diaryCall(() => api(`/api/week/report?d=${w.monday}`).catch(e => ({ error: e.message })), rewrite); }
     finally { delete writingWeek[w.monday]; }
+    const at = typed[key]; delete typed[key];
     if (r.signin) {
       w.signin = true; w.can_write = false; loadMe(true).catch(() => {});
       if (weekDay === w.monday && page === "week") renderWeek(w, false);
@@ -13591,7 +13685,7 @@ async function showWeek(d, rewrite = false) {
       else if (k) toast(summaryFailure(r.error, 34), 34);
       return;
     }
-    typedFrom["week " + w.monday] = 0;
+    typed[key] = at || { n: 0 };
     showWeek(w.monday);
   }
 }
@@ -13646,9 +13740,10 @@ function renderWeek(w, writing) {
     : diaryFull() ? esc(diaryMessage())
     : typeof failedWeek[w.monday] === "string" ? esc(netWait(failedWeek[w.monday]))
     : failedWeek[w.monday] ? t("draftFailed") : t("draftReady");
-  const report = writing ? `${loading(t("writingWeek"))}`
+  const key = "week " + w.monday;
+  const report = writing ? sumBox(key, typed[key]?.html, "writingWeek")
     : rep && rep.text ? esc(rep.text)
-    : rep ? `<span id="wSum"><b>${t("done")}</b>\n${rep.done.map(x => "· " + esc(x)).join("\n") || "· " + t("draftFew")}${rep.next.length ? `\n\n<b>${t("next")}</b>\n${rep.next.map(x => "· " + esc(x)).join("\n")}` : ""}</span>`
+    : rep ? sumBox(key, weekHtml(rep))
     : `<span class="meta">${noDraft}</span>`;
   const shift = (n) => { const x = new Date(w.monday + "T00:00:00"); x.setDate(x.getDate() + n); return iso(x); };
   mainFor("week").innerHTML = `<div class="head"><div><div class="meta">${t("weekOf", w.monday, mins(w.active_s))}</div><h1>${t("weekTitle")}<span class="dmWeek">${monthDay(w.monday)} – ${monthDay(shift(6))}</span></h1></div>
@@ -13668,7 +13763,7 @@ function renderWeek(w, writing) {
           ${!rep && !writing && worked && w.can_write && (w.active_s || 0) >= WEEK_MIN_S && typeof failedWeek[w.monday] !== "string" && !diaryFull()
             ? `<div class="row"><button class="btn dark" id="wWrite">${failedWeek[w.monday] ? t("retry") : t("writeWeek")}</button></div>` : ""}`}</aside>`}</div>`;
   paintActivityIcons($("wkChart")?.parentElement);
-  if ($("wSum")) typeSummary($("wSum"), "week " + w.monday);
+  typeSummary(key, writing);
   document.querySelectorAll(".blk[data-id]").forEach(el => el.onclick = () => el.dataset.id && openShot(el.dataset.id));
   if ($("wPro")) $("wPro").onclick = needPro;
   if ($("wSignin")) $("wSignin").onclick = openSignIn;

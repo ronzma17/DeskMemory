@@ -1208,7 +1208,7 @@ def cleanup_cmd(cfg: Config, store, args) -> int:
     from . import retention
     from .privacy import load_settings
     s = load_settings(cfg.data_dir)
-    plan = retention.make_plan(store, cfg.data_dir, s)
+    plan = retention.make_plan(store, cfg.data_dir, s, check=True)
     print(f"Rules: full screenshots {_days(s.keep_screenshots_days)}, key screenshots"
           f" {_days(s.keep_keyframes_days)}, text {_days(s.keep_text_days)}\n")
     full_old = len(plan.to_keyframe) + sum(1 for _, r in plan.to_drop if ".thumb." not in r)

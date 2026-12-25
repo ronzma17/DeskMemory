@@ -52,8 +52,9 @@ the database that says who works on what. One thread moves the jobs on. It goes 
 database, so closing the app, a lost connection or running out of Credits cost time and nothing else.
 
 - At once: 5 chats with Max, 3 with Pro, 2 with Credits, 3 with a Google key of your own. The rest waits in line.
-- What a chat comes back with is shown in the main chat with its beginning, and the AI gets the same with the next
-  question. When all parts are done, one more answer puts them together, with up to 40,000 characters of results.
+- What a chat comes back with is shown in the main chat with its beginning, and with what it asks the user, if it does.
+  The AI gets the same with the next question. When all parts are done, one more answer puts them together, with up to
+  40,000 characters of results.
 - A chat that needs the user ends its answer with a choice (`ask_user`) or with a line that says `[ask]`, which the app
   hides. It shows "Needs your reply", and the work goes on with the answer, given there or in the main chat.
 - What went wrong because of the connection or the server is tried again after one minute and after four.

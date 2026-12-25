@@ -61,6 +61,13 @@ def change(op: str, row: dict, was: str = "") -> dict:
     return {"id": row["id"], "op": op, **({} if op == "forgot" else {"says": row["hash"][:12]}), **({"was": was} if was else {})}
 
 
+def without_numbers(answer: str, found=lambda group: None) -> str:
+    """The answer without the numbers of the memories, [mem3]. found() gets each group of them."""
+    pieces = re.split(r"(```.*?(?:```|\Z))", answer, flags=re.S)           # never inside code
+    pieces[::2] = [_NUMBERS.sub(lambda m: found(m[0]) or "", p) for p in pieces[::2]]
+    return "".join(pieces)
+
+
 class Notebook:
     def __init__(self, store, *, chat: str = "", keep=(), was: dict | None = None, stay: bool = False,
                  project: dict | None = None, all: bool = True, mine: bool = True):
@@ -212,12 +219,8 @@ class Notebook:
         if not self.shown:
             return answer, []
         used: list[str] = []
-        pieces = re.split(r"(```.*?(?:```|\Z))", answer, flags=re.S)       # never inside code
-        for i in range(0, len(pieces), 2):
-            for group in _NUMBERS.findall(pieces[i]):
-                used += [x for n in re.findall(r"(?:mem|p)?\d+", group) if (x := self._shown(n)) and x not in self.theirs]
-            pieces[i] = _NUMBERS.sub("", pieces[i])
-        answer = "".join(pieces).rstrip()
+        answer = without_numbers(answer, lambda group: used.extend(
+            x for n in re.findall(r"(?:mem|p)?\d+", group) if (x := self._shown(n)) and x not in self.theirs)).rstrip()
         if not used:
             rows = [r for r in memories.rows(self.store) if r["id"] in self.shown]
             used = [r["id"] for r in recall.echoed(answer, question, rows)]

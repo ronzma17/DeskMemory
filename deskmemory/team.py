@@ -75,11 +75,21 @@ def asks(text: str) -> tuple[str, bool]:
     return (rest, True) if rest and _ASKS.search(text) else (text, False)
 
 
-def told(turn: dict) -> str:
-    """What the main chat gets of an answer: how it begins, and when it ends with a choice (choices.py), all of that."""
+def wanted(turn: dict) -> str:
+    """The end of an answer that needs the user: its choice (choices.py), or all from the last question on."""
     text, asked = str(turn.get("answer") or ""), turn.get("choices")
-    at = text.rfind(f"**{asked['question']}**") if asked else -1
-    return lead(text) if at < 0 else "\n\n".join(filter(None, (lead(text[:at]), text[at:])))
+    if asked:
+        return text[at:] if (at := text.rfind(f"**{asked['question']}**")) >= 0 else ""
+    if not turn.get("asks"):
+        return ""
+    parts = [0, *(m.end() for m in re.finditer(r"\n\s*\n", text))]
+    return text[next((at for at in reversed(parts) if re.search("[?？]", text[at:])), parts[-1]):]
+
+
+def told(turn: dict) -> str:
+    """What the main chat gets of an answer: how it begins, and what it wants from the user."""
+    text, end = str(turn.get("answer") or ""), wanted(turn)
+    return "\n\n".join(filter(None, (lead(text[:len(text) - len(end)]), end if turn.get("choices") else lead(end))))
 
 
 def lead(text: str) -> str:
@@ -601,7 +611,7 @@ class Team:
         projects.note(self.store, chat, asks=asks_, failed=failed, told=job["team"] and not job["sum"])
         kind = "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done"
         if kind != "done" or not turn.get("team"):       # else it has only given the work to others
-            self._notify(project, kind, self._name(job, project), said, chat)
+            self._notify(project, kind, self._name(job, project), wanted(turn) or said, chat)
         if asks_ and job["team"]:              # somebody waits for what comes of the user's reply
             self._set(job, state="ask", turn=turn["ts"], tries=0)
         else:
