@@ -4383,16 +4383,19 @@ def billing_portal(authorization: str | None = Header(None)):
 
 def _upgrade_carry(acct, plan, size, cycle, start):
     """Retain spent credits on an immediate upgrade without copying counters. The bigger sizes of Max also
-    keep them from monthly to yearly: a second allowance would cost more than that month brings in."""
+    keep them from monthly to yearly: a second allowance would cost more than that month brings in. Everybody keeps
+    them from yearly to monthly, and when that goes back to yearly, so to and fro never brings Credits for nothing."""
     own, rank = _rank(acct.get("paid_plan"), acct.get("max_size")), _rank(plan, size)
-    if (own and (rank > own or rank == own > 100 and cycle != acct.get("billing_cycle"))
+    moved = rank == own and cycle != (acct.get("billing_cycle") or "month")
+    back = cycle == "month" or (acct.get("credit_carry") or {}).get("back")
+    if (own and (rank > own or moved and (own > 100 or back))
             and start < (acct.get("invoice_end") or acct.get("until") or 0)):
         old = _credit_window(acct, start)
         key = old["points_period"] if old and acct.get("credit_seed") else period_key("month", start)
         # What was spent out of a whole month can't be set against a part of one: it could use that up and leave
         # the bigger plan with nothing. The first month of the new plan then comes whole too.
         whole = {} if old.get("credit_parts", 1) > 1 else {"whole": True}
-        return {"index": 0, "key": key, **whole}
+        return {"index": 0, "key": key, **whole, **({"back": True} if moved and back else {})}
     return None
 
 

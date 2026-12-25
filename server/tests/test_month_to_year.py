@@ -4,8 +4,8 @@ from copy import deepcopy
 
 import pytest
 
-from server.tests.test_max_sizes import CREDITS
-from server.tests.test_plan_transitions import CENTS, NEW_END, NOW, USER, invoice, stamp, subscription
+from server.tests.test_max_sizes import CREDITS, spend
+from server.tests.test_plan_transitions import CENTS, NEW_END, NOW, USER, cycle, invoice, stamp, subscription
 from server.tests.test_plan_transitions import billing, relay  # noqa: F401
 
 SINCE, ENDS = stamp(2026, 10), stamp(2027, 10)             # a member since October changes in the middle of April
@@ -126,3 +126,23 @@ def test_canceling_with_a_date(billing, monkeypatch, plan):
     assert says(cancel_at=b.end) == (True, False)
     assert says(cancel_at=None) == (False, False)                           # automatic reload stays off until it's turned on
     assert says(cancel_at_period_end=True, cancel_at=b.end)[0] is True
+
+
+@pytest.mark.parametrize("plan", ["pro20", "max"])
+def test_to_and_fro_brings_no_credits(billing, plan):
+    """A year starts with new Credits. Whoever goes back to monthly takes along what they used, however often."""
+    b, year = billing, plan + "_year"
+    b.paid_account(plan)
+    spend(b, 700)
+    month = b.r._month_end
+    for step, (to, used) in enumerate([(year, 0), (plan, 300), (year, 600), (plan, 900)]):
+        b.now += 60
+        end = NEW_END[year] + b.now - NOW if cycle(to) == "year" else int(month(b.now))
+        paid(b, to, b.now, end, f"in_{step}")
+        me = b.check(to, end, f"in_{step}")
+        assert me["points_used"] == used
+        spend(b, 300)
+    # The next month is a new one.
+    b.now = end
+    paid(b, plan, end, int(month(end)), "in_renewed")
+    assert b.check(plan, int(month(end)), "in_renewed")["points_used"] == 0
