@@ -319,7 +319,7 @@ class Lookup:
                 if failed:
                     if not row["found"] and not row["read"]:
                         row["failed"] = failed
-                    missing.append(f"{called}: " + ("the sign-in no longer works. The user can connect it again in Settings > Connections"
+                    missing.append(f"{called}: " + (f"the sign-in no longer works. The user can connect it again in {scope.CONNECTIONS}"
                                                     if failed == "signin" else "it can't be reached right now"))
                     continue
                 row.pop("failed", None)

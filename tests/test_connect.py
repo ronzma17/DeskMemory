@@ -141,7 +141,7 @@ def test_a_permission_that_runs_out(pages, tmp_path):
     look = connect.Lookup(tmp_path)
     assert look.search({"query": "rent"})["results"] and pages.forms[-1]["refresh_token"] == "refresh1"
     pages.valid = pages.once = set()                                                     # taken back over there
-    assert "sign-in no longer works" in str(look.search({"query": "rent"})["not searched"])
+    assert "sign-in no longer works. The user can connect it again in Settings > Connections (设置 → 连接" in str(look.search({"query": "rent"})["not searched"])
     assert connect.connected(tmp_path)[0]["state"] == "signin"
     asked = len(pages.forms)
     assert "not searched" in look.search({"query": "lease"}) and len(pages.forms) == asked              # it won't be better a moment later

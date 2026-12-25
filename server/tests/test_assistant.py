@@ -100,7 +100,8 @@ def test_the_apps_somebody_connected(paid):
     text = system(apps=["notion", "gmail", "somewhere", 5, {"x": 1}])
     assert "the user has connected Gmail, Notion." in text and "somewhere" not in text and "Settings > Connections" in text and "{apps}" not in text
     assert scope.APPS_TOOL in str(r.test.calls[-1][1]["tools"]) and scope.ITEM_TOOL in str(r.test.calls[-1][1]["tools"])
-    assert "hasn't connected a mailbox" in system(scope.TOOLS, apps=[]) and scope.APPS_TOOL not in str(r.test.calls[-1][1])
+    nothing = system(scope.TOOLS, apps=[])
+    assert "hasn't connected a mailbox" in nothing and "设置 → 连接" in nothing and "設定 → 連接" in nothing and scope.APPS_TOOL not in str(r.test.calls[-1][1])
     # An app from before there were connections, and one that says something odd.
     assert "Connections" not in system(scope.TOOLS) and system(scope.TOOLS) == system(scope.TOOLS, apps="gmail") == system(scope.TOOLS, apps=None)
     old = {"contents": [msg("user", "Rent?")], "model": "claude-haiku-5-5", "tools": [{"functionDeclarations": scope.APP_TOOLS}]}

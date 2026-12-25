@@ -582,12 +582,14 @@ an appointment, what somebody wrote), call search_connected_apps{records}.
 - What a "DeskMemory activity" note lists as opened can be read again by its id.
 """
 
-_ASSISTANT_NO_APPS = """
+CONNECTIONS = "Settings > Connections (设置 → 连接, 設定 → 連接)"       # as the page is called in the app's languages
+
+_ASSISTANT_NO_APPS = f"""
 The user hasn't connected a mailbox or Notion. If they ask for something that would be there, say in one sentence
-that they can connect Gmail, iCloud, QQ or 163 mail and Notion in Settings > Connections.
+that they can connect Gmail, iCloud, QQ or 163 mail and Notion in {CONNECTIONS}.
 """
 
-_ASSISTANT_APPS_HELP = """Settings > Connections: Gmail, iCloud, QQ and 163 mail, and Notion. The AI can search and read there, nothing else,
+_ASSISTANT_APPS_HELP = f"""{CONNECTIONS}: Gmail, iCloud, QQ and 163 mail, and Notion. The AI can search and read there, nothing else,
 and only when the user asks something. The sign-in is encrypted on this computer and never sent to us. What a
 question needs from there goes to Claude or Gemini with it, like the rest of a question, and is not kept. The chat
 keeps the answer, and the sender, subject and day of what was read. Disconnect there at any time.
