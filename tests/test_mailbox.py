@@ -2,7 +2,7 @@
 import socket
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.mime.text import MIMEText
 
@@ -147,7 +147,7 @@ def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
                          f"Offer {n}", "x and other things", NOW - (900 - n) * 3600)) for n in range(1, 900)]
     server, mb = box(monkeypatch, "163", {"INBOX": ("", many)})
     found = mb.search("offer")
-    assert (found["found"], titles(found)[0], found["latest"], found["texts"]) == (mailbox.LATEST, "Offer 899", mailbox.LATEST, mailbox.TEXTS)
+    assert (found["found"], titles(found)[0], found["latest"], found["texts"]) == (mailbox.LATEST, "Offer 899", mailbox.LATEST, mailbox.LATEST)
     assert mb.search(sender="林清") == {"found": 0, "items": [], "latest": mailbox.LATEST, "texts": 0}
     mb.close()
     # This one finds every mail, whatever it is asked.
@@ -161,6 +161,7 @@ def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
         found = mb.search(**asked)
         assert (found["found"], titles(found)[0], len(found["items"]), "latest" in found) == (count, f"Offer {first}", mailbox.SHOWN, False), asked
     # More of them than we look at, and maybe not all: it says so.
+    mb.known.clear()
     found = mb.search("offer", sender="林清")
     assert (found["found"], titles(found)[0], found["latest"]) == (100, "Offer 150", mailbox.LATEST)
     # Nothing there: that is certain, because this server does find a word that is.
@@ -171,21 +172,97 @@ def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["icloud", "163", "qq"])
 def test_a_word_that_is_only_in_the_text(monkeypatch, kind):
-    texts = {5: "Your parcel SF100, 快递单号 SF100", 250: "Your parcel SF200, 快递单号 SF200", 295: "Your parcel SF300, 快递单号 SF300"}
-    mails = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", texts.get(n, f"Something else, 新品 {n}"), NOW - (300 - n) * DAY)) for n in range(1, 301)]
+    texts = {5: "Your parcel SF100, 快递单号 SF100", 250: "Your parcel SF200, 快递单号 SF200", 495: "Your parcel SF300, 快递单号 SF300"}
+    mails = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", texts.get(n, f"Something else, 新品 {n}"), NOW - (500 - n) * DAY)) for n in range(1, 501)]
     server, mb = box(monkeypatch, kind, {"INBOX": ("", mails)}, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
     alone = kind != "icloud"                                         # its search is no help: we look into the latest texts ourselves
     for words in ("快递单号", "parcel"):
         found = mb.search(words)
-        assert titles(found) == ["Offer 295", "Offer 250"] + ["Offer 5"] * (not alone) and found["found"] == len(found["items"]), words
-        assert (found.get("latest"), found.get("texts")) == ((300, mailbox.TEXTS) if alone else (None, None))
-        found = mb.search(words, since=NOW - 299 * DAY, until=NOW - 280 * DAY)
+        assert titles(found) == ["Offer 495", "Offer 250"] + ["Offer 5"] * (not alone) and found["found"] == len(found["items"]), words
+        assert (found.get("latest"), found.get("texts")) == ((mailbox.LATEST, mailbox.LATEST) if alone else (None, None))
+        found = mb.search(words, since=NOW - 499 * DAY, until=NOW - 480 * DAY)
         assert titles(found) == ["Offer 5"] and "latest" not in found                    # further back with dates
-    assert mb.search("二手车", since=NOW - 299 * DAY, until=NOW - 280 * DAY) == {"found": 0, "items": []}      # all of these were looked into
-    # Once it is clear that the server's search is no help, it isn't asked again for this question.
+    assert mb.search("二手车", since=NOW - 499 * DAY, until=NOW - 480 * DAY) == {"found": 0, "items": []}      # all of these were looked into
+    assert any("TEXT" in c.split() for c in server.said) == (not alone)
+    # What it knows already, it doesn't get again.
     asked = len(server.said)
-    mb.search("快递单号")
-    assert any("TEXT" in c.split() for c in server.said[asked:]) == (not alone)
+    mb.search("快递单号", sender="shop")
+    assert not any("FETCH" in c for c in server.said[asked:])
+    mb.close()
+
+
+@pytest.mark.parametrize("many", [3000, 100])
+@pytest.mark.parametrize("kind", ["icloud", "163", "qq"])
+def test_the_numbers_of_the_mails_do_not_say_which_is_newer(monkeypatch, kind, many):
+    """At QQ, the mails from before IMAP was turned on are in no order. The newest are somewhere in the middle."""
+    monkeypatch.setattr(mailbox, "MANY", many)                       # of a folder with more than that we don't ask for every mail when it came
+    monkeypatch.setattr(mailbox, "LATEST", 40)
+    ago = [*range(300, 200, -1), *range(100, 0, -1), *range(200, 100, -1)]
+    mails = [Mail(10 + n, mail("Shop <shop@example.com>", f"Offer {days}", "Your parcel" if days in (3, 30, 90) else "…", NOW - days * DAY),
+                  seen=days % 50 > 0) for n, days in enumerate(ago)]
+    server, mb = box(monkeypatch, kind, {"INBOX": ("", mails)}, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
+    assert titles(mb.search()) == [f"Offer {n}" for n in range(1, 11)]
+    found = mb.search(unread=True)
+    assert (found["found"], titles(found)) == (6, ["Offer 50", "Offer 100", "Offer 150", "Offer 200", "Offer 250", "Offer 300"])
+    found = mb.search("parcel")
+    assert titles(found) == ["Offer 3", "Offer 30"] + ["Offer 90"] * (kind == "icloud") and found.get("latest") == (None if kind == "icloud" else 40)
+    found = mb.search("offer", until=NOW - 99.5 * DAY)
+    assert titles(found)[:2] == ["Offer 100", "Offer 101"] and mb.search(since=NOW - 120.5 * DAY, until=NOW - 99.5 * DAY)["found"] == 21
+    mb.close()
+
+
+@pytest.mark.parametrize("kind", ["icloud", "163", "qq"])
+def test_the_days_of_the_server_begin_at_another_hour(monkeypatch, kind):
+    """In China up to 16 hours before those in America, and at Apple up to 21 hours after those in New Zealand."""
+    monkeypatch.setattr(mailbox, "MANY", 100)                        # the folder has more: the server has to look for the days
+    midnight = datetime(2026, 12, 15).timestamp()
+    mails = [Mail(n + 200, mail("Shop <shop@example.com>", f"{n} o’clock", "…", midnight + n * 3600)) for n in range(-96, 96)]
+    for zone in (-8, 0, 8, 13):
+        server, mb = box(monkeypatch, kind, {"INBOX": ("", mails)}, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
+        server.zone = timezone(timedelta(hours=zone))
+        for a, b in ((0, 24), (-20, -16), (-1, 1), (23, 27)):
+            found = mb.search(since=midnight + a * 3600, until=midnight + b * 3600)
+            assert (found["found"], titles(found)) == (b - a, [f"{n} o’clock" for n in range(b - 1, a - 1, -1)][:10]), (zone, a, b)
+        assert any(c.startswith("UID SEARCH SINCE") for c in server.said) and not any(c.startswith("FETCH") for c in server.said)
+        mb.close()
+
+
+def test_a_slow_server_is_looked_through_bit_by_bit(monkeypatch):
+    """QQ takes its time for every mail that it opens. One search of a question goes on where the one before had to stop."""
+    mails = [Mail(n, mail("Shop <shop@example.com>", f"Offer {n}", "Your parcel" if n in (5, 90, 190) else "…", NOW - (200 - n) * DAY)) for n in range(1, 201)]
+    server, mb = box(monkeypatch, "qq", {"INBOX": ("", mails)})
+    heads, opened = Mailbox._heads, []
+
+    def slow(self, folder, valid, uids, texts=False):
+        opened.extend(uids)
+        return heads(self, folder, valid, uids, texts)
+    monkeypatch.setattr(Mailbox, "_heads", slow)
+    monkeypatch.setattr(Mailbox, "_late", lambda self: len(opened) >= 50)
+    for n, expected in ((50, ["Offer 190"]), (100, ["Offer 190"]), (150, ["Offer 190", "Offer 90"])):
+        opened.clear()
+        found = mb.search("parcel")
+        assert (titles(found), found["latest"], found["texts"], len(opened)) == (expected, n, n, 50)
+    opened.clear()
+    found = mb.search("parcel")
+    assert (titles(found), len(opened)) == (["Offer 190", "Offer 90", "Offer 5"], 50) and "latest" not in found
+    # One batch that never comes: what the others brought is an answer, too.
+    mb.begins.pop(next(ref for ref, row in mb.known.items() if row["title"] == "Offer 30"))
+
+    def gone(self, folder, valid, uids, texts=False):
+        raise TimeoutError
+    monkeypatch.setattr(Mailbox, "_heads", gone)
+    found = mb.search("parcel")
+    assert (titles(found), found["latest"]) == (["Offer 190", "Offer 90"], 170)
+    mb.close()
+
+
+def test_a_page_that_begins_with_how_it_looks(monkeypatch):
+    style = "<style>" + "".join(f".c{n}{{margin:{n}px}}" for n in range(3000)) + "</style>"
+    mails = [Mail(1, mail("Post <post@example.com>", "Hello", "", NOW - DAY, html=f"<html><head>{style}</head><body><p>Your parcel is here</p></body></html>")),
+             Mail(2, mail("Post <post@example.com>", "Empty", "", NOW - 2 * DAY))]
+    server, mb = box(monkeypatch, "163", {"INBOX": ("", mails)})
+    assert [x["text"] for x in mb.search()["items"]] == ["Your parcel is here", ""] and titles(mb.search("parcel")) == ["Hello"]
+    assert sum(f"<0.{mailbox.FURTHER}>" in c for c in server.said) == 1, "only of the one that has more"
     mb.close()
 
 
@@ -389,7 +466,9 @@ def test_lines_that_go_on():
 
 
 def test_small_things():
-    assert mailbox._set([7, 1, 2, 3, 9, 8]) == "1:3,7:9"
+    assert mailbox._sets([7, 1, 2, 3, 9, 8]) == ["1:3,7:9"] and mailbox._sets([]) == []
+    long = mailbox._sets(range(100000, 101000, 2))
+    assert max(map(len, long)) <= 900 and ",".join(long) == ",".join(map(str, range(100000, 101000, 2)))
     assert mailbox._folder_name("&XfJT0ZAB-") == "已发送" and mailbox._folder_name("A &- B") == "A & B" and mailbox._folder_name("&x") == "&x"
     assert mailbox._internal(b"7-Jul-2026 02:44:25 -0700") == mailbox._internal(b"07-Jul-2026 09:44:25 +0000") > 0
     assert mailbox._internal(b"yesterday") == 0 and mailbox._internal(None) == 0

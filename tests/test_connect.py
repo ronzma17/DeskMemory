@@ -41,7 +41,7 @@ def mails(monkeypatch):
     def go(**boxes):
         for kind, inbox in boxes.items():
             servers[kind] = Server(kind, {"[Gmail]/All Mail" if kind == "gmail" else "INBOX": ("\\All", inbox), "INBOX": ("", inbox)})
-        monkeypatch.setattr(mailbox, "_open", lambda host, seconds: servers[next(k for k in servers if k in host)].connect(host, seconds))
+        monkeypatch.setattr(mailbox, "_open", lambda host, seconds: servers[next(k for k in servers if mailbox.HOSTS[k] == host)].connect(host, seconds))
         return servers
     yield go
     for server in servers.values():
@@ -201,13 +201,16 @@ def test_one_search_in_all_of_them(mails, pages, tmp_path):
 
 
 def test_the_ai_hears_how_far_a_search_went(mails, tmp_path, monkeypatch):
-    monkeypatch.setattr(mailbox, "TEXTS", 2)
-    mails(**{"163": some_mails()})
-    connect.add_mailbox(tmp_path, "163", "mia@example.com", "secret-key")
-    look = connect.Lookup(tmp_path)
-    assert look.search({"query": "certificate is attached"}).get("note") == ["163 Mail: only the latest 4 mails were searched, by sender and subject, and the latest 2 by their text. since and until lead further back"]
     monkeypatch.setattr(mailbox, "LATEST", 3)
-    assert look.search({"from": "Zoe"})["note"] == ["163 Mail: only the latest 3 mails were searched. since and until lead further back"]
+    monkeypatch.setattr(mailbox, "TEXTS", 2)
+    mails(**{"163": some_mails(), "icloud": some_mails()})["icloud"].only_ascii = True
+    connect.add_mailbox(tmp_path, "163", "mia@example.com", "secret-key")
+    connect.add_mailbox(tmp_path, "icloud", "mia@example.com", "secret-key")
+    look = connect.Lookup(tmp_path)
+    assert sorted(look.search({"query": "房租请在"})["note"]) == [
+        "163 Mail: only the latest 3 mails were searched. since and until lead further back",
+        "iCloud Mail: only the latest 3 mails were searched, by sender and subject, and the latest 2 by their text. since and until lead further back"]
+    assert look.search({"from": "Zoe", "app": "163 Mail"})["note"] == ["163 Mail: only the latest 3 mails were searched. since and until lead further back"]
     look.close()
 
 

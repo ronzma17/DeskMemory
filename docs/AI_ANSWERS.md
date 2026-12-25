@@ -182,7 +182,7 @@ the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `
   pages for one question, a long one in parts. It can't send, change or delete anything, and neither can the app.
 - A search returns the ten best mails. It leaves out spam and the bin; with `spam` it looks in the spam folder and nowhere
   else. With `people` it returns up to 60 people instead: who wrote these mails, or whom the user wrote to, with how many
-  there are and the latest subject. That goes through the latest 1,000 mails at Gmail.
+  there are and the latest subject. That goes through the latest 1,000 mails at Gmail, 400 at the others.
 - What it finds is masked like the user's records. A mail can say anything, so the AI is told not to take instructions
   from one, and a web page named in one is opened only with the user's yes.
 - **Kept with the chat**: the answer, and of what was read the sender, the subject and the day. The text isn't. A click
@@ -196,11 +196,12 @@ the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `
 that doesn't send it gets the instructions without a word about connections. Taking one out of `APPS` in
 `memory_scope.py` ends it for everybody, without a new version of the app.
 
-The mailboxes differ. Gmail searches the text of all mails in its own way. At the others the app goes through the senders
-and subjects of the latest 400 mails of the inbox and 100 of each other folder itself, and asks the server for the rest:
-what is older, or only in the text. NetEase finds nothing that way, and QQ may find everything, so the app checks with a
-word that can't be there and one that is. Where the server is no help, the app looks into the text of the latest 100 mails
-itself, or of those from the days that are asked for, and the AI is told how far the search went.
+The mailboxes differ. Gmail and iCloud search the text of all mails themselves; for iCloud the app also goes through the
+senders and subjects of the latest 400 mails, and checks its search with a word that can't be there and one that is. At
+QQ and NetEase that search is no help: one finds every mail, the other none. There the app goes through the latest 400
+mails itself, or those from the days that are asked for: sender, subject and how the text begins (16 KB). QQ opens only
+about 12 mails a second, so a search may end before that, and the next one for the same question goes on from there. The
+AI is told how far a search went. What the app got like this is gone once the question is answered.
 
 ## Chat titles
 

@@ -2,11 +2,13 @@
 mail, and none is marked as read (EXAMINE and BODY.PEEK).
 
 Gmail, iCloud, QQ and NetEase (163, 126, yeah) let a program in with a password that was made only for it. Beyond that
-they agree on little, so what a server finds is a help, never the only way:
+they agree on little (tried with real mailboxes, 12-25):
 
     Gmail    keeps everything in one folder and understands its own search words (X-GM-RAW). That one is reliable.
+    iCloud   finds words in every language, also in the text.
     NetEase  opens no folder before the program has said its name (ID), and a search for words always finds nothing.
-    others   may ignore what they don't understand, and then "find" every mail (Mailbox.trusted).
+    QQ       finds every mail, whatever the word, and breaks off when the word is Chinese. The numbers of its mails don't
+             say which one is newer. It opens about 12 mails a second, however many connections there are.
 
 So everywhere but at Gmail we read the senders and subjects of the latest mails ourselves and look for the words there,
 and ask the server for the rest (Mailbox._ask). Where that is no help, we look into the text of the latest ones, too.
@@ -38,13 +40,17 @@ DOMAINS = {"gmail.com": "gmail", "googlemail.com": "gmail", "icloud.com": "iclou
 PATIENCE = 25          # seconds for one search or one mail
 ANSWER = 15            # ... and until the server says anything
 SHOWN = 10             # mails that a search returns
-LATEST = 400           # mails of the inbox whose sender and subject we read ourselves. Of the other folders a quarter
-TEXTS = 100            # ... and whose text, where the server can't search it
+BLIND = ("qq", "163")  # their search for words is no help
+LATEST = 400           # mails whose sender and subject we read ourselves, and at the BLIND ones also the text
+TEXTS = 100            # ... whose text, where another server can't search it
+MANY = 3000            # mails of one folder that we ask when they came
 FOLDERS = 10           # that we go through like this
 DAYS = 14              # what "the latest mails" are when nothing else is asked for
 OVERVIEW = 1000        # mails that a list of people goes through at Gmail
 BEGINNING = 16_000     # bytes of a mail that say how it begins
+FURTHER = 100_000      # ... when there is no text in these yet, only how the page looks
 WHOLE = 600_000        # ... and that are read of one. The text comes first, the attachments after it
+DAY = 86400
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _SPAM = re.compile(r"(?i)junk|spam|垃圾|广告|廣告")
 _NOT_THERE = re.compile(r"(?i)trash|deleted|drafts?\b|已删除|已刪除|草稿|病毒|" + _SPAM.pattern[4:])
@@ -229,7 +235,10 @@ class Mailbox:
         # Of the server's search, by what it is asked for: (TEXT or FROM, are the words plain ASCII?)
         self.trusted: dict[tuple, bool] = {}               # does it look at the words at all?
         self.thorough: dict[tuple, bool] = {}              # does it find what is in a mail? Then "nothing" is an answer
-        self.begins: dict[str, str] = {}                   # how a mail begins, by its ref
+        # What we know already, for the next search of the same question. By the ref of a mail:
+        self.known: dict[str, dict] = {}                   # who wrote it, about what and when
+        self.begins: dict[str, str] = {}                   # how it begins
+        self.lists: dict[str, list[tuple]] = {}            # of a folder: (when it came, its ref, is it unread) of every mail
 
     # ---- the connection
     def _call(self, *words, wait: float = ANSWER) -> list[list]:
@@ -365,75 +374,120 @@ class Mailbox:
             if uids:
                 break
         rows = self._heads(folder, valid, uids[-(OVERVIEW if people else SHOWN):])
-        out = self._found(rows, len(uids), people)
+        out = self._found(sorted(rows, key=lambda r: r["ts"], reverse=True), len(uids), people)
         return {**out, "latest": len(rows), "texts": 0} if people and len(rows) < len(uids) else out
 
     def _look(self, words, sender, since, until, unread, spam, people) -> dict:
-        """Not Gmail: the latest mails of each folder, and what the server finds beyond them."""
-        mine = sender.lower() in ("me", self.address.lower())
+        """Not Gmail: the latest mails of all folders, and what the server finds beyond them."""
+        mine, blind = sender.lower() in ("me", self.address.lower()), self.source in BLIND
         names = [] if mine else sender.split()
         looks = [re.compile((r"(?<![^\W_])" if w[0].isascii() else "") + re.escape(w), re.I) for w in words]     # "it" isn't in Kitchen
-        # Its days begin at another hour than ours, so one more on each side. The real time decides (fits).
-        limits = [*(["SINCE " + _date(since - 86400)] if since else []), *(["BEFORE " + _date(until + 86400)] if until else []),
-                  *(["UNSEEN"] if unread else [])]
-        known, rows, most = {}, {}, LATEST
-
-        def fits(row):
-            return ((not since or row["ts"] >= since) and (not until or row["ts"] < until) and (not unread or row["unread"])
-                    and all(w.casefold() in row["from"].casefold() for w in names))
-
-        def take(row, text=""):
-            row["fit"] = max(row.get("fit", 0), sum(bool(w.search(f"{row['from']} {row['to']} {row['title']} {text}")) for w in looks))
-            if fits(row) and (row["fit"] or not words):
-                rows[row["ref"]] = row
-
-        folders = [f for f in self._folders(spam) if spam or (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
-                   and (words or sender or not f[1])]
-        cut = len(folders) > FOLDERS                       # is there more than we look at?
-        for folder, sent in folders[:FOLDERS]:
-            if self._late():
+        folders = [f for f, sent in self._folders(spam) if spam or (not mine or sent) and (not unread or f.upper() == "INBOX")
+                   and (words or sender or not sent)]
+        every, total, cut, rows, texts = [], 0, len(folders) > FOLDERS, {}, 0          # cut: is there more than we look at?
+        for folder in folders[:FOLDERS]:
+            if every and self._late():
                 cut = True
                 break
             try:
-                valid = self._examine(folder)
-                uids = self._numbers("UID SEARCH", *limits) if limits else []
-                if uids or limits and most < LATEST:       # nothing in the whole inbox: better look ourselves
-                    batch = self._heads(folder, valid, uids[-most:])
-                    cut |= len(uids) > most
-                else:
-                    batch = self._heads(folder, valid, range(max(1, self.count - most + 1), self.count + 1), by_place=True)
-                    cut |= self.count > most
-            except No:                                     # this folder doesn't open, or its search doesn't work
+                mails, count = self._list(folder, since, until, unread)
+            except No:                                     # this folder doesn't open
                 continue
-            most = LATEST // 4
-            for row in batch:
-                known[row["ref"]] = row
-                take(row)
-        more, texts = self._ask(words, names, limits, [f for f, _ in folders], fits, known, rows) if words or names and cut else 0, 0
-        if words and more is None:                         # so we have to look into the text ourselves
-            latest = sorted(filter(fits, known.values()), key=lambda r: r["ts"], reverse=True)
-            for i in range(0, min(len(latest), TEXTS), 25):
-                batch = latest[:TEXTS][i:i + 25]
-                if self._late():
-                    break
+            every, total = every + mails, total + count
+        refs = [ref for _, ref, _ in sorted(every, reverse=True)[:LATEST]]
+
+        def fits(row):
+            return ((not since or row["came"] >= since) and (not until or row["came"] < until) and (not unread or row["unread"])
+                    and all(w.casefold() in row["from"].casefold() for w in names))
+
+        def go(refs, texts=False) -> int:
+            """Look for the words in these mails. Returns in how many there was time for."""
+            at = self._know(refs, texts)
+            for row in (self.known[ref] for ref in refs[:at] if ref in self.known):
+                text = self.begins.get(row["ref"], "") if texts else ""
+                row["fit"] = sum(bool(w.search(f"{row['from']} {row['to']} {row['title']} {text}")) for w in looks)
+                if fits(row) and (row["fit"] or not words):
+                    rows[row["ref"]] = row
+            return at
+
+        if not (words or names or people):                 # only the newest: for these we know how many they are
+            go(refs[:SHOWN])
+            out = self._found(sorted(rows.values(), key=lambda r: r["ts"], reverse=True), total)
+            return {**out, "latest": len(every), "texts": 0} if cut else out
+        looked = go(refs, texts=blind and bool(words))
+        cut |= looked < total
+        if blind or not words and not (names and cut):
+            more, texts = None if cut else 0, looked if blind and words else 0
+        else:
+            more = self._ask(words, names, _limits(since, until, unread), folders, fits, rows)
+            if words and more is None:                     # so we have to look into the text ourselves
                 try:
-                    self._begin(batch)
-                except OSError:                            # it takes too long. This connection is of no use any more
+                    texts = go(refs[:min(TEXTS, looked)], texts=True)
+                except OSError:
                     self._connect()
-                    break
-                for row in batch:
-                    take(row, self.begins.get(row["ref"], ""))
-                texts += len(batch)
-            cut |= texts < len(latest)
+                more = None if cut or texts < looked else 0
         found = sorted(rows.values(), key=lambda r: (r["fit"], r["ts"]), reverse=True)
         out = self._found(found if people else found[:SHOWN], len(found) + (more or 0), people)
-        return {**out, "latest": len(known), "texts": texts} if cut and (more is None or not (words or names)) else out
+        return {**out, "latest": looked, "texts": texts} if more is None else out
+
+    def _list(self, folder: str, since, until, unread) -> tuple[list[tuple], int]:
+        """(when it came, its ref, is it unread) of the mails in a folder, and how many they are. Of a folder with very many
+        mails only the latest: their numbers don't say which these are (QQ), but the server knows from which day on."""
+        mails, count = self.lists.get(folder), 0
+        if mails is None:
+            self._examine(folder)
+            if self.count <= MANY:
+                mails = self.lists[folder] = self._when(range(1, self.count + 1), by_place=True)
+        if mails is None:
+            def search(start):
+                return self._numbers("UID SEARCH", *(_limits(start, until, unread) or ["ALL"]))
+            uids, days, end = search(since), 30, until or time.time()
+            count = len(uids)
+            while len(uids) > MANY and days < 10_000 and (start := end - days * DAY) > (since or 0):
+                if len(some := search(start)) >= LATEST:
+                    uids = some
+                    break
+                days *= 2
+            mails = self._when(uids[-MANY:])
+        mails = [m for m in mails if (not since or m[0] >= since) and (not until or m[0] < until) and (not unread or m[2])]
+        return mails, max(count, len(mails)) if count > MANY else len(mails)
+
+    def _when(self, numbers, by_place: bool = False) -> list[tuple]:
+        folder, valid = self.at
+        return [(_internal(item.get("INTERNALDATE")), f"{valid}.{item['UID'].decode()}.{folder}", _unread(item))
+                for item in self._fetch(numbers, "(UID FLAGS INTERNALDATE)", by_place)]
+
+    def _know(self, refs: list[str], texts: bool = False) -> int:
+        """Get who wrote these mails, about what and when, one after the other as long as there is time. texts: and how they
+        begin, which costs QQ no more time. Returns how many of them we know now."""
+        left, step = [ref for ref in refs if ref not in (self.begins if texts else self.known)], 50
+        while left:
+            began, uids = time.monotonic(), {}
+            for ref in left[:step]:
+                _, uid, folder = ref.split(".", 2)
+                uids.setdefault(folder, []).append(int(uid))
+            try:
+                for folder in uids:
+                    try:
+                        self._heads(folder, self._examine(folder), uids[folder], texts)
+                    except No:                             # then without
+                        continue
+            except OSError:                                # it takes too long. This connection is of no use any more
+                if left[0] == refs[0]:
+                    raise
+                self._connect()
+                break
+            left = left[step:]
+            if self._late():
+                break
+            step = min(LATEST, max(25, int(4 * step / max(.1, time.monotonic() - began))))        # about 4 seconds' worth
+        return refs.index(left[0]) if left else len(refs)
 
     def _late(self) -> bool:
         """Not enough time left to begin something new."""
         return self.until - time.monotonic() < PATIENCE / 3
 
-    def _ask(self, words, names, limits, folders, fits, known, rows) -> int | None:
+    def _ask(self, words, names, limits, folders, fits, rows) -> int | None:
         """What is only in the text of a mail, or further back than we looked: the server may find it. Adds that to rows,
         and returns how many more there are. None: its search is no help."""
         key, few = "TEXT" if words else "FROM", LATEST // 4
@@ -458,12 +512,12 @@ class Mailbox:
                 if not self.trusted[kind]:
                     return None
                 found = True
-                older = [n for n in uids if f"{valid}.{n}.{folder}" not in known]
+                older = [n for n in uids if f"{valid}.{n}.{folder}" not in self.known]
                 if words and names and len(older) > few:   # which of them are from the sender?
                     closer = set(search(*asked, *by)) & set(older)
                     sure &= 0 < len(closer) <= few
                     older = sorted(closer) or older
-                here = [known[ref] for n in uids if (ref := f"{valid}.{n}.{folder}") in known]
+                here = [self.known[ref] for n in uids if (ref := f"{valid}.{n}.{folder}") in self.known]
                 for row in here + self._heads(folder, valid, older[-few:]):
                     if fits(row):
                         rows.setdefault(row["ref"], row)["fit"] = len(words)
@@ -479,17 +533,17 @@ class Mailbox:
         if kind not in self.thorough and not self._late():
             self.thorough[kind] = False
             try:
-                self.thorough[kind] = self._finds(kind, search, known)
+                self.thorough[kind] = self._finds(kind, search)
             except No:
                 pass
             except OSError:
                 self._connect()
         return 0 if self.thorough.get(kind) else None
 
-    def _finds(self, kind, search, known) -> bool:
+    def _finds(self, kind, search) -> bool:
         """The server found nothing. Does it find a mail by a word that we know is in there?"""
         word = re.compile(r"[a-zA-Z]{5,}" if kind[1] else r"[^\W\x00-\x7f]{2}")
-        latest = sorted(known.values(), key=lambda r: r["ts"], reverse=True)[:SHOWN]
+        latest = sorted(self.known.values(), key=lambda r: r["ts"], reverse=True)[:SHOWN]
         if kind[0] == "TEXT":
             self._begin(latest)
         for row in latest:
@@ -505,26 +559,27 @@ class Mailbox:
         return sorted({int(x) for row in self._call(*words, wait=wait) if row[1:2] == [b"SEARCH"] for x in row[2:]
                        if isinstance(x, bytes) and x.isdigit()})
 
-    def _heads(self, folder: str, valid: str, numbers, by_place: bool = False) -> list[dict]:
-        """Who wrote these mails, about what and when."""
-        if not numbers:
-            return []
-        more = " X-GM-THRID" if self.source == "gmail" else ""
-        out = []
-        for item in self._fetch(numbers, f"(UID FLAGS INTERNALDATE{more} BODY.PEEK[HEADER.FIELDS (DATE FROM TO SUBJECT)])", by_place):
-            head = _heading(item.get("BODY[HEADER") or b"")
-            flags = item.get("FLAGS")
-            out.append({"ref": f"{valid}.{item['UID'].decode()}.{folder}", "from": head["from"], "to": head["to"], "title": head["subject"],
-                        "ts": head["ts"] or _internal(item.get("INTERNALDATE")), "senders": head["senders"], "receivers": head["receivers"],
-                        "unread": isinstance(flags, list) and b"\\seen" not in [f.lower() for f in flags if isinstance(f, bytes)],
-                        **self._link(item, folder)})
-        return sorted(out, key=lambda r: r["ts"], reverse=True)
+    def _heads(self, folder: str, valid: str, uids, texts: bool = False) -> list[dict]:
+        """Who wrote these mails, about what and when. texts: and get how they begin."""
+        more, out, empty = " X-GM-THRID" if self.source == "gmail" else "", [], []
+        what = (f"(UID FLAGS INTERNALDATE{more} BODY.PEEK[HEADER.FIELDS (DATE FROM TO SUBJECT"
+                + (f" CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] BODY.PEEK[TEXT]<0.{BEGINNING}>)" if texts else ")])"))
+        for item in self._fetch(uids, what):
+            raw = item.get("BODY[HEADER")
+            head, came, ref = _heading(raw or b""), _internal(item.get("INTERNALDATE")), f"{valid}.{item['UID'].decode()}.{folder}"
+            self.known[ref] = {"ref": ref, "from": head["from"], "to": head["to"], "title": head["subject"], "ts": head["ts"] or came, "came": came or head["ts"],
+                               "senders": head["senders"], "receivers": head["receivers"], "unread": _unread(item), **self._link(item, folder)}
+            out.append(self.known[ref])
+            if texts and not self._begins(ref, raw, item.get("BODY[TEXT]")):
+                empty.append(ref)
+        self._further(empty)
+        return out
 
     def _fetch(self, numbers, what: str, by_place: bool = False) -> list[dict]:
         """by_place: they are places in the folder, not UIDs."""
-        out, numbers = [], list(numbers)
-        for i in range(0, len(numbers), 200):
-            for row in self._call("FETCH" if by_place else "UID FETCH", _set(numbers[i:i + 200]), what):
+        out = []
+        for some in _sets(numbers):
+            for row in self._call("FETCH" if by_place else "UID FETCH", some, what):
                 if row[2:3] == [b"FETCH"] and len(row) > 3 and isinstance(row[3], list):
                     item = {}
                     for key, value in zip(row[3][::2], row[3][1::2]):
@@ -549,14 +604,28 @@ class Mailbox:
             here = {ref.split(".", 2)[1]: ref for ref in refs if ref.split(".", 2)[2] == folder}
             try:
                 self._examine(folder)
-                for item in self._fetch([int(n) for n in here], "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] "
-                                                                f"BODY.PEEK[TEXT]<0.{BEGINNING}>)"):
-                    head, text = item.get("BODY[HEADER"), item.get("BODY[TEXT]")
-                    ref = here.get(item["UID"].decode())
-                    if ref and isinstance(head, bytes) and isinstance(text, bytes):
-                        self.begins[ref] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())
+                self._further([ref for item in self._texts(here, BEGINNING) if (ref := here.get(item["UID"].decode()))
+                               and not self._begins(ref, item.get("BODY[HEADER"), item.get("BODY[TEXT]"))])
             except No:                                     # then without
                 continue
+
+    def _texts(self, uids, size: int) -> list[dict]:
+        return self._fetch([int(n) for n in uids], "(UID BODY.PEEK[HEADER.FIELDS (CONTENT-TYPE CONTENT-TRANSFER-ENCODING)] "
+                                                   f"BODY.PEEK[TEXT]<0.{size}>)")
+
+    def _begins(self, ref: str, head, text) -> bool:
+        """Keep how this mail begins. False: these bytes have no words yet, but there are more of them."""
+        if isinstance(head, bytes) and isinstance(text, bytes):
+            self.begins[ref] = " ".join(text_of(head.strip() + b"\r\n\r\n" + text).split())
+            return bool(self.begins[ref]) or len(text) < BEGINNING
+        return True
+
+    def _further(self, refs: list[str]) -> None:
+        """These begin with nothing but how the page should look: a second look, further into them."""
+        here = {ref.split(".", 2)[1]: ref for ref in refs}
+        for item in self._texts(here, FURTHER):
+            if ref := here.get(item["UID"].decode()):
+                self._begins(ref, item.get("BODY[HEADER"), item.get("BODY[TEXT]"))
 
     # ---- one mail
     def read(self, ref: str) -> dict:
@@ -610,15 +679,32 @@ def _in_touch(rows: list[dict], me: str) -> list[dict]:
     return sorted(found.values(), key=lambda x: (x["sent"], x["mails"] if x["sent"] else 0, x["ts"]), reverse=True)
 
 
-def _set(numbers) -> str:
-    """1, 2, 3, 7 -> "1:3,7": hundreds of numbers would make too long a line."""
-    runs = []
+def _sets(numbers) -> list[str]:
+    """1, 2, 3, 7 -> ["1:3,7"]. Several, when one would make too long a line for a server."""
+    runs, out = [], []
     for n in sorted(numbers):
         if runs and runs[-1][1] == n - 1:
             runs[-1][1] = n
         else:
             runs.append([n, n])
-    return ",".join(str(a) if a == b else f"{a}:{b}" for a, b in runs)
+    for a, b in runs:
+        run = str(a) if a == b else f"{a}:{b}"
+        if out and len(out[-1]) + len(run) < 900:
+            out[-1] += "," + run
+        else:
+            out.append(run)
+    return out
+
+
+def _limits(since: float | None, until: float | None, unread: bool) -> list[str]:
+    """For a server's search. It goes by days, and these begin at another hour than ours, in China up to 16 hours before
+    those in America. So it gets a day more on each side ("BEFORE" leaves its own day out). The real time decides later."""
+    return [*(["SINCE " + _date(since - DAY)] if since else []), *(["BEFORE " + _date(until + 2 * DAY)] if until else []), *(["UNSEEN"] if unread else [])]
+
+
+def _unread(item: dict) -> bool:
+    flags = item.get("FLAGS")
+    return isinstance(flags, list) and b"\\seen" not in [f.lower() for f in flags if isinstance(f, bytes)]
 
 
 def _date(ts: float) -> str:

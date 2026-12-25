@@ -2,7 +2,9 @@
 
     gmail   one folder with everything, and its own search words
     163     nothing opens before the program has said its name, and a search for words finds nothing
-    qq      ignores the words of a search and finds everything; no space after a text; days without a zero
+    qq      ignores the words of a search and finds everything, or breaks off when they are Chinese; no space after a text;
+            days without a zero. A test puts the mails in an order that says nothing about when they came
+    Both are in China, and so are their days.
     icloud  wants the part before the @ to sign in
 """
 from __future__ import annotations
@@ -11,7 +13,7 @@ import re
 import socket
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email import message_from_bytes
 from email.header import Header
 from email.message import EmailMessage
@@ -72,6 +74,7 @@ class Server:
 
     def __init__(self, kind: str, folders: dict, users: dict | None = None):
         self.kind, self.folders = kind, folders
+        self.zone = timezone(timedelta(hours=8 if kind in ("qq", "163") else 0))
         self.users = users if users is not None else {"mia@example.com": "secret-key"}
         self.said: list[str] = []              # every command it got, without the password
         self.valid = 7                         # UIDVALIDITY
@@ -121,7 +124,7 @@ class Server:
                     m = re.search(rb"\{(\d+)\}$", line)
                     words += [a or b.replace(b'\\"', b'"') if b or a else b"" for a, b in re.findall(
                         rb'((?:[^\s"(\[]|\([^)]*\)|\[[^\]]*\])+)|"((?:[^"\\]|\\.)*)"', re.sub(rb"\{\d+\}$", b"", line))]
-                    if not m:
+                    if not m or self.kind == "qq" and b"SEARCH" in words:
                         break
                     say("+ go on")
                     words.append(file.read(int(m[1])))
@@ -194,8 +197,8 @@ class Server:
             elif item == "FLAGS":
                 out += b"FLAGS (\\Seen)" if m.seen else b"FLAGS ()"
             elif item == "INTERNALDATE":
-                d = datetime.fromtimestamp(m.ts, timezone.utc)
-                out += f'INTERNALDATE "{d.day if self.kind == "qq" else f"{d.day:02}"}-{MONTHS[d.month - 1]}-{d:%Y %H:%M:%S} +0000"'.encode()
+                d = datetime.fromtimestamp(m.ts, self.zone)
+                out += f'INTERNALDATE "{d.day if self.kind == "qq" else f"{d.day:02}"}-{MONTHS[d.month - 1]}-{d:%Y %H:%M:%S %z}"'.encode()
             elif item == "X-GM-THRID":
                 out += f"X-GM-THRID {m.thread}".encode()
             elif item == "BODYSTRUCTURE":
@@ -218,13 +221,15 @@ class Server:
         while i < len(rest):
             key, value = rest[i].decode().upper(), rest[i + 1] if i + 1 < len(rest) else b""
             i += 1 if key in ("ALL", "UNSEEN") else 2
+            if key == "ALL":
+                continue
             if key == "CHARSET":
                 charset = value.decode()
             elif key == "UNSEEN":
                 found = [m for m in found if not m.seen]
             elif key in ("SINCE", "BEFORE"):
                 d, mon, y = value.decode().split("-")
-                day = datetime(int(y), MONTHS.index(mon) + 1, int(d), tzinfo=timezone.utc).timestamp()
+                day = datetime(int(y), MONTHS.index(mon) + 1, int(d), tzinfo=self.zone).timestamp()
                 found = [m for m in found if (m.ts >= day if key == "SINCE" else m.ts < day)]
             elif key in ("TEXT", "FROM"):
                 time.sleep(self.slow)
