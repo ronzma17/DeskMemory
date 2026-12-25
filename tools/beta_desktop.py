@@ -20,14 +20,15 @@ from server.tools.beta_billing import URL as BETA_WEBHOOK
 BETA = BETA_WEBHOOK.removesuffix("/v1/stripe/webhook")
 READY = BETA + "/v1/beta/readiness"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+NOTION = "https://mcp.notion.com/"      # the tester's own workspace, once they connect it. Mailboxes don't come through here
 
 
 def restrict_requests(event, args):
     # All relay requests use urllib, which also audits follow-up requests on redirects.
-    # Login uses Google's token endpoint. No Drive API, production or custom relay.
+    # Login uses Google's token endpoint, Settings > Connections Notion's. No Drive API, production or custom relay.
     if event == "urllib.Request":
         url = args[0]
-        if not (url.startswith(BETA + "/v1/") or url == GOOGLE_TOKEN):
+        if not (url.startswith((BETA + "/v1/", NOTION)) or url == GOOGLE_TOKEN):
             raise PermissionError("Network destination blocked in DeskMemory Beta")
 
 

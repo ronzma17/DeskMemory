@@ -52,13 +52,13 @@ def test_passed_report_and_sdk_checks(tmp_path, monkeypatch):
 
 
 def test_official_beta_requests_only():
-    from deskmemory import config
+    from deskmemory import config, notion
 
-    for url in (beta.READY, beta.GOOGLE_TOKEN, beta.BETA + "/v1/me"):
+    for url in (beta.READY, beta.GOOGLE_TOKEN, beta.BETA + "/v1/me", notion.HERE + "/mcp"):
         beta.restrict_requests("urllib.Request", (url,))
     for url in (config.DEFAULT_RELAY + "/v1/diagnostics", beta.BETA + ".example.org/v1/me",
                 beta.BETA + "@example.org/v1/me", beta.BETA.replace("https:", "http:") + "/v1/me",
-                "https://www.googleapis.com/drive/v3/files", "https://api.stripe.com/v1/charges"):
+                notion.HERE + ".example.org/mcp", "https://www.googleapis.com/drive/v3/files", "https://api.stripe.com/v1/charges"):
         with pytest.raises(PermissionError):
             beta.restrict_requests("urllib.Request", (url,))
 
