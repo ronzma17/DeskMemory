@@ -240,7 +240,7 @@ def test_leaving_the_page_while_the_ai_writes(desk, ai):
     expect(now.box).to_have_count(0)
     now.draft.over = True
     desk.evaluate("finish()")                                       # it gets ready while the page isn't open: it is simply there then
-    desk.wait_for_function("!writingDay['%s']" % DAY)
+    desk.wait_for_function("() => !writingDay['%s']" % DAY)         # as a function: the page doesn't allow eval
     desk.evaluate(SHOW["day"])
     expect(now.box).to_have_text(WORDS["day"], use_inner_text=True)
     assert not now.box.locator("span").count()
