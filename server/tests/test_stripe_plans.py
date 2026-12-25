@@ -90,6 +90,10 @@ class Stripe:
             assert row["product"] in self.rows["products"]
             assert row["lookup_key"] not in {r["lookup_key"] for r in self.rows[path].values()}
             row = {"id": f"price_n{n}", "active": True, "recurring": None, **row}
+        elif path.startswith("billing_portal/configurations/"):                               # only what is named changes
+            there = self.rows["billing_portal/configurations"][path.rpartition("/")[2]]
+            there["features"]["subscription_update"].update(row["features"]["subscription_update"])
+            return there
         elif path == "payment_links":
             sells = self.rows["prices"][row["line_items"]["0"]["price"]]
             assert ("payment_method_collection" in row) <= bool(sells["recurring"])            # Stripe takes each of
@@ -146,16 +150,17 @@ def test_the_same_prices_as_the_server():
 def test_looking_changes_nothing(run):
     said, value = run("beta")
     assert not run.stripe.made and not value and "there" not in said
-    assert "30 missing, nothing was changed" in said and said.count("missing  ") == 30
+    assert "32 missing, nothing was changed" in said and said.count("missing  ") == 32
 
 
 def test_makes_what_is_missing_once(run):
     said, value = run("beta", "--make")
-    assert said.count("  made     ") == 30 and "PASS" in said
+    assert said.count("  made     ") == 32 and "PASS" in said
     assert "The payment page of Pro says: DeskMemory Pro\n" in said
     kinds = [path for path, _ in run.stripe.made]
     assert {k: kinds.count(k) for k in set(kinds)} == {
-        "products": 6, "prices": 10, "payment_links": 10, "coupons": 1, "billing_portal/configurations": 3}
+        "products": 6, "prices": 10, "payment_links": 10, "coupons": 1, "billing_portal/configurations": 3,
+        "billing_portal/configurations/bpc_pro": 1, "billing_portal/configurations/bpc_max": 1}
     # Stopped half way, or run twice: only the rest is made, and the setting is the same
     before = len(kinds)
     gone = next(k for k, row in run.stripe.rows["payment_links"].items() if row["metadata"].get("deskmemory") == "max500")
@@ -188,11 +193,26 @@ def test_new_links_copy_the_settings_of_the_former_ones(run):
     assert coupon["amount_off"] == 1101 and coupon["duration"] == "once" and coupon["name"] == "First month offer"
     assert coupon["applies_to"] == {"products": {"0": "prod_pro"}}
     for path, row in run.stripe.made:
-        if path.startswith("billing_portal"):
+        if path == "billing_portal/configurations":
             features = row["features"]
             assert features["subscription_cancel"]["mode"] == "at_period_end" and features["customer_update"] == {"enabled": False}
             assert features["subscription_update"]["proration_behavior"] == "create_prorations"
             assert features["subscription_update"]["schedule_at_period_end"] == {"conditions": {"0": {"type": "shortening_interval"}}}
+
+
+def test_a_change_to_yearly_starts_a_whole_year(run):
+    pages = run.stripe.rows["billing_portal/configurations"]
+    before = json.loads(json.dumps(pages))
+    run.server["RELAY_PRO_PORTAL_CONFIG"] = "bpc_gone"                  # nothing to change, and no reason to stop
+    pages["bpc_max"]["features"]["subscription_update"]["enabled"] = False
+    said, _ = run("beta", "--make")
+    assert "whole year" not in said and pages["bpc_pro"] == before["bpc_pro"]
+    pages["bpc_max"]["features"]["subscription_update"]["enabled"] = True
+    run.server["RELAY_PRO_PORTAL_CONFIG"] = "bpc_pro"
+    said, _ = run("beta", "--make")
+    assert said.count("  made     portal") == said.count("whole year") == 2
+    assert {row["features"]["subscription_update"].pop("billing_cycle_anchor") for row in pages.values()} == {"now"}
+    assert {kind: pages[kind] for kind in before} == before             # and nothing else
 
 
 def test_the_server_sells_it_with_that_one_setting(run, beta, monkeypatch):
@@ -252,6 +272,7 @@ def test_stops_at_what_was_changed_by_hand(run):
     for spot, key, wrong, word in ((mine["max200"], "allow_promotion_codes", True, "no promotion codes"),
                                    (mine["pro20"], "price", "price_pro", "should sell DeskMemory Pro, $20 a month"),
                                    (portal["features"]["subscription_update"], "enabled", False, "Max 10×"),
+                                   (portal["features"]["subscription_update"], "billing_cycle_anchor", "unchanged", "Max 10×"),
                                    (run.stripe.rows["coupons"]["deskmemory_first_month_pro20"], "amount_off", 800, "$11.01"),
                                    (run.stripe.rows["products"]["deskmemory_max500"], "active", False, "archived"),
                                    (price, "unit_amount", 1999, "isn't DeskMemory Pro, $20 a month")):

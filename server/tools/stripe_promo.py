@@ -43,7 +43,7 @@ def call(method: str, path: str, form: dict | None = None, *, missing_ok: bool =
     data = urllib.parse.urlencode(form or {}, doseq=True)
     url = API + path + (f"?{data}" if method == "GET" and data else "")
     req = urllib.request.Request(url, method=method, data=data.encode() if method != "GET" else None,
-                                 headers={"Authorization": f"Bearer {key}", "Stripe-Version": "2025-09-30.clover"})
+                                 headers={"Authorization": f"Bearer {key}", "Stripe-Version": "2025-12-15.clover"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())

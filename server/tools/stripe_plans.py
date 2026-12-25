@@ -1,5 +1,6 @@
 """What the prices of 12-24 need in Stripe: Pro at $20 and $204, the bigger sizes of Max, the four Credit packs, the
-coupon for the first month and the portal settings. Run it in Cloud Shell, from the root of the repository:
+coupon for the first month and the portal settings. A change to yearly starts a whole year that day, on the portal
+pages for the former prices too. Run it in Cloud Shell, from the root of the repository:
 
     python3 -m server.tools.stripe_plans beta          # what is there and what isn't. Changes nothing
     python3 -m server.tools.stripe_plans beta --make   # makes what is missing in the sandbox
@@ -212,8 +213,9 @@ class Setup:
         if found:
             now = found["features"]["subscription_update"]
             offers = [(row["product"], sorted(row["prices"])) for row in now.get("products") or []]
-            if not now["enabled"] or offers != [(product, sorted(prices))]:
-                stop(f"The portal settings {found['id']} were changed in Stripe. They should offer {NAMES[name]} only.")
+            if not now["enabled"] or offers != [(product, sorted(prices))] or now.get("billing_cycle_anchor") != "now":
+                stop(f"The portal settings {found['id']} were changed in Stripe. They should offer {NAMES[name]} only, "
+                     "with a billing cycle that starts on the day of the change.")
         old = like["features"]
         update, cancel = old.get("subscription_update") or {}, old.get("subscription_cancel") or {}
         if not update.get("enabled"):
@@ -225,11 +227,18 @@ class Setup:
             "subscription_cancel": {**pick(cancel, "enabled", "mode", "proration_behavior"),
                                     "cancellation_reason": pick(cancel.get("cancellation_reason"), "enabled", "options")},
             "subscription_update": {**pick(update, "proration_behavior", "schedule_at_period_end", "trial_update_behavior"),
-                                    "enabled": True, "default_allowed_updates": ["price"],
+                                    "enabled": True, "billing_cycle_anchor": "now", "default_allowed_updates": ["price"],
                                     "products": [{"product": product, "prices": prices}]}})
         form.update({f"metadata[{OURS}]": name, **flat("business_profile", like.get("business_profile")),
                      **flat("default_return_url", like.get("default_return_url"))})
         return self.have("portal   " + NAMES[name], found, lambda: call("POST", "billing_portal/configurations", form))
+
+    def whole_year(self, label, row):
+        """Stripe keeps the renewal date of newer subscriptions when they change to yearly, and charges only for the rest
+        of a year that began with an earlier month, unless the portal settings say otherwise."""
+        now = row["features"]["subscription_update"].get("billing_cycle_anchor") == "now"
+        self.have(f"portal   {label}: a change to yearly starts a whole year", now, lambda: call(
+            "POST", "billing_portal/configurations/" + row["id"], {"features[subscription_update][billing_cycle_anchor]": "now"}))
 
     def run(self) -> dict:
         """Everything, and the settings that tell the server about it."""
@@ -267,6 +276,10 @@ class Setup:
             prices = [out[f"RELAY_{name.upper()}{cycle}_PRICE_ID"] for cycle in ("", "_YEAR")]
             out[f"RELAY_{name.upper()}_PORTAL_CONFIG"] = (
                 self.portal(name, products[PLANS[name][2]], prices, like) or {}).get("id")
+        for former, label in (("PRO", "Pro at the former price"), ("MAX", "Max 5×")):
+            row = by_id.get(self.settings.get(f"RELAY_{former}_PORTAL_CONFIG"))
+            if row and row["features"]["subscription_update"]["enabled"]:
+                self.whole_year(label, row)
         return {**out, "RELAY_CREDIT_PACKS": packs, "RELAY_CREDIT_RELOAD": "on", "RELAY_STRIPE_LINKS": self.known}
 
 
