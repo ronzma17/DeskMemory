@@ -697,7 +697,7 @@ def test_concurrent_code_send_and_consumption(tmp_path):
     from server import auth as a, relay as r
     stores = [r.Usage(str(tmp_path / "codes.db")) for _ in range(2)]
     outbox = a.Senders(lambda _: "")
-    workers = [a.Auth(u.get_account, u.set_account, outbox, now=lambda: 10, code_update=u.code_update)
+    workers = [a.Auth(u.get_account, outbox, now=lambda: 10, code_update=u.code_update)
                for u in stores]
     gate = Barrier(2, timeout=5)
 

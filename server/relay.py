@@ -1833,7 +1833,7 @@ def get_auth():
     if _auth is None or _auth.get.__self__ is not get_usage():   # usage swapped (tests)
         m = _authmod()
         u = get_usage()
-        _auth = m.Auth(u.get_account, u.set_account, m.Senders(env), code_update=u.code_update)
+        _auth = m.Auth(u.get_account, m.Senders(env), code_update=u.code_update)
     return _auth
 
 
@@ -1894,10 +1894,8 @@ async def pin_check(request: Request, authorization: str | None = Header(None)):
     user, b = user_of(authorization), await _body(request)
     r = _auth_call(lambda: get_auth().pin_check(user, str(b.get("code", ""))))
     if isinstance(r, dict) and r.get("ok"):                 # remembered: deleting the account needs it
-        u = get_usage()
-        acct = u.get_account(user) or {"created": time.time()}
-        acct["code_ok_at"] = time.time()
-        u.set_account(user, acct)
+        now = time.time()
+        get_usage().code_update(user, lambda acct: ({"created": now, **acct, "code_ok_at": now}, None))
     return r
 
 
@@ -2629,11 +2627,13 @@ def _devices(user: str) -> dict:
     return devs
 
 
-def _save_devices(user: str, devs: dict) -> None:
-    u = get_usage()
-    acct = u.get_account(user) or {"created": time.time()}
-    acct["devices"] = {k: v for k, v in devs.items() if not v.get("legacy")}
-    u.set_account(user, acct)
+def _change_devices(user: str, change) -> None:
+    """change(devices) on the record as it is by then: a payment may have been noted in it since it was read."""
+    def update(acct):
+        devs = dict(acct.get("devices") or {})
+        change(devs)
+        return {"created": time.time(), **acct, "devices": devs}, None
+    get_usage().code_update(user, update)
 
 
 @app.get("/v1/key")
@@ -2665,11 +2665,10 @@ async def put_key(request: Request, authorization: str | None = Header(None)):
         raise HTTPException(409, "this computer already has a different key on the server")
     get_vault().put(name, key)
     if device and device != "main":
-        devs = _devices(user)
-        d = devs.get(device) or {"added": time.time()}
-        d.update(name=str(body.get("name") or d.get("name") or "")[:60], last=time.time())
-        devs[device] = d
-        _save_devices(user, devs)
+        def note(devs):
+            d = devs.get(device) or {"added": time.time()}
+            devs[device] = {**d, "name": str(body.get("name") or d.get("name") or "")[:60], "last": time.time()}
+        _change_devices(user, note)
     return {"stored": True}
 
 
@@ -2679,9 +2678,7 @@ def delete_key(device: str | None = None, authorization: str | None = Header(Non
     user = user_of(authorization)
     get_vault().delete(_key_name(user, device))
     if device and device != "main":
-        devs = _devices(user)
-        devs.pop(device, None)
-        _save_devices(user, devs)
+        _change_devices(user, lambda devs: devs.pop(device, None))
     return {"deleted": True}
 
 
@@ -2858,11 +2855,12 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
     user = user_of(authorization)
     body = await _body(request)
     device = str(body.get("device", ""))
-    devs = _devices(user)
-    if device not in devs or devs[device].get("legacy"):
-        raise HTTPException(404, "no such computer")
-    devs[device]["name"] = str(body.get("name", ""))[:60]
-    _save_devices(user, devs)
+
+    def rename(devs):
+        if device not in devs:
+            raise HTTPException(404, "no such computer")
+        devs[device] = {**devs[device], "name": str(body.get("name", ""))[:60]}
+    _change_devices(user, rename)
     return {"ok": True}
 
 
@@ -3174,18 +3172,17 @@ STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "cancels", "next_p
 def _forget_stripe(user: str) -> None:
     """Drop the Stripe ids Stripe no longer knows, and the paid plan that came with them.
     A plan given another way (trial, welcome gift, comped) is left as it is."""
-    u = get_usage()
-    acct = u.get_account(user) or {}
-    customer = acct.get("stripe_customer")
-    _clear_switch(acct)
-    for k in STRIPE_STATE:
-        acct.pop(k, None)
-    if acct.get("why") == "paid":
-        for k in ("plan", "why", "until"):
+    def forget(acct):
+        customer = acct.get("stripe_customer")
+        _clear_switch(acct)
+        for k in STRIPE_STATE:
             acct.pop(k, None)
-    u.set_account(user, acct)
-    if customer:
-        u.delete_account("stripe:" + customer)
+        if acct.get("why") == "paid":
+            for k in ("plan", "why", "until"):
+                acct.pop(k, None)
+        return customer
+    if customer := _update_account(user, forget):
+        get_usage().delete_account("stripe:" + customer)
     print(f"[stripe] {user}: ids unknown to Stripe, forgotten", flush=True)
 
 
