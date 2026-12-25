@@ -139,6 +139,20 @@ def test_a_project_that_rests(app, stop):
     assert len(app.ai.seen) == 1
 
 
+def test_a_project_that_is_deleted_just_then(app, monkeypatch):
+    plan(app)
+    task, = projects.items(app.store, kind="task")
+
+    def items(store, project="", kind=""):
+        found = every(store, project, kind)
+        if kind == "task":
+            projects.remove(store, app.fair["id"])
+        return found
+    every = projects.items
+    monkeypatch.setattr(projects, "items", items)
+    assert app.team._due() == team.HOUR and app.team.run_task(task) == "" and app.chat_list()["chats"] == []
+
+
 def test_only_the_app_in_the_tray_does_it(app):
     plan(app)
     app.team.all = False
@@ -282,9 +296,26 @@ def test_it_looks_again_when_the_next_one_is_due(app):
 
 
 def test_a_clock_that_was_wrong_for_a_while(app):
+    """It has run on a day that hasn't come yet. From now on it counts again."""
     id = plan(app, every="day")
     projects.update(app.store, id, last=time.time() + 400 * 86400)
-    assert app.team._due() <= 86400 and projects.due(projects.item(app.store, id), time.time()) - time.time() <= 86400 + 3600
+    settle(app)
+    assert app.ai.seen == [] and abs(time.time() - projects.item(app.store, id)["last"]) < 5
+    later(app, id, 1)
+    settle(app)
+    assert len(app.ai.seen) == 1
+
+
+def test_a_wrong_clock_holds_no_work_up(app):
+    plan(app)
+    credits(app, 0)
+    settle(app)
+    job, = app.team.jobs()
+    credits(app, 100)
+    app.team._credits_at = time.time() + 400 * 86400
+    app.team._set(job, after=time.time() + 400 * 86400)
+    settle(app)
+    assert app.team.jobs() == [] and list(states(app).values()) == ["new"]
 
 
 def test_the_computer_sleeps_past_its_time(app, monkeypatch):
@@ -294,4 +325,13 @@ def test_the_computer_sleeps_past_its_time(app, monkeypatch):
     monkeypatch.setattr(team.time, "time", lambda: now + next(slept))
     begun = time.monotonic()
     app.team._rest(2 * 3600)
+    assert time.monotonic() - begun < 5
+
+
+def test_the_clock_is_set_back_while_it_waits(app, monkeypatch):
+    now, asked = time.time(), []
+    monkeypatch.setattr(team, "TICK", .01)
+    monkeypatch.setattr(team.time, "time", lambda: asked.append(1) or now - 86400 * (len(asked) > 1))
+    begun = time.monotonic()
+    app.team._rest(.1)
     assert time.monotonic() - begun < 5

@@ -281,10 +281,11 @@ class Team:
             self._moving = False
 
     def _rest(self, seconds: float | None) -> None:
-        """Until something happens, or for so long by the clock on the wall: the other one stands still while the
-        computer sleeps."""
-        end = time.time() + (seconds or 0)
-        while not self._wake.wait(None if seconds is None else min(TICK, max(0, end - time.time()))) and time.time() < end:
+        """Until something happens, or for so long by one of the two clocks: the one inside may stand still while the
+        computer sleeps, the one on the wall may be set back."""
+        end, until = time.time() + (seconds or 0), time.monotonic() + (seconds or 0)
+        while (not self._wake.wait(None if seconds is None else min(TICK, max(0, end - time.time())))
+               and time.time() < end and time.monotonic() < until):
             pass
         self._moving = True
         self._wake.clear()
@@ -408,6 +409,10 @@ class Team:
         now, wait = time.time(), HOUR
         for task in tasks:
             project, open_ = projects.get(self.store, task["project"]), self.jobs(task["project"], task=task["id"])
+            if not project:                    # deleted this very moment
+                continue
+            if task["last"] > now:             # the clock was wrong that time
+                projects.update(self.store, task["id"], last=now)
             at = projects.due(task, min(task["last"], now)) if task["on"] else 0
             if not at or at > now:
                 wait = min(wait, at - now if at else HOUR)
@@ -431,6 +436,8 @@ class Team:
         """Once, as soon as it is its turn. Returns the chat it is done in."""
         with self.store.lock:
             project, now = projects.get(self.store, task["project"]), time.time()
+            if not project:
+                return ""
             if job := next(iter(self.jobs(project["id"], task=task["id"])), None):
                 return job["chat"]             # that is still open
             chat = project["main"] if task["chat"] else projects.new_id()
@@ -636,7 +643,7 @@ class Team:
                    and p["resume"] and not p["paused"]]
         if not waiting:
             return None
-        if (left := self._credits_at - time.time()) > 0:
+        if 0 < (left := self._credits_at - time.time()) <= LOOK:         # more: the clock was wrong
             return left
         have, now = paused.available(self.api._me_real(fresh=True)), time.time()
         self._credits_at = now + LOOK
@@ -654,7 +661,7 @@ class Team:
             if now - job["at"] > STALE and not job.get("task"):         # the computer was off, or asleep
                 self._set(job, state="yes")
                 self._notify(project, "yes", project["name"])
-            elif job["after"] > now:
+            elif 0 < job["after"] - now <= RETRY[-1]:
                 soon.append(job["after"] - now)
             elif job["chat"] not in busy:
                 ready.append((job, project))
