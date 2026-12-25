@@ -22,8 +22,9 @@ goes only by what the chats say in the database: whatever comes in between, the 
 Credits running out, costs time and nothing else.
 
 What a chat comes back with is a turn in the main chat with "from" and without a question. The user sees the beginning
-of the result there, and the AI gets the same with the next question (conversation.py). When all chats of one answer
-are done, the main chat gets a question that nobody has typed ("sum"), with everything they have found.
+of the result there, and what the chat asks them. The AI gets the same with the next question (conversation.py). When
+all chats of one answer are done, the main chat gets a question that nobody has typed ("sum"), with everything they
+have found.
 
 A scheduled task (projects.set_task) becomes a question in a new chat or in the main chat when its time comes, and a
 job. From there on it is all the same.
@@ -53,7 +54,6 @@ HOUR = 3600                            # between two looks at the scheduled task
 TICK = 60                              # between two looks at the clock
 
 SUM = {"en": "Put the results together", "zh-Hans": "汇总一下大家的结果", "zh-Hant": "彙整一下大家的結果"}
-MAIN = {"en": "Main chat", "zh-Hans": "主对话", "zh-Hant": "主對話"}
 NOTICES = {                            # in the corner of the screen. {0}: the chat, or the project
     "done": ("“{0}” is done", "「{0}」做完了", "「{0}」做完了"),
     "sum": ("The results of “{0}” are in", "「{0}」的结果汇总好了", "「{0}」的結果彙整好了"),
@@ -121,10 +121,12 @@ class Orders:
     OPEN = {"busy": "is working on it", "line": "waits for its turn", "yes": "waits until the user lets it start",
             "points": "has stopped, the Credits ran out", "ask": "waits for the user's answer"}
 
-    def __init__(self, store, how: dict, busy=frozenset(), *, summing: bool = False):
+    def __init__(self, store, how: dict, busy=frozenset(), *, summing: bool = False, lang: str = ""):
         """how: from projects.answers(). busy: the chats that are being answered. summing: this answer puts the
-        results together, so it gives no more work."""
+        results together, so it gives no more work. lang: of the app."""
         self.store, self.project, self.main, self.busy, self.summing = store, how["project"], how["main"], busy, summing
+        self.chat = how["chat"]["id"]
+        self.called = projects.names(store, self.chat, lang)
         self.new: list[dict] = []          # {"id", "title", "task", "pages"}
         self.told: list[dict] = []         # {"id", "text", "pages"}
 
@@ -140,8 +142,9 @@ class Orders:
     def chats(self) -> list[str]:
         return list(dict.fromkeys(x["id"] for x in self.new + self.told))
 
-    def run(self, tool: str, args: dict, addresses) -> dict:
-        if not self.main:
+    def run(self, tool: str, args: dict, addresses, *, reads: bool = False) -> dict:
+        """reads: this chat may look into the others, even when it isn't the main one."""
+        if not self.main and not (reads and tool == scope.READ_TOOL):
             return {"error": "only the main chat of the project can do that. Do the work here, in this chat"}
         if tool == scope.READ_TOOL:
             return self._read(args, addresses)
@@ -197,18 +200,18 @@ class Orders:
         wanted = str(id or "").strip()
         found = next((x for x in known if x in (wanted, wanted.strip("#()[]\"' "))), "") or next(
             (x["id"] for x in [*self.new, *self.others()] if x["title"] == wanted), "")
-        return "" if found == self.project["main"] else found
+        return "" if found == self.chat else found
 
     def others(self) -> list[dict]:
         """The other chats of the project, the latest first."""
         with self.store.lock:
-            chats = {x["id"]: x for x in projects.items(self.store, self.project["id"], "chat") if x["id"] != self.project["main"]}
+            chats = {x["id"]: x for x in projects.items(self.store, self.project["id"], "chat") if x["id"] != self.chat}
             jobs = {x["chat"]: x["state"] for x in projects.items(self.store, self.project["id"], "job")}
             rows = [row for row in self.store.conn.execute(
                 "SELECT id, title, updated, json_extract(turns, '$[#-1].error'), json_extract(turns, '$[#-1].stopped') FROM chats"
                 " WHERE id IN (SELECT id FROM project_items WHERE project = ? AND kind = 'chat') ORDER BY updated DESC",
                 (self.project["id"],)) if row[0] in chats]
-        return [{"id": id, "title": redact_for_ai(title), "part": chats[id]["part"], "stands": self.OPEN.get(
+        return [{"id": id, "title": redact_for_ai(self.called(id, title)), "part": chats[id]["part"], "stands": self.OPEN.get(
                     projects.state(chats[id], updated, id in self.busy, job=jobs.get(id, "")), "") or (
                     "couldn't finish" if error else "the user stopped it" if stopped else
                     "done " + datetime.fromtimestamp(updated).strftime("%Y-%m-%d"))} for id, title, updated, error, stopped in rows]
@@ -220,7 +223,7 @@ class Orders:
         chat = self._find(args["id"])
         if not chat or any(x["id"] == chat for x in self.new):
             return {"error": "it begins when your answer is done" if chat else "there is no such chat. Without an id you get the list"}
-        return past_chats.last(self.store, chat, args.get("part"), mask=addresses.seen)
+        return past_chats.last(self.store, chat, args.get("part"), mask=addresses.seen, called=self.called)
 
     def news(self, turns: list[dict]) -> list[tuple[str, str]]:
         """What goes along with a question in the main chat: how the others are doing, and what they have reported since
@@ -594,7 +597,7 @@ class Team:
     def _name(self, job: dict, project: dict) -> str:
         if job["chat"] != project["main"]:
             return self._title(job["chat"])
-        return project["name"] if job["sum"] else f"{project['name']} · {MAIN.get(self.api._settings().ui_lang, MAIN['en'])}"
+        return project["name"] if job["sum"] else projects.names(self.store, "", self.api._settings().ui_lang)(job["chat"], "")
 
     def _report(self, job: dict, project: dict, turn: dict, *, failed: bool = False) -> None:
         """The main chat hears of it. While that one is answering something, this waits: then it is looked at again."""

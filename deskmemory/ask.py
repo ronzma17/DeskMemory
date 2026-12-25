@@ -850,11 +850,12 @@ class Asker:
                     k: args.get(k) for k in ("query", "file", "part")})
             if name == scope.CHATS_TOOL and self.past_chats:
                 from . import past_chats, projects
-                among = projects.seen_from(self.store, self.chat)
+                how = {"mask": self.addresses.seen, "among": projects.seen_from(self.store, self.chat),
+                       "called": projects.names(self.store, self.chat, self.lang)}
                 if args.get("id"):
-                    return past_chats.read(self.store, args["id"], args.get("part"), mask=self.addresses.seen, among=among)
-                found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"), mask=self.addresses.seen,
-                                          until=args.get("until"), chat=self.chat, whole=bool(self.window), among=among)
+                    return past_chats.read(self.store, args["id"], args.get("part"), **how)
+                found = past_chats.search(self.store, str(args.get("query") or ""), since=args.get("since"),
+                                          until=args.get("until"), chat=self.chat, whole=bool(self.window), **how)
                 return {"results": found} if found else {
                     "results": [], "hint": "nothing in the earlier chats; try other words, or since and until"}
             return {"error": f"unknown tool {name}"}
@@ -1020,7 +1021,8 @@ class Asker:
         if tool in scope.TEAM_NAMES:
             self.on_stage(tool)
             step = self._began(ans, tool, args)
-            result = self.orders.run(tool, args, self.addresses) if self.orders else {"error": "this chat is in no project"}
+            result = self.orders.run(tool, args, self.addresses, reads=self.past_chats) if self.orders else {
+                "error": "this chat is in no project"}
             self._ended(ans, step, {**result, "results": result["started"]} if "started" in result else result)
             if tool == scope.READ_TOOL and "text" in result:
                 self._log(ans, _activity(tool, args, result))

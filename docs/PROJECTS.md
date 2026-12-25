@@ -47,6 +47,7 @@ still go along, unless "Use AI memory" is off.
 ## The main chat gives work to others
 
 `team.py`. The AI of the main chat has three tools: `start_chats` (at most five), `message_chat` and `read_chat`.
+A chat that may look into earlier chats (Max) can use `read_chat` as well, which costs less than searching for them.
 Nothing happens before its answer is done. Then each part becomes a question in a chat of its own, and a job: a row in
 the database that says who works on what. One thread moves the jobs on. It goes only by what the chats say in the
 database, so closing the app, a lost connection or running out of Credits cost time and nothing else.
@@ -94,7 +95,9 @@ the documented rules and always answers with 500 tokens. Instructions of 600 cha
 | One job in three chats, with the answer that puts it together | 105 | 208 |
 
 Longer instructions cost more: 1,000 tokens of them 2.5 Credits with Pro and 5 with Max when they aren't in the cache,
-next to nothing when they are. Real answers are often longer, and searches of the web come on top.
+next to nothing when they are. Real answers are often longer, and searches of the web come on top. Measured with the real
+AI on 2026-12-25, with Max and without the web: one job in three chats 655, a scheduled task that searched the other
+chats seven times 218.
 `server/tests/test_projects_with_claude.py` and `test_team_with_claude.py` keep this from getting worse.
 
 ## Where it is kept

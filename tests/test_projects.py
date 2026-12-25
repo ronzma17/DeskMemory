@@ -225,6 +225,15 @@ def test_which_other_chats_the_ai_may_look_into(store, fair):
     assert seen("plain") == seen("train") == {"train", "plain"} and seen("price") == {"price", "mail"}
 
 
+@pytest.mark.parametrize("lang, main", [("zh-Hans", "主对话"), ("zh-Hant", "主對話"), ("en", "Main chat"), ("", "Main chat")])
+def test_what_other_chats_are_called(store, fair, lang, main):
+    chat(store, "price", project=fair["id"])
+    chat(store, "plain")
+    inside, outside = projects.names(store, "price", lang), projects.names(store, "plain", lang)
+    assert [inside(id, "标题") for id in (fair["main"], "price", "plain")] == [main, "标题", "标题"]
+    assert [outside(id, "标题") for id in (fair["main"], "price", "plain")] == [f"秋季展会 · {main}", "秋季展会 · 标题", "标题"]
+
+
 # ---- when a task runs
 def test_when_a_task_runs(store, fair):
     monday = datetime(2027, 3, 1, 12, 0)                   # by this computer's clock

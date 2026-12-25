@@ -136,22 +136,23 @@ def _chat(store, id: str) -> tuple[str, list[dict]]:
     return (str(row[0] or ""), finished(json.loads(row[1]))) if row else ("", [])
 
 
-def read(store, id: str, part=None, *, mask=redact_for_ai, among=lambda chat: True) -> dict:
+def read(store, id: str, part=None, *, mask=redact_for_ai, among=lambda chat: True, called=lambda chat, title: title) -> dict:
     """One exchange of an earlier chat in full. id: from a result, the chat and the number in it."""
     chat, _, number = str(id).rpartition("#")
     title, turns = _chat(store, chat) if among(chat) else ("", [])
     if not number.isdecimal() or not 0 < int(number) <= len(turns):
         return {"error": "there is no exchange with that id; search for it first"}
-    return {"chat": _name(title), "number": int(number), "exchanges_in_this_chat": len(turns),
+    return {"chat": _name(called(chat, title)), "number": int(number), "exchanges_in_this_chat": len(turns),
             **_in_full(turns[int(number) - 1], part, mask)}
 
 
-def last(store, id: str, part=None, *, mask=redact_for_ai) -> dict:
+def last(store, id: str, part=None, *, mask=redact_for_ai, called=lambda chat, title: title) -> dict:
     """read_chat: the last exchange of another chat of the project in full."""
     title, turns = _chat(store, id)
+    title = _name(called(id, title))
     if not turns:
-        return {"chat": _name(title), "hint": "there is no answer in this chat yet"}
-    return {"chat": _name(title), "exchanges_in_this_chat": len(turns), **_in_full(turns[-1], part, mask)}
+        return {"chat": title, "hint": "there is no answer in this chat yet"}
+    return {"chat": title, "exchanges_in_this_chat": len(turns), **_in_full(turns[-1], part, mask)}
 
 
 def within(store, chat: str, start, *, query=None, number=None, part=None, mask=redact_for_ai) -> dict:
@@ -177,10 +178,10 @@ def within(store, chat: str, start, *, query=None, number=None, part=None, mask=
 
 
 def search(store, query: str, *, since=None, until=None, chat: str = "", whole: bool = False, mask=redact_for_ai,
-           among=lambda chat: True) -> list[dict]:
+           among=lambda chat: True, called=lambda chat, title: title) -> list[dict]:
     """The best exchanges, best first; without telling words the chats of these days, latest first.
     `chat` is the open one: what the AI sees of it anyway is left out. `whole`: it is left out altogether.
-    `among`: may it look into this chat? (projects.py)"""
+    `among`: may it look into this chat? `called`: the name the user knows it by (projects.py)"""
     first, last = _day(since) if since else None, _day(until, 1) if until else None
     want = pieces(query)
     if max(want.values(), default=0) < .5:     # "what did we talk about": only the days say something
@@ -218,7 +219,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "", whole: 
         there = [i for i, ts in enumerate(times) if (first is None or ts >= first) and (last is None or ts < last)]
         if not want:
             if there and len(days) < CHATS:
-                days.append(_overview(id, title, turns, there))
+                days.append(_overview(id, called(id, title), turns, there))
             continue
         scores = _scores([_said(t) for t in turns], rare, _same_width(str(title or "")))
         out += [(scores[i], times[i], id, title, i, turns[i]) for i in there if scores[i]]
@@ -231,7 +232,7 @@ def search(store, query: str, *, since=None, until=None, chat: str = "", whole: 
         if taken.get(id, 0) >= PER_CHAT:
             continue
         taken[id] = taken.get(id, 0) + 1
-        result.append({"id": f"{id}#{i + 1}", "day": _when(ts), "chat": _name(title), **_piece(turn, want, 160, 260, mask)})
+        result.append({"id": f"{id}#{i + 1}", "day": _when(ts), "chat": _name(called(id, title)), **_piece(turn, want, 160, 260, mask)})
         if len(result) == FOUND:
             break
     return result

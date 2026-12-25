@@ -190,6 +190,28 @@ def test_a_project_with_its_own_memories_keeps_its_chats_to_itself(app):
     assert found("in2") == {"帆船展台怎么搭"} and found("out2") == {"帆船怎么逆风走"}
 
 
+def test_a_chat_goes_by_the_name_that_the_user_sees(app, monkeypatch):
+    """The main chat has a title like any other, which is on no page. The AI and the list of steps don't use it."""
+    settings = app._settings()
+    settings.ui_lang = "zh-Hans"
+    monkeypatch.setattr(app, "_settings", lambda: settings)
+    main = app.fair["main"]
+    inside(app, "帆船展台怎么搭", main)
+    inside(app, "帆船的运费", "in1")
+    app.projects_set({"op": "chat", "id": app.fair["id"], "chat": "in2", "set": {}})
+    ways = {"query": "帆船"}, {"since": time.strftime("%Y-%m-%d")}, {"id": main + "#1"}         # by words, by days, one in full
+
+    def called(chat):
+        app.ai.steps = [*((scope.CHATS_TOOL, args) for args in ways), "好。"]
+        out = say(app, "之前聊过什么", chat)
+        found, days, whole = (json.loads(x["got"][0]["result"]) for x in app.ai.seen[-3:])
+        assert out["did"][-1]["chat"] == whole["chat"]
+        return whole["chat"], *({x["chat"] for x in some["results"]} for some in (found, days))
+    assert called("in2") == ("主对话", {"主对话", "帆船的运费"}, {"主对话", "帆船的运费"})
+    outside = {"秋季展会 · 主对话", "秋季展会 · 帆船的运费"}
+    assert called("out") == ("秋季展会 · 主对话", outside, outside | {"秋季展会 · 之前聊过什么"})
+
+
 # ---- a question that stops halfway goes on with the project it was asked with
 def test_a_paused_question_goes_on_with_its_project(app, monkeypatch):
     seen, step, held = went_along(app, monkeypatch), ask.RelayProvider.step, [True]

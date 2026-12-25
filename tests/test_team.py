@@ -531,6 +531,23 @@ def test_reading_another_chat(app):
     assert "其他对话：搭建商比价" in say(app, "你刚才查了吗？", app.main)["answer"]
 
 
+def test_other_chats_read_each_other_where_they_may_look_into_chats(app):
+    says(app, "比较三家", FOUND["比较三家"])
+    first, = give(app, chats=PLAN[:1])["team"]
+    settle(app)
+    look = [(scope.READ_TOOL, {}), (scope.READ_TOOL, {"id": first}), (scope.READ_TOOL, {"id": app.main}), (scope.READ_TOOL, {"id": "own"})]
+    says(app, "整理一下进展", *look, "定了一家。")
+    out = app.ask("整理一下进展", "own", interactive=True, project=app.fair["id"])
+    listed, part, main, itself = (json.loads(x["got"][0]["result"]) for x in app.ai.seen[-4:])
+    assert {x["id"]: x["title"] for x in listed["results"]} == {first: "搭建商比价", app.main: "Main chat"}
+    assert "| 木石展示 | 42,000 |" in part["text"] and "分给了三个对话去做" in main["text"] and "no such chat" in itself["error"]
+    assert [x.get("chat") for x in out["did"]] == [None, "搭建商比价", "Main chat", None] and "team" not in out
+    projects.set_chat(app.store, "own", {"memory": False})                   # it looks into no other chat
+    says(app, "再整理一次", look[0], "看不了。")
+    say(app, "再整理一次", "own")
+    assert "only the main chat" in app.ai.seen[-1]["got"][0]["result"]
+
+
 def test_only_the_main_chat_gives_work_and_not_while_it_sums_up(app):
     says(app, "比较三家", (scope.START_TOOL, {"chats": PLAN}), FOUND["比较三家"])
     says(app, "算一下场地", FOUND["算一下场地"])

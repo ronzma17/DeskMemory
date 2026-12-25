@@ -4051,7 +4051,7 @@ class Api:
         if how and not saved:
             asker.project = projects.brief(self.store, how, asker.addresses.given, team=teamwork)
         if teamwork:
-            orders = asker.orders = Orders(self.store, how, self.answering() - {chat}, summing=bool(ours.get("sum")))
+            orders = asker.orders = Orders(self.store, how, self.answering() - {chat}, summing=bool(ours.get("sum")), lang=cfg.ui_lang)
             if not ours.get("sum"):
                 notes = [*notes, *orders.news(turns)]
         asker.notes = [(what, asker.addresses.seen(text)) for what, text in notes]

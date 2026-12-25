@@ -62,6 +62,7 @@ CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "failed": 0
         "part": False, "told": 0}      # the main chat began it, and has heard what came of it
 SET = ("rules", *ANSWERS)  # what the user sets for one chat. The rest is how far they are with it
 IDLE = 7 * 86400           # a chat nobody has touched for a week is with the finished ones
+MAIN = {"en": "Main chat", "zh-Hans": "主对话", "zh-Hant": "主對話"}
 STATES = {"ask": ("ask", "yes", "points", "failed"), "new": ("new",), "busy": ("busy", "line")}       # what the list of projects counts
 
 
@@ -448,6 +449,21 @@ def seen_from(store, chat: str):
     home, own = keeps(store, chat), {p["id"] for p in every(store) if p["own"]}
     where = {x["id"]: x["project"] for x in items(store, kind="chat") if x["project"] in own} if own else {}
     return lambda other: where.get(other, "") == home
+
+
+@_alone
+def names(store, chat: str, lang: str):
+    """What the user knows other chats as, from this one: a function of the id and the title. The page never shows the
+    title of a main chat, and a chat of another project is found in that project only."""
+    known = {p["id"]: p for p in every(store)}
+    where = {x["id"]: x["project"] for x in items(store, kind="chat")}
+
+    def name(id: str, title: str) -> str:
+        project = known.get(where.get(id))
+        if project and id == project["main"]:
+            title = MAIN.get(lang, MAIN["en"])
+        return title if not project or where.get(chat) == project["id"] else f"{project['name'][:40]} · {title}"
+    return name
 
 
 @_alone
