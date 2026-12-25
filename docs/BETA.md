@@ -17,13 +17,18 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 ## 2. 创建隔离的 Stripe 沙盒
 
 1. 使用独立的 Stripe 沙盒、测试邮箱、临时 Firestore 项目、独立的 relay 和 Webhook secret。不要让正式站点指向测试数据库。测试客户端使用独立的 DESKMEMORY_HOME，核实 settings.json 的 ai_relay_url 和实际登录服务器。不要贴出任何密钥或完整付款链接。
-2. 创建美元月付订阅 Pro 20、Max 100，年付订阅 Pro 204、Max 1068。Pro 原来的 16.99 和 179.88 也要留着，老会员按它续费，1.0.7 和更早的 App 也只认识它。年付每年一次扣款，点数按月更新。点数包为一次性商品 5、20、50、100 美元，分别是 2,000、8,000、20,000、40,000 点。各建一个 Payment Link。核对六个订阅价格 ID 与对应链接一致。Max 更大的两档可以以后再加：月付 200、500，年付 2136、5340，各建一个 Payment Link。这四个链接不要打开优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
-3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_PACKS。用 RELAY_STRIPE_LINKS 把每个 plink_ ID 对应到它卖的东西：pro、max、pro_year、max_year、credits:2000、credits:8000、credits:20000、credits:40000。启用该映射后，漏配链接不会到账。以前的两个点数包叫 credits:3000 和 credits:13000，它们的映射和 RELAY_CREDIT_LINKS 都不要删，退款和旧版服务器还要用。Pro 现在的价格填 RELAY_PRO20_URL 和 RELAY_PRO20_YEAR_URL，映射名为 pro20、pro20_year。月付和年付都配好后，新版 App 才按 20 和 204 显示和收款。更大的两档填 RELAY_MAX200_URL、RELAY_MAX200_YEAR_URL、RELAY_MAX500_URL、RELAY_MAX500_YEAR_URL，映射名为 max200、max200_year、max500、max500_year。同一档的月付和年付都配好后，App 和官网的 Max 卡片才会出现这一档。
-4. 另建两个仅首笔减价的固定金额 Coupon，限定 Pro 月付。减 11.01 美元的填 RELAY_PRO20_INTRO_COUPON，月付 20 的 price ID 填 RELAY_PRO20_PRICE_ID。减 8 美元的填 RELAY_INTRO_COUPON，原价月付 16.99 的 price ID 填 RELAY_PRO_PRICE_ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后是当时选的月付价。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
+2. 先手工建好原来的价格。老会员按它们续费，1.0.7 和更早的 App 也只认识它们。美元月付订阅 Pro 16.99、Max 100，年付订阅 Pro 179.88、Max 1068。年付每年一次扣款，点数按月更新。点数包为一次性商品 5 和 20 美元。各建一个 Payment Link。核对四个订阅价格 ID 与对应链接一致。
+3. 参见 [配置样例](../server/env.example.yaml)。把测试链接 URL 填入 RELAY_CHECKOUT_URL、RELAY_MAX_URL、RELAY_PRO_YEAR_URL、RELAY_MAX_YEAR_URL 和 RELAY_CREDIT_LINKS。用 RELAY_STRIPE_LINKS 将六个 plink_ ID 分别对应 pro、max、pro_year、max_year、credits:3000、credits:13000。启用该映射后，漏配链接不会到账。
+4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后是订阅时的月付价。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
 5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
-6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。Pro 现在的价格用 RELAY_PRO20_PORTAL_CONFIG，原价仍用 RELAY_PRO_PORTAL_CONFIG，两套价格不要放进同一个配置。Max 每一档分开配置，更大的两档用 RELAY_MAX200_PORTAL_CONFIG 和 RELAY_MAX500_PORTAL_CONFIG。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
-7. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
+6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
+7. 现在卖的价格用脚本建，不用在网页上点。在 Cloud Shell 的仓库根目录运行 `python3 -m server.tools.stripe_plans beta`，它会列出缺什么，不改动任何东西。加上 `--make` 才建：
+   - Pro 月付 20、年付 204，Max 月付 200、500，年付 2136、5340，点数包 5、20、50、100 美元（2,000、8,000、20,000、40,000 点）。各一个价格和一个 Payment Link，付款页的设置照抄原来同类的链接。Max 更大的两档不收优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
+   - 首月减 11.01 美元的 Coupon，以及 Pro、Max 200、Max 500 各自的门户。两套 Pro 价格不能放进同一个门户。
+
+   脚本读 Beta 服务现有的密钥和设置，不会打印密钥。可以反复运行，已有的不再建，在 Stripe 里被改动过时会停下说明原因。最后打印一个变量 RELAY_STRIPE_SETUP，整段贴进 Cloud Run 后才开始卖。它里面的设置也可以用自己的名字单独加，单独加的优先。
+8. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
 
 ### 新人礼包（购买订阅前）
 

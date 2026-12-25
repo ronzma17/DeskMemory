@@ -35,7 +35,8 @@ from datetime import datetime
 API = "https://api.stripe.com/v1/"
 
 
-def call(method: str, path: str, form: dict | None = None) -> dict:
+def call(method: str, path: str, form: dict | None = None, *, missing_ok: bool = False) -> dict:
+    """missing_ok: {} for something Stripe doesn't have, instead of stopping."""
     key = os.environ.get("STRIPE_SECRET_KEY", "")
     if not key:
         sys.exit("Set STRIPE_SECRET_KEY first (sk_test_... for test mode).")
@@ -47,6 +48,8 @@ def call(method: str, path: str, form: dict | None = None) -> dict:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
+        if missing_ok and e.code == 404:
+            return {}
         err = json.loads(e.read() or b"{}").get("error", {})
         sys.exit(f"Stripe said {e.code}: {err.get('message', '')}")
 

@@ -119,7 +119,7 @@ python .\tools\beta_billing.py
 
 付费会员可以在订阅页打开。点数低于自己选的最低余额，或不够完成一个回答时，服务器用订阅的付款方式买一个点数包，价格是平时的六折（`server/relay.py` 的 `RELOAD_PACKS`）。
 
-- `RELAY_CREDIT_RELOAD` 设为 `on` 才提供。清空后立刻对所有人停止扣款，已经打开的人也一样，他们的选择会保留。不需要新的价格、付款链接或 Webhook 事件。Beta 的 readiness 页用 `reload` 显示是否生效。
+- `RELAY_CREDIT_RELOAD` 为 `on` 才提供，`RELAY_STRIPE_SETUP` 里已经带着。要停下时，在 Cloud Run 单独加一个 `RELAY_CREDIT_RELOAD`，值填 `off`，立刻对所有人停止扣款，已经打开的人也一样，他们的选择会保留。不需要新的价格、付款链接或 Webhook 事件。Beta 的 readiness 页用 `reload` 显示是否生效。
 - 如果 Stripe 密钥是受限密钥（`rk_` 开头），要给 PaymentIntents 写入权限，以及 Subscriptions、Customers、PaymentMethods 读取权限。
 - 账号的 `reload` 记着会员同意的内容（`points`、`cents`、`below`、`cap`，最近 20 次在 `agreed`）、本月花费（`month`、`spent`）、上次加购（`last`）和正在进行的一笔（`job`）。每次先建一笔未确认的 PaymentIntent，把编号记到 `job.pay`，再确认扣款。Stripe 的回复丢失时，下一次提问或刷新账号会先查这一笔的结果，不会另建一笔。到账凭据用 PaymentIntent 的编号记在 `fulfilled`。
 - 付款失败、付款争议、取消续费、订阅结束时自动关闭，`off` 记着原因。换成另一份订阅后要重新打开。退款和争议按 `metadata.dm_reload` 认出这笔付款，和点数包一样扣回点数。

@@ -1,0 +1,306 @@
+"""Setting up Stripe for the prices of 12-24, against a stand-in for Stripe that refuses what Stripe refuses."""
+import json
+import re
+
+import pytest
+
+from server import relay
+from server.tests.test_beta_isolation import PROBE, beta  # noqa: F401  (a fixture)
+from server.tools import stripe_plans as tool
+
+FORMER = {"pro": (1699, "month"), "pro_year": (17988, "year"), "max": (10000, "month"), "max_year": (106800, "year"),
+          "credits:3000": (500, None), "credits:13000": (2000, None)}
+
+
+class Stripe:
+    """Products, prices, links, coupons and portal settings, as a dict per kind."""
+
+    def __init__(self):
+        self.made, self.rows = [], {k: {} for k in ("products", "prices", "payment_links", "coupons", "billing_portal/configurations")}
+        text = {"submit": {"message": "Questions? support@example.com"}, "terms_of_service_acceptance": None}
+        for name, (cents, every) in FORMER.items():
+            kind = name.split("_")[0].replace(":", "_")
+            self.rows["products"].setdefault("prod_" + kind, {
+                "id": "prod_" + kind, "active": True, "name": "DeskMemory " + kind.title(), "description": None,
+                "images": ["https://example.com/logo.png"], "tax_code": "txcd_1", "statement_descriptor": None})
+            slug = name.replace(":", "_")
+            self.rows["prices"]["price_" + slug] = {
+                "id": "price_" + slug, "active": True, "unit_amount": cents, "currency": "usd", "product": "prod_" + kind,
+                "recurring": every and {"interval": every, "interval_count": 1, "usage_type": "licensed"},
+                "tax_behavior": "exclusive", "lookup_key": None}
+            self.rows["payment_links"]["plink_" + slug] = {
+                "id": "plink_" + slug, "active": True, "url": "https://buy.stripe.com/test_" + slug, "price": "price_" + slug,
+                "metadata": {}, "allow_promotion_codes": bool(every), "automatic_tax": {"enabled": True, "liability": {"type": "self"}},
+                "after_completion": {"type": "redirect", "redirect": {"url": "https://example.com/thanks"}},
+                "billing_address_collection": "auto", "consent_collection": None, "payment_method_types": ["card", "link"],
+                "phone_number_collection": {"enabled": False}, "tax_id_collection": {"enabled": False, "required": "never"},
+                "customer_creation": "if_required" if every else "always", "invoice_creation": {"enabled": not every},
+                "payment_method_collection": "if_required" if every else "always", "custom_text": text}
+        self.rows["coupons"]["first"] = {"id": "first", "name": "First month offer", "valid": True, "amount_off": 800,
+                                         "currency": "usd", "duration": "once"}
+        for kind in ("pro", "max"):
+            self.rows["billing_portal/configurations"]["bpc_" + kind] = {
+                "id": "bpc_" + kind, "active": True, "is_default": False, "metadata": None, "default_return_url": None,
+                "business_profile": {"headline": None, "privacy_policy_url": "https://example.com/privacy"}, "features": {
+                    "customer_update": {"enabled": False, "allowed_updates": []}, "invoice_history": {"enabled": True},
+                    "payment_method_update": {"enabled": True}, "subscription_cancel": {
+                        "enabled": True, "mode": "at_period_end", "proration_behavior": "none",
+                        "cancellation_reason": {"enabled": True, "options": ["too_expensive", "unused"]}},
+                    "subscription_update": {
+                        "enabled": True, "default_allowed_updates": ["price"], "proration_behavior": "create_prorations",
+                        "schedule_at_period_end": {"conditions": [{"type": "shortening_interval"}]},
+                        "products": [{"product": "prod_" + kind, "prices": [f"price_{kind}", f"price_{kind}_year"]}]}}}
+
+    def call(self, method, path, form=None, *, missing_ok=False):
+        form = dict(form or {})
+        if method == "POST":
+            return self.post(path, form)
+        kind, _, rest = path.partition("/")
+        if path.startswith("billing_portal"):
+            kind, rest = path, ""
+        if rest.endswith("/line_items"):
+            price = self.rows["prices"][self.rows[kind][rest.split("/")[0]]["price"]]
+            return {"data": [{"quantity": 1, "price": {**price, "product": self.rows["products"][price["product"]]}}]}
+        if rest:
+            assert missing_ok or rest in self.rows[kind]
+            return self.rows[kind].get(rest, {})
+        rows = [r for r in self.rows[kind].values() if form.get("lookup_keys[]") in (None, r.get("lookup_key"))]
+        if form.get("active"):
+            rows = [r for r in rows if r["active"]]
+        start = next((i + 1 for i, r in enumerate(rows) if r["id"] == form.get("starting_after")), 0)
+        return {"data": rows[start:start + 4], "has_more": len(rows) > start + 4}              # small pages
+
+    def post(self, path, form):
+        assert all(isinstance(v, int) and not isinstance(v, bool) or isinstance(v, str) and v for v in form.values()), form
+        row = {}
+        for key, value in form.items():
+            at, *more = re.findall(r"[^\[\]]+", key)
+            spot = row
+            for part in more:
+                spot, at = spot.setdefault(at, {}), part
+            spot[at] = value == "true" if value in ("true", "false") else value
+        self.made.append((path, row))
+        n = len(self.made)
+        if path == "products":
+            assert row["id"] not in self.rows[path]
+            row["active"] = True
+        elif path == "coupons":
+            row["valid"] = True
+        elif path == "prices":
+            assert row["product"] in self.rows["products"]
+            assert row["lookup_key"] not in {r["lookup_key"] for r in self.rows[path].values()}
+            row = {"id": f"price_n{n}", "active": True, "recurring": None, **row}
+        elif path == "payment_links":
+            sells = self.rows["prices"][row["line_items"]["0"]["price"]]
+            assert ("payment_method_collection" in row) <= bool(sells["recurring"])            # Stripe takes each of
+            assert ("customer_creation" in row or "invoice_creation" in row) <= (not sells["recurring"])       # them for one kind
+            row = {"id": f"plink_n{n}", "active": True, "url": f"https://buy.stripe.com/test_n{n}", "price": sells["id"], **row}
+        else:
+            offers = [{"product": p["product"], "prices": list(p["prices"].values())}
+                      for p in row["features"]["subscription_update"]["products"].values()]
+            for offer in offers:                    # one price per product and interval, all of that product
+                sold = [self.rows["prices"][p] for p in offer["prices"]]
+                assert sorted(p["recurring"]["interval"] for p in sold) == ["month", "year"]
+                assert {p["product"] for p in sold} == {offer["product"]}
+            row["features"]["subscription_update"]["products"] = offers
+            row = {"id": f"bpc_n{n}", "active": True, "is_default": False, **row}
+        self.rows[path][row["id"]] = row
+        return row
+
+
+SERVER = {"STRIPE_SECRET_KEY": "sk_test_offline", "RELAY_CHECKOUT_URL": "https://buy.stripe.com/test_pro",
+          "RELAY_PRO_YEAR_URL": "https://buy.stripe.com/test_pro_year", "RELAY_MAX_URL": "https://buy.stripe.com/test_max",
+          "RELAY_MAX_YEAR_URL": "https://buy.stripe.com/test_max_year", "RELAY_INTRO_COUPON": "first",
+          "RELAY_STRIPE_LINKS": json.dumps({"plink_" + name.replace(":", "_"): name for name in FORMER}),
+          "RELAY_CREDIT_LINKS": json.dumps([{"points": n, "price": "$5", "url": f"https://buy.stripe.com/test_credits_{n}"}
+                                            for n in (3000, 13000)]),
+          "RELAY_PRO_PORTAL_CONFIG": "bpc_pro", "RELAY_MAX_PORTAL_CONFIG": "bpc_max", "RELAY_MANAGE_PORTAL_CONFIG": "bpc_manage"}
+
+
+@pytest.fixture
+def run(monkeypatch, capsys):
+    """run("beta", "--make") gives what it prints, and the setting for the server if there is one."""
+    stripe, server = Stripe(), dict(SERVER)
+
+    def go(*args):
+        monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
+        tool.main(list(args))
+        said = capsys.readouterr().out
+        return said, said.partition("\nValue\n")[2].strip()
+
+    monkeypatch.setattr(tool, "call", stripe.call)
+    monkeypatch.setattr(tool, "service_settings", lambda *_: server)
+    go.stripe, go.server = stripe, server
+    return go
+
+
+def test_the_same_prices_as_the_server():
+    assert {name: (cents, every) for name, (cents, every, *_) in tool.PLANS.items()} == {
+        name: (cents, every) for name, (_, _, every, cents) in relay.SOLD.items() if name not in FORMER}
+    assert {cents: points for points, cents in tool.PACKS.items()} == relay.CREDIT_PACKS
+    assert tool.INTRO_OFF == relay.INTRO_OFF["pro20"]
+    assert {tool.NAMES[f"max{size}"] for size in (200, 500)} == {
+        f"DeskMemory Max {relay.MAX_SIZES[size]['times']}×" for size in (200, 500)}
+
+
+def test_looking_changes_nothing(run):
+    said, value = run("beta")
+    assert not run.stripe.made and not value and "there" not in said
+    assert "30 missing, nothing was changed" in said and said.count("missing  ") == 30
+
+
+def test_makes_what_is_missing_once(run):
+    said, value = run("beta", "--make")
+    assert said.count("  made     ") == 30 and "PASS" in said
+    assert "The payment page of Pro says: DeskMemory Pro\n" in said
+    kinds = [path for path, _ in run.stripe.made]
+    assert {k: kinds.count(k) for k in set(kinds)} == {
+        "products": 6, "prices": 10, "payment_links": 10, "coupons": 1, "billing_portal/configurations": 3}
+    # Stopped half way, or run twice: only the rest is made, and the setting is the same
+    before = len(kinds)
+    gone = next(k for k, row in run.stripe.rows["payment_links"].items() if row["metadata"].get("deskmemory") == "max500")
+    del run.stripe.rows["payment_links"][gone]
+    said, again = run("beta", "--make")
+    assert [path for path, _ in run.stripe.made[before:]] == ["payment_links"] and said.count("  made     ") == 1
+    assert again.replace(f"n{before + 1}", gone.removeprefix("plink_")) == value
+    run.server["RELAY_STRIPE_SETUP"] = again[:200] + "\n" + again[200:]
+    said, value = run("beta")
+    assert "the server has the setting" in said and not value
+
+
+def test_new_links_copy_the_settings_of_the_former_ones(run):
+    run.stripe.rows["payment_links"]["plink_max"]["custom_text"] = {"submit": {"message": "Renews at $100 a month"}}
+    said, _ = run("beta", "--make")
+    links = {row["metadata"]["deskmemory"]: row for path, row in run.stripe.made if path == "payment_links"}
+    for name, row in links.items():
+        assert row["after_completion"] == {"type": "redirect", "redirect": {"url": "https://example.com/thanks"}}
+        assert row["automatic_tax"] == {"enabled": True} and "phone_number_collection" not in row
+        assert row["allow_promotion_codes"] == name.startswith("pro20")
+        if name.startswith("credits"):
+            assert row["customer_creation"] == "always" and row["invoice_creation"] == {"enabled": True}
+        assert (row.get("custom_text") is None) == (name in ("max200", "max500"))       # it named the price of another one
+    assert said.count("this text isn't on the new payment page, since it names a price: Renews at $100 a month") == 2
+    prices = {row["lookup_key"]: row for path, row in run.stripe.made if path == "prices"}
+    assert prices["deskmemory_pro20"]["product"] == prices["deskmemory_pro20_year"]["product"] == "prod_pro"
+    assert {row["tax_behavior"] for row in prices.values()} == {"exclusive"}
+    assert "recurring" not in prices["deskmemory_credits_2000"]
+    coupon, = (row for path, row in run.stripe.made if path == "coupons")
+    assert coupon["amount_off"] == 1101 and coupon["duration"] == "once" and coupon["name"] == "First month offer"
+    assert coupon["applies_to"] == {"products": {"0": "prod_pro"}}
+    for path, row in run.stripe.made:
+        if path.startswith("billing_portal"):
+            features = row["features"]
+            assert features["subscription_cancel"]["mode"] == "at_period_end" and features["customer_update"] == {"enabled": False}
+            assert features["subscription_update"]["proration_behavior"] == "create_prorations"
+            assert features["subscription_update"]["schedule_at_period_end"] == {"conditions": {"0": {"type": "shortening_interval"}}}
+
+
+def test_the_server_sells_it_with_that_one_setting(run, beta, monkeypatch):
+    relay_, client = beta
+    for name, value in {**SERVER, "STRIPE_SECRET_KEY": "sk_test_offline"}.items():
+        monkeypatch.setenv(name, value)
+    assert client.get(PROBE).json()["full_checkout_ready"]            # the former prices alone are fine
+    assert relay_.billing()["pro"] is None and len(relay_.billing()["max_sizes"]) == 1
+    _, value = run("beta", "--make")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_offline")
+    monkeypatch.setenv("RELAY_STRIPE_SETUP", "\n".join(re.findall(".{1,80}", value)))        # copied from a narrow window
+    assert client.get(PROBE).json() == {"beta": True, "stripe_test": True, "billing_ready": True, "full_checkout_ready": True,
+                                        "check": [], "reload": True}
+    offers = relay_.billing()
+    assert offers["pro"]["month"] == "$20" and offers["pro"]["intro"] and offers["checkout"].endswith("test_pro")
+    assert [row["id"] for row in offers["max_sizes"]] == [100, 200, 500]
+    assert [pack["points"] for pack in offers["credits"]] == [2000, 8000, 20000, 40000]
+    # A payment through any link, former or new, says what was bought, also on a server that never had RELAY_STRIPE_LINKS
+    for with_former in (True, False):
+        if not with_former:
+            monkeypatch.delenv("RELAY_STRIPE_LINKS")
+        links = {row["metadata"].get("deskmemory") or name.removeprefix("plink_"): (name, row["price"])
+                 for name, row in run.stripe.rows["payment_links"].items()}
+        for what, (link, price) in links.items():
+            cents = run.stripe.rows["prices"][price]["unit_amount"]
+            bought = relay_._bought({"payment_link": link, "amount_subtotal": cents, "currency": "usd"})
+            assert bought.removesuffix("_year") == re.sub(r"credits_(\d+)", r"credits:\1", what).removesuffix("_year")
+    assert relay_._switch_price("max500_year") == json.loads(value)["RELAY_MAX500_YEAR_PRICE_ID"]
+    # Its own name goes first, so one thing can be stopped without touching the rest
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "off")
+    assert client.get(PROBE).json()["full_checkout_ready"] and relay_.billing()["reload"] is None
+    monkeypatch.setenv("RELAY_MAX500_URL", "")
+    assert [row["id"] for row in relay_.billing()["max_sizes"]] == [100, 200]
+
+
+def test_a_setting_that_does_not_fit_is_left_out(run, beta, monkeypatch, capsys):
+    relay_, client = beta
+    for name, value in SERVER.items():
+        monkeypatch.setenv(name, value)
+    _, value = run("beta", "--make")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_offline")
+    for wrong in (value[:-20], "[]", "{}", "null", value.replace('"mode":"test"', '"mode":"live"')):
+        monkeypatch.setenv("RELAY_STRIPE_SETUP", wrong)
+        assert relay_.billing()["pro"] is None and relay_.billing()["checkout"]
+        assert relay_._bought({"payment_link": "plink_max"}) == "max"
+        assert client.get(PROBE).json()["check"] == ["RELAY_STRIPE_SETUP"]
+    assert "RELAY_STRIPE_SETUP doesn't fit" in capsys.readouterr().out
+
+
+def test_stops_at_what_was_changed_by_hand(run):
+    run("beta", "--make")
+    links = run.stripe.rows["payment_links"]
+    mine = {row["metadata"]["deskmemory"]: row for row in links.values() if row["metadata"]}
+    portal = next(row for row in run.stripe.rows["billing_portal/configurations"].values()
+                  if (row["metadata"] or {}).get("deskmemory") == "max200")
+    price = next(row for row in run.stripe.rows["prices"].values() if row["lookup_key"] == "deskmemory_pro20")
+    for spot, key, wrong, word in ((mine["max200"], "allow_promotion_codes", True, "no promotion codes"),
+                                   (mine["pro20"], "price", "price_pro", "should sell DeskMemory Pro, $20 a month"),
+                                   (portal["features"]["subscription_update"], "enabled", False, "Max 10×"),
+                                   (run.stripe.rows["coupons"]["deskmemory_first_month_pro20"], "amount_off", 800, "$11.01"),
+                                   (run.stripe.rows["products"]["deskmemory_max500"], "active", False, "archived"),
+                                   (price, "unit_amount", 1999, "isn't DeskMemory Pro, $20 a month")):
+        right, spot[key] = spot[key], wrong
+        with pytest.raises(SystemExit, match=re.escape(word)):
+            run("beta", "--make")
+        spot[key] = right
+    run("beta", "--make")
+    run.server["RELAY_MAX_URL"] = "https://buy.stripe.com/test_other"
+    with pytest.raises(SystemExit, match="RELAY_MAX_URL doesn't open a Payment Link"):
+        run("beta")
+
+
+def test_needs_the_right_key_and_the_former_links(run):
+    with pytest.raises(SystemExit, match="no Stripe key for the live account"):
+        run("live", "--make")
+    assert "PaymentIntents" not in run("beta")[0]
+    run.server.update(STRIPE_SECRET_KEY="rk_test_restricted", RELAY_CREDIT_PACKS="[]")
+    said, _ = run("beta")
+    assert "PaymentIntents: Write" in said and "those go first: RELAY_CREDIT_PACKS\n" in said
+    # The links alone are enough to know what the former ones sell
+    run.server.pop("RELAY_STRIPE_LINKS")
+    said, value = run("beta", "--make")
+    assert {f"plink_{name.replace(':', '_')}": name for name in FORMER}.items() <= json.loads(value)["RELAY_STRIPE_LINKS"].items()
+    run.server.update(RELAY_CREDIT_LINKS="")
+    with pytest.raises(SystemExit, match="have to be on the server first"):
+        run("beta")
+
+
+def test_reads_the_settings_of_the_service(monkeypatch):
+    asked = []
+
+    def gcloud(*args):
+        asked.append(args)
+        if args[0] == "secrets":
+            return "sk_test_secret"
+        return json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
+            {"name": "RELAY_MAX_URL", "value": "https://buy.stripe.com/test_max"}, {"name": "EMPTY"},
+            {"name": "STRIPE_SECRET_KEY", "valueFrom": {"secretKeyRef": {"name": "stripe", "key": "latest"}}},
+            {"name": "GEMINI_API_KEY", "valueFrom": {"secretKeyRef": {"name": "gemini", "key": "latest"}}}]}]}}}})
+
+    monkeypatch.setattr(tool, "gcloud", gcloud)
+    assert tool.service_settings("deskmemory-beta", "screenmemory-relay-beta") == {
+        "RELAY_MAX_URL": "https://buy.stripe.com/test_max", "EMPTY": "", "STRIPE_SECRET_KEY": "sk_test_secret"}
+    assert len(asked) == 2 and all("deskmemory-beta" in args for args in asked)            # no other secret was read
+
+
+def test_says_why_gcloud_did_not_answer(monkeypatch):
+    said = "ERROR: (gcloud.run) You do not currently have an active account selected.\nPlease run:\n\n  $ gcloud auth login\n"
+    monkeypatch.setattr(tool.subprocess, "run", lambda *_, **__: tool.subprocess.CompletedProcess([], 1, "", said))
+    with pytest.raises(SystemExit, match="STOP   gcloud: ERROR.*active account selected.$"):
+        tool.service_settings("deskmemory-beta", "screenmemory-relay-beta")
