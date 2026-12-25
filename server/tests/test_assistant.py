@@ -67,6 +67,22 @@ def test_installed_apps_keep_the_record_only_policy(paid, monkeypatch):
     assert c.get("/v1/me").json()["features"] == []
 
 
+def test_it_names_the_prices_that_are_on_sale(paid, monkeypatch):
+    """The server is updated first. The new prices are on sale once RELAY_STRIPE_SETUP is there."""
+    r, c = paid
+    setup = {"mode": "test", "RELAY_PRO20_URL": "https://buy.stripe.com/test_1"}
+    tools = [{"functionDeclarations": scope.TOOLS}]
+    for on_sale in (False, True):
+        if on_sale:
+            monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_offline")
+            monkeypatch.setenv("RELAY_STRIPE_SETUP", json.dumps(setup))
+        for policy in ({"assistant": True}, {"tools": tools}, {}):              # the last one is for the iPhone
+            ask(c, msg("user", "How much is DeskMemory Pro?"), **policy)
+            system = r.test.calls[-1][1]["systemInstruction"]["parts"][0]["text"]
+            assert ("US$20/month" in system) is on_sale and ("US$16.99/month" in system) is not on_sale
+            assert system.count("eligible first monthly payment") == 1 and "Links: privacy policy" in system
+
+
 def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     r, c = paid
     tools = [{"functionDeclarations": scope.TOOLS + scope.WEB_TOOLS}]

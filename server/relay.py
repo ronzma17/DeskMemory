@@ -6012,6 +6012,8 @@ def _memory_request(upstream, tz, features=(), lookups=0):
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
                                         long=bool(tools) and scope.THIS_CHAT_TOOL in names,
                                         choices=bool(tools) and scope.ASK_TOOL in names)
+    if not env("RELAY_PRO20_URL"):
+        system = system.replace(scope.PLANS_ON_SALE, scope.PLANS_BEFORE)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     return turn
 
