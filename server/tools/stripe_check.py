@@ -25,6 +25,8 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 
@@ -49,23 +51,42 @@ class Bench:
     def __init__(self, relay, client, setup):
         self.relay, self.client, self.setup = relay, client, setup
         self.tag, self.made, self.passed, self.failed = secrets.token_hex(4), [], 0, []
+        self.said, self.fine = io.StringIO(), True       # what the step that runs has to say, and whether the last one worked
         self.ahead = 0                                   # seconds the server's clock is off, for Stripe's test clocks
         relay.time = SimpleNamespace(time=lambda: time.time() + self.ahead, monotonic=time.monotonic)
 
     @contextmanager
     def step(self, what):
         """One thing that has to work. If it doesn't, say why and go on: the next ones may tell more."""
-        said = io.StringIO()
+        self.said = io.StringIO()
         try:
-            with redirect_stdout(said), redirect_stderr(said):
+            with redirect_stdout(self.said), redirect_stderr(self.said):
                 yield
         except (Exception, SystemExit) as error:
+            self.fine = False
             self.failed.append(what)
-            print("\n       ".join([f"FAIL   {what}", f"{type(error).__name__}: {error}", *said.getvalue().splitlines()]))
+            print("\n       ".join([f"FAIL   {what}", f"{type(error).__name__}: {error}", *self.said.getvalue().splitlines()[-30:]]))
         else:
+            self.fine = True
             self.passed += 1
             print("PASS   " + what)
         sys.stdout.flush()
+
+    def listen(self, urlopen):
+        """Every request to Stripe, for a step that fails."""
+        def ask(request, **more):
+            form = urllib.parse.unquote_plus((request.data or b"").decode())
+            print(request.get_method(), request.full_url.partition("/v1/")[2].partition("?")[0], form[:400], file=self.said)
+            return urlopen(request, **more)
+        return ask
+
+    def go_on(self, member, product):
+        """Who does the next step. If the last one failed, that is somebody new, who buys the plan it should have led to."""
+        if self.fine:
+            return member
+        member = Member(self, member.name, mode=member.mode)
+        member.buy(product)
+        return member
 
     def price(self, product):
         return self.relay._switch_price(product)
@@ -83,8 +104,8 @@ class Member:
     """Somebody with an account on this server and a test card."""
 
     def __init__(self, bench, name, *, clock=None, mode="flexible"):
-        self.bench, self.mode, self.sub = bench, mode, None
-        self.user = f"check-{bench.tag}-{name}@example.com"
+        self.bench, self.name, self.mode, self.sub = bench, name, mode, None
+        self.user = f"check-{bench.tag}-{name}-{len(bench.made)}@example.com"
         self.id = call("POST", "customers", {"email": self.user, **({"test_clock": clock} if clock else {})})["id"]
         if not clock:
             bench.made.append("customers/" + self.id)
@@ -119,9 +140,15 @@ class Member:
         return round((self.has(product)["billing_until"] - self.bench.relay.time.time()) / DAY)
 
     def upgrade(self, now, to):
-        """Look at the price and agree to it."""
-        quote = self.switch(now, to)
-        return quote, self.switch(now, to, confirmation=quote["confirmation"])
+        """Look at the price and agree to it. What is left of the paid month is worth a cent less every few minutes, and
+        then the server wants somebody to look again."""
+        for again in (True, True, False):
+            quote = self.switch(now, to)
+            try:
+                return quote, self.switch(now, to, confirmation=quote["confirmation"])
+            except RuntimeError as error:
+                if not (again and "quote_changed" in str(error)):
+                    raise
 
     def reload(self, times):
         """Turn on: 8,000 Credits for $12 when fewer than 5,000 are left, so many times a month."""
@@ -225,25 +252,30 @@ def membership(bench, mode):
         need(m.bill()["amount_paid"], 899)
         m.has("pro20")
     with bench.step(f"{mode}: the free reset brings back what was used"):
+        m = bench.go_on(m, "pro20")
         m.spend(1900)
         need(m.ask("me")["reset"]["points"], 1900)
         need(m.ask("credits/reset", {"points": 1900}), {"points": 1900})
         me = m.has("pro20")
         need((me["points_used"], me["reset"]), (0, None))
     with bench.step(f"{mode}: up to Max 10×, for exactly what the app showed"):
+        m = bench.go_on(m, "pro20")
         quote, done = m.upgrade("pro", "max200")
         need(done, {"upgraded": True})
         need(m.renew(), quote["amount_due"])
         m.has("max200")
     with bench.step(f"{mode}: Stripe has a page for changing Max 10× to yearly"):
+        m = bench.go_on(m, "max200")
         need(m.switch("max200", "max200_year").get("confirm"), True)
     with bench.step(f"{mode}: down to Max 5× from the next month on, and back. Nothing is charged"):
+        m = bench.go_on(m, "max200")
         before, me = m.bill()["id"], m.has("max200")
         need(m.switch("max200", "max")["next_plan"], {"plan": "max", "cycle": "month", "size": 100, "at": me["billing_until"]})
         need(m.has("max200")["next_plan"]["size"], 100)
         need(m.switch("max200", "max200"), {"scheduled": False})
         need((m.has("max200")["next_plan"], m.bill()["id"]), (None, before))
     with bench.step(f"{mode}: up to Max 25× with a card that fails. It starts once that invoice is paid"):
+        m = bench.go_on(m, "max200")
         m.pay_with(m.add_card(FAILS))
         _, done = m.upgrade("max200", "max500")
         need((done.get("pending"), m.has("max200")["pending_to"]), (True, "max500"))
@@ -252,12 +284,14 @@ def membership(bench, mode):
         m.renew()
         need(m.has("max500")["payment_pending"], False)
     with bench.step(f"{mode}: Max 25× to yearly, the way Stripe's page does it"):
+        m = bench.go_on(m, "max500")
         page = call("GET", "billing_portal/configurations/" + bench.setup["RELAY_MAX500_PORTAL_CONFIG"])
         m.change("max500_year", **{name: page["features"]["subscription_update"][name]
                                    for name in ("proration_behavior", "billing_cycle_anchor")})
         m.renew()
         need(m.days_left("max500_year") in (365, 366), True)
     with bench.step(f"{mode}: renewal is turned off on Stripe's page, and on again"):
+        m = bench.go_on(m, "max500_year")
         off, on = (("max_period_end", "") if mode == "flexible" else ("true", "false"))
         for value, canceled in ((off, True), (on, False)):
             call("POST", "subscriptions/" + m.sub, {"cancel_at" if mode == "flexible" else "cancel_at_period_end": value})
@@ -285,6 +319,7 @@ def reload(bench):
         m.ask("step", {"contents": []})
         need((len(m.reloads()), m.ask("me")["reload"]["full"]), (2, True))
     with bench.step("A card that fails turns it off, and the member gets a mail about that"):
+        m = bench.go_on(m, "pro20")
         m.pay_with(m.add_card(FAILS))
         sent = bench.relay.get_auth().send.sent
         before = len(sent)
@@ -322,13 +357,17 @@ def a_month_later(bench):
     bench.ahead = start - time.time()
     stays, smaller, leaves = (Member(bench, name, clock=clock.split("/")[-1]) for name in ("stays", "smaller", "leaves"))
     try:
-        with bench.step("32 days ago: a first month of Pro, Max 10× that becomes Pro, Max 25× that becomes Max 5×"):
+        with bench.step("32 days ago: a first month of Pro"):
             stays.buy("pro20", stays.first_month())
             stays.spend(2000)
+        with bench.step("32 days ago: Max 10×, to become Pro a month later"):
             smaller.buy("max200")
             need(smaller.switch("max200", "pro20")["scheduled"], True)
+        with bench.step("32 days ago: Max 25×, to become Max 5× a month later"):
             leaves.buy("max500")
             need(leaves.switch("max500", "max")["scheduled"], True)
+        if not stays.sub:                                # no first month, but somebody still has to renew
+            stays.buy("pro20")
     finally:
         bench.ahead = 0
     call("POST", clock + "/advance", {"frozen_time": int(time.time())})
@@ -355,7 +394,7 @@ def a_month_later(bench):
         need(leaves.renew(), 10000)
         need(leaves.has("max")["next_plan"], None)
         need(leaves.ask("billing/stop", {}), {"cancels": True})
-        need(call("GET", "subscriptions/" + leaves.sub)["cancel_at_period_end"], True)
+        need(bool(call("GET", "subscriptions/" + leaves.sub)["cancel_at"]), True)
 
 
 def start(settings, service, setup, folder):
@@ -379,7 +418,9 @@ def start(settings, service, setup, folder):
         return known(urllib.error.HTTPError(error.url, error.code, error.msg, error.headers, io.BytesIO(body)))
 
     relay._stripe_error = tell_why
-    return Bench(relay, TestClient(relay.app), setup)
+    bench = Bench(relay, TestClient(relay.app), setup)
+    urllib.request.urlopen = bench.listen(urllib.request.urlopen)
+    return bench
 
 
 def main():
@@ -390,12 +431,18 @@ def main():
     os.environ["STRIPE_SECRET_KEY"] = settings["STRIPE_SECRET_KEY"]
     print("What the new prices need in the Stripe sandbox")
     made = stripe_plans.Setup(settings, mode, make=True)
-    setup = made.run()
+    setup = {name: value for name, value in made.run().items() if value}
     print()
     made.facts()
+    # A plan whose link was refused can't be on sale, but what comes after buying it can still be checked
+    links = setup["RELAY_STRIPE_LINKS"]
+    links.update({"plink_refused_" + plan: plan for plan in stripe_plans.PLANS if plan not in links.values()})
     print("\nMade-up members, with this checkout's server and Stripe's test cards")
     with tempfile.TemporaryDirectory() as folder:
         bench = start(settings, service, setup, folder)
+        if made.missing:
+            bench.failed.append("set-up")
+            print(f"FAIL   {made.missing} of the above are missing. The steps that need them fail too.")
         try:
             for part, *more in ((offers,), (membership, "classic"), (membership, "flexible"), (reload,), (by_the_year,),
                                 (a_month_later,)):
