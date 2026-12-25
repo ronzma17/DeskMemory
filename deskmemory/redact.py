@@ -6,6 +6,7 @@ is, not WHERE it came from (week 3, step 2).
     card numbers   13-19 digits, a real card prefix, AND a valid Luhn checksum
     secrets        known key formats (sk-, ghp_, AKIA, AIza, xoxb-, JWT, PEM)
                    "password: xxx" / "api_key=xxx" / "密码：xxx" -> only the value
+                   the password that lets one app into a mailbox: "abcd efgh ijkl mnop"
                    unknown random strings: long, mixed case + digits, high entropy
     codes          a 4-8 digit number right after "验证码" / "verification code" / "OTP"
 
@@ -175,6 +176,17 @@ def _in_url_path(text: str, start: int) -> bool:
     return prefix.endswith(("/", "#")) and "." in prefix
 
 
+# ---- passwords for one app -----------------------------------------------------------
+# One of these lets a program into a mailbox (Settings > Connections). The page that makes it shows it in plain letters:
+# "abcd efgh ijkl mnop" at Google, "abcd-efgh-ijkl-mnop" at Apple, 16 in a row at QQ and 163.
+_APP_PASSWORD_NAME = re.compile(
+    r"app(?:lication)?(?:[ -]specific)?[ -]passwords?|(?:应用|應用|app ?)(?:程序|程式)?(?:专用|專用)?密[码碼]|授[权權]密?[码碼]", re.I)
+_APP_PASSWORD = re.compile(r"(?<![\w-])(?:(?:[a-z]{4}[ -]){3}[a-z]{4}|[A-Za-z0-9]{16})(?![\w-])")
+# Without its name: a group of them that can't be a word, and not in an address. With spaces, it has a line to itself.
+_APP_PASSWORD_ALONE = re.compile(r"(?m)(?<![\w/-])(?=[a-z-]*\b[b-df-hj-np-tv-xz]{4}\b)(?:[a-z]{4}-){3}[a-z]{4}(?![\w/-])"
+                                 r"|^(?=.*\b[b-df-hj-np-tv-xz]{4}\b)(?:[a-z]{4} ){3}[a-z]{4}$")
+
+
 # ---- verification codes -----------------------------------------------------------
 _ZH_CODE = r"(?:验证码|驗證碼|校验码|校驗碼|动态码|動態碼|动态密码|動態密碼|一次性密[码碼]|安全[码碼])"
 _GAP = r"[^\S\r\n]{0,3}(?:[-‐‑–—−－][^\S\r\n]{0,3})?"
@@ -209,6 +221,11 @@ def find_sensitive(text: str) -> list[Finding]:
             continue
         for a, b in random_pieces(m.group()):
             found.append(Finding(m.start() + a, m.start() + b, "secret"))
+    for name in _APP_PASSWORD_NAME.finditer(text):
+        for m in _APP_PASSWORD.finditer(text, name.end(), name.end() + 160):
+            found.append(Finding(m.start(), m.end(), "secret"))
+    for m in _APP_PASSWORD_ALONE.finditer(text):
+        found.append(Finding(m.start(), m.end(), "secret"))
     for pattern in (_CODE, _CODE_BEFORE):
         for m in pattern.finditer(text):
             found.append(Finding(m.start("value"), m.end("value"), "code"))
