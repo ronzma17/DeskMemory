@@ -25,6 +25,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+from collections import Counter
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 
@@ -36,6 +37,11 @@ SIGNING = "whsec_" + secrets.token_hex(16)
 # The Credits a plan brings at a time, and for how many days. None: a whole month
 BRINGS = {"pro20": (2500, 7), "max": (25000, 14), "max200": (50000, 14), "max500": (250000, None)}
 FAILS = "pm_card_chargeCustomerFail"                     # it can be added, but every payment with it is declined
+# What Stripe has to tell the server, as in docs/BETA.md
+EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
+          "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "invoice.voided",
+          "customer.subscription.pending_update_expired", "customer.subscription.updated", "customer.subscription.deleted",
+          "charge.refunded", "charge.dispute.created", "charge.dispute.closed"}
 
 
 def need(got, want):
@@ -114,6 +120,10 @@ class Member:
     def switch(self, now, to, **more):
         return self.ask("billing/switch", {"from_plan": now, "to": to, "parts": True, **more})
 
+    def days_left(self, product):
+        """How many days the plan runs until it renews."""
+        return round((self.has(product)["billing_until"] - self.bench.relay.time.time()) / DAY)
+
     def upgrade(self, now, to):
         """Look at the price and agree to it."""
         quote = self.switch(now, to)
@@ -138,6 +148,12 @@ class Member:
         reply = self.bench.client.post("/v1/stripe/webhook", content=raw, headers={"Stripe-Signature": f"t={now},v1={signature}"})
         print(kind, reply.status_code, reply.text)
         need(reply.status_code, 200)
+
+    def change(self, product, **how):
+        """What a click on Stripe's own page does: another price, right away."""
+        item = call("GET", "subscriptions/" + self.sub)["items"]["data"][0]["id"]
+        call("POST", "subscriptions/" + self.sub, {
+            "items[0][id]": item, "items[0][price]": self.bench.price(product), **how})
 
     def bill(self):
         """The newest invoice, in the shape in which Stripe sends it to the server."""
@@ -190,6 +206,19 @@ class Member:
         self.tell("charge.refunded", charge)
 
 
+def facts():
+    """What only this Stripe account can say. It explains what follows, and nothing here can fail."""
+    try:
+        modes = Counter((row.get("billing_mode") or {}).get("type") for row in stripe_plans.pages("subscriptions", status="all"))
+        print("  subscriptions so far: " + (", ".join(f"{n} {mode}" for mode, n in modes.items()) or "none"))
+        for row in stripe_plans.pages("webhook_endpoints"):
+            told = set(row["enabled_events"])
+            print(f"  events go to a {row['status']} endpoint, API version {row.get('api_version') or 'of the account'}, "
+                  + ("nothing missing" if "*" in told or EVENTS <= told else "MISSING " + ", ".join(sorted(EVENTS - told))))
+    except SystemExit as error:
+        print(f"  can't be read with this key. {error}")
+
+
 def offers(bench):
     with bench.step("The server finds every new price, link and portal page"):
         ready = bench.client.get("/v1/beta/readiness").json()
@@ -238,13 +267,17 @@ def membership(bench, mode):
         m.renew()
         need(m.has("max500")["payment_pending"], False)
     with bench.step(f"{mode}: Max 25× to yearly, the way Stripe's page does it"):
-        portal = call("GET", "billing_portal/configurations/" + bench.setup["RELAY_MAX500_PORTAL_CONFIG"])
-        item = call("GET", "subscriptions/" + m.sub)["items"]["data"][0]["id"]
-        call("POST", "subscriptions/" + m.sub, {
-            "items[0][id]": item, "items[0][price]": bench.price("max500_year"),
-            "proration_behavior": portal["features"]["subscription_update"]["proration_behavior"]})
+        page = call("GET", "billing_portal/configurations/" + bench.setup["RELAY_MAX500_PORTAL_CONFIG"])
+        m.change("max500_year", **{name: page["features"]["subscription_update"][name]
+                                   for name in ("proration_behavior", "billing_cycle_anchor")})
         m.renew()
-        need(m.has("max500_year")["billing_cycle"], "year")
+        need(m.days_left("max500_year") in (365, 366), True)
+    with bench.step(f"{mode}: renewal is turned off on Stripe's page, and on again"):
+        off, on = (("max_period_end", "") if mode == "flexible" else ("true", "false"))
+        for value, canceled in ((off, True), (on, False)):
+            call("POST", "subscriptions/" + m.sub, {"cancel_at" if mode == "flexible" else "cancel_at_period_end": value})
+            m.tell("customer.subscription.updated", bench.relay.stripe_get("subscriptions/" + m.sub))
+            need(m.has("max500_year")["cancels"], canceled)
 
 
 def reload(bench):
@@ -322,6 +355,12 @@ def a_month_later(bench):
     with bench.step("A month later Pro renews for $20, with new Credits"):
         need((state, stays.renew()), ("ready", 2000))
         need(stays.has("pro20")["points_used"], 0)
+    with bench.step("Monthly to yearly that keeps its renewal date: only the rest of that year is paid"):
+        stays.change("pro20_year", proration_behavior="always_invoice")
+        stays.renew()
+        need(stays.days_left("pro20_year") in (333, 334), True)
+        quote, done = stays.upgrade("pro", "max200")
+        need((quote["unused_months"], round(quote["pro_credit"] / 100), done), (10, 170, {"upgraded": True}))
     with bench.step("A month later Max 10× is Pro for $20, and can go up again"):
         need(smaller.renew(), 2000)
         need(smaller.has("pro20")["next_plan"], None)
@@ -366,6 +405,8 @@ def main():
     os.environ["STRIPE_SECRET_KEY"] = settings["STRIPE_SECRET_KEY"]
     print("What the new prices need in the Stripe sandbox")
     setup = stripe_plans.Setup(settings, mode, make=True).run()
+    print("\nWhat is there already")
+    facts()
     print("\nMade-up members, with this checkout's server and Stripe's test cards")
     with tempfile.TemporaryDirectory() as folder:
         bench = start(settings, service, setup, folder)
