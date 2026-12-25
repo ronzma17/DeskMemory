@@ -29,6 +29,7 @@ import asyncio
 import base64
 import contextlib
 import copy
+import functools
 import hashlib
 import math
 import re
@@ -63,7 +64,36 @@ TOKEN_DAYS = 90
 
 
 def env(name: str, default: str = "") -> str:
-    return os.environ.get(name, default)
+    if name in os.environ:
+        return os.environ[name]
+    return _stripe_setup().get(name, default)
+
+
+def _stripe_setup() -> dict[str, str]:
+    """The settings of the prices that server/tools/stripe_plans.py made, which it prints as one value for
+    RELAY_STRIPE_SETUP. A setting that is there under its own name goes first."""
+    raw = os.environ.get("RELAY_STRIPE_SETUP")
+    key = re.match("[sr]k_(test|live)_", os.environ.get("STRIPE_SECRET_KEY", ""))
+    return _read_setup(raw, key and key[1]) if raw else {}
+
+
+@functools.lru_cache(maxsize=8)
+def _read_setup(raw, mode):
+    try:
+        setup = json.loads("".join(raw.split()))      # copied from a terminal it can have line breaks in it
+        # What was made in the sandbox can't be on sale with the live key, and the other way around
+        if setup.pop("mode") == mode:
+            return {name: value if isinstance(value, str) else json.dumps(value) for name, value in setup.items()}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    print("[stripe] RELAY_STRIPE_SETUP doesn't fit and is left out", flush=True)
+    return {}
+
+
+def _links() -> dict:
+    """Payment Link ids -> what they sell, in RELAY_STRIPE_LINKS and RELAY_STRIPE_SETUP."""
+    return {**json.loads(_stripe_setup().get("RELAY_STRIPE_LINKS") or "{}"),
+            **json.loads(env("RELAY_STRIPE_LINKS") or "{}")}
 
 
 def _beta_service() -> bool:
@@ -2120,7 +2150,7 @@ def _on_sale(month) -> dict:
     year = month + "_year"
     urls = [env(f"RELAY_{name.upper()}_URL") for name in (month, year)]
     try:
-        known = set(json.loads(env("RELAY_STRIPE_LINKS") or "{}").values())
+        known = set(_links().values())
     except (ValueError, AttributeError, TypeError):
         known = {""}
     if (not all(urls) or known and not {month, year} <= known
@@ -2159,10 +2189,8 @@ if _beta_service():
         """Local configuration checks only. Never contact Stripe or return configured values: "check" has the names
         of the settings that are missing or don't fit."""
         try:
-            links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
-        except ValueError:
-            links = None
-        if not isinstance(links, dict):
+            links = _links()
+        except (ValueError, TypeError):
             links = {}
         products = {v for k, v in links.items() if k.startswith("plink_") and isinstance(v, str)}
         tiers = {"pro", "max", "pro_year", "max_year"}
@@ -2192,7 +2220,8 @@ if _beta_service():
                 **{name: bool(url) and every.count(url) == 1 for name, url in urls.items()},
                 "RELAY_CREDIT_PACKS": len(set(packs.values())) == len(b["credits"]) and any(
                     set(packs) == {f"credits:{n}" for n in points} for points in (CREDIT_PACKS.values(), FORMER_PACKS)),
-                "RELAY_CREDIT_RELOAD": env("RELAY_CREDIT_RELOAD") in ("", "on"),
+                "RELAY_CREDIT_RELOAD": env("RELAY_CREDIT_RELOAD") in ("", "on", "off"),
+                "RELAY_STRIPE_SETUP": bool(_stripe_setup()) or not env("RELAY_STRIPE_SETUP"),
                 "RELAY_STRIPE_LINKS": products >= {*tiers, *begun, *packs},
                 **{f"RELAY_{kind}_PORTAL_CONFIG": env(f"RELAY_{kind}_PORTAL_CONFIG").startswith("bpc_")
                    for kind in ("MANAGE", "PRO", "MAX", *sorted(kinds))}}
@@ -3269,7 +3298,7 @@ def _terms(cents):
 def _bought(obj: dict) -> str:
     """What a finished checkout bought: "pro", "pro20", "max", "max200", "credits:N" or "". The Payment Link
     ids in RELAY_STRIPE_LINKS decide; without them, the amount does."""
-    links = json.loads(env("RELAY_STRIPE_LINKS") or "{}")
+    links = _links()
     if (obj.get("metadata") or {}).get("dm_offer") == "first_pro":
         plan = _product_of(obj.get("amount_subtotal"))
         return plan if (plan in INTRO_OFF and obj.get("amount_total") == SOLD[plan][3] - INTRO_OFF[plan]
@@ -3598,7 +3627,7 @@ def _switch_price(to: str) -> str:
     pid = env(f"RELAY_{to.upper()}_PRICE_ID")
     if pid:
         return pid
-    for link, product in json.loads(env("RELAY_STRIPE_LINKS") or "{}").items():
+    for link, product in _links().items():
         if product == to:
             page = stripe_get(f"payment_links/{urllib.parse.quote(link, safe='')}/line_items")
             rows = page.get("data") or []
