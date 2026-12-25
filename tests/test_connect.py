@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from deskmemory import accounts, connect, mailbox, notion, restore, web
+from deskmemory import accounts, connect, mailbox, mcp, notion, restore, web
 from deskmemory.ask import APP_CHARS, Asker, _tool_json, _what_was_checked
 from deskmemory.store import Store
 from server import memory_scope as scope
@@ -31,6 +31,11 @@ def pages(monkeypatch):
     monkeypatch.setattr(notion, "HERE", server.site)
     yield server
     server.close()
+
+
+def in_the_browser(monkeypatch, does) -> None:
+    """does() = what the person does there. For the class: on one App it would stay behind, and hide what the next test puts here."""
+    monkeypatch.setattr(mcp.App, "sign_in", lambda self, data_dir, id: accounts.Open.sign_in(self, data_dir, id, does()))
 
 
 @pytest.fixture
@@ -525,12 +530,12 @@ def test_what_the_page_asks_for(api, mails, pages, monkeypatch):
     assert api.connect({"action": "open", "id": out["connected"][0]["id"], "ref": "nonsense"}) == {}
     # Notion: the page asks again and again until the browser has come back.
     monkeypatch.setattr(accounts.webbrowser, "open", None)
-    monkeypatch.setattr(connect.LOGINS["notion"], "sign_in", lambda data_dir, id: accounts.Open.sign_in(connect.LOGINS["notion"], data_dir, id, pages.browser()))
+    in_the_browser(monkeypatch, pages.browser)
     assert api.connect({"action": "connect", "source": "notion"})["job"]["source"] == "notion"
     wait_for(lambda: not api.connect({"action": "list"})["job"]["running"])
     out = api.connect({"action": "list"})
     assert out["job"]["state"] == "ok" and [x["name"] for x in out["connected"]] == ["mia@example.com", "Mia’s Notion"]
-    monkeypatch.setattr(connect.LOGINS["notion"], "sign_in", lambda data_dir, id: accounts.Open.sign_in(connect.LOGINS["notion"], data_dir, id, pages.browser(code="", error="access_denied")))
+    in_the_browser(monkeypatch, lambda: pages.browser(code="", error="access_denied"))
     api.connect({"action": "connect", "source": "notion"})
     wait_for(lambda: not api.connect({"action": "list"})["job"]["running"])
     out = api.connect({"action": "list"})
@@ -580,10 +585,10 @@ def test_the_page_looks_while_a_sign_in_is_being_kept(tmp_path, monkeypatch):
 def test_closing_the_window_ends_the_sign_in(api, pages, monkeypatch):
     go_on = threading.Event()
 
-    def sign_in(data_dir, id):
+    def later():
         go_on.wait(5)
-        accounts.Open.sign_in(connect.LOGINS["notion"], data_dir, id, pages.browser())
-    monkeypatch.setattr(connect.LOGINS["notion"], "sign_in", sign_in)
+        return pages.browser()
+    in_the_browser(monkeypatch, later)
     job = api.connect({"action": "connect", "source": "notion"})["job"]
     assert api.connect({"action": "cancel"})["job"] == {}
     go_on.set()

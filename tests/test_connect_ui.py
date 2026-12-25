@@ -8,11 +8,11 @@ from datetime import datetime
 
 import pytest
 
-from deskmemory import accounts, ask, connect, mcp, privacy
+from deskmemory import ask, connect, privacy
 from server import memory_scope as scope
 from fake_mail import Mail, mail
 from test_chat_ui_memory import _desktop
-from test_connect import DAY, NOW, mails, pages  # noqa: F401
+from test_connect import DAY, NOW, in_the_browser, mails, pages  # noqa: F401
 from test_live import WRITES, Following, Relay, looks, says
 from test_mailbox import some_mails
 from test_phone_ui import browser, playwright  # noqa: F401
@@ -27,7 +27,7 @@ def desk(browser, tmp_path, monkeypatch, mails, pages):  # noqa: F811
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, data=None, timeout=None: real(req, data, timeout or 30) if "127.0.0.1" in (
         req if isinstance(req, str) else req.full_url) else relay(req, timeout))
     pages.person = pages.browser                            # what the person does in the browser
-    monkeypatch.setattr(mcp.App, "sign_in", lambda self, data_dir, id: accounts.Open.sign_in(self, data_dir, id, pages.person()))
+    in_the_browser(monkeypatch, lambda: pages.person())
     servers = mails(gmail=some_mails(), qq=[Mail(3, mail("物业 <wuye@example.com>", "停水通知", "周四上午停水。", NOW - 2 * DAY))])
     with _desktop(browser, tmp_path) as (page, api):
         monkeypatch.setattr(api.memory, "wake", lambda **_: None)
