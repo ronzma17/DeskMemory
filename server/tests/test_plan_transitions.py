@@ -248,10 +248,13 @@ class Billing:
         assert form["subscription_details[items][0][price]"] == "price_" + target
         return quote["confirmation"]
 
-    def check(self, plan, end, paid_invoice, scheduled=None):
+    def me(self):
         result = self.client.get("/v1/me", headers=auth(self.r))
         assert result.status_code == 200, result.text
-        me = result.json()
+        return result.json()
+
+    def check(self, plan, end, paid_invoice, scheduled=None):
+        me = self.me()
         size = SIZES.get(plan.split("_")[0])
         assert (me["plan"], me["max_size"], me["billing_cycle"]) == ("max" if size else "pro", size, cycle(plan))
         assert me["plan_until"] == end + self.r.GRACE

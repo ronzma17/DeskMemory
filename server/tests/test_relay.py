@@ -277,6 +277,12 @@ def fake_firestore_client(monkeypatch):
         def set(self, data): store[self.key] = data
         def delete(self): store.pop(self.key, None)
 
+        def create(self, data):
+            from google.api_core.exceptions import AlreadyExists
+            if self.key in store:
+                raise AlreadyExists("there is one")
+            store[self.key] = data
+
     class Tx:
         def set(self, ref, data): store[ref.key] = data
         def delete(self, ref): ref.delete()

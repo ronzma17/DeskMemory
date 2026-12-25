@@ -175,6 +175,10 @@ MAX_SIZES = {100: {"times": 5, "diary": 12}, 200: {"times": 10, "diary": 24}, 50
 # on Max, one for the whole month on the biggest Max, which isn't here. What is left of a part doesn't carry over.
 # The last one lasts until the month is over (7 to 10 days on Pro), so no month brings more than its Credits.
 CREDIT_DAYS = {"pro": 7, "max": 14, "max200": 14}
+# One free reset comes with the first membership an account buys. For three months they may have what they used of the
+# present part back, once. The date of its own reset stays. It is never more than half a month of Max, which counts
+# for the biggest one, or a week of Pro.
+RESET_MONTHS = 3
 # What a month of Max brought before it came in sizes. Members from then keep it for as long as they renew the same
 # plan and billing cycle.
 OLD_MAX_POINTS = 60000
@@ -625,6 +629,12 @@ def _points_period(plan, now=None):
     return plan.get("points_period") or period_key(plan["per"], now)
 
 
+def _give_reset(acct, start):
+    """The free reset, for whoever never had it. An empty one means that it was theirs before they deleted the account."""
+    if "reset" not in acct:
+        acct["reset"] = {"until": _credit_month(start, RESET_MONTHS, datetime.fromtimestamp(start, timezone.utc).day)}
+
+
 def _adopt_credit_cycle(acct, now, month):
     # Bind the one legacy allowance atomically on first access. Subsequent
     # workers and month rollovers use the same key until the next anniversary.
@@ -710,8 +720,12 @@ def plan_of(user: str, acct: dict | None, now: float | None = None) -> dict:
             p.update(points=0, per="credits", models=basic[:1], diary_until=None, diary_expired=True)
     p.update(name=name, why=why, until=until)
     if name in PAID and why == "paid" and p["per"] == "month":
-        p.update(_credit_window(acct, now))
+        p.update(_credit_window(acct, now), reset_most=p["points"] // (28 // CREDIT_DAYS.get(_own(acct), 14)))
         p["points"] //= p.get("credit_parts", 1)
+        reset = acct.get("reset") or {}
+        if reset.get("period") and reset["period"] == _points_period(p, now):
+            # Used in this part: that much more may be spent. The counter goes on, so its cost is known.
+            p.update(points=p["points"] + reset["points"], points_back=reset["points"])
     if why == "paid" and name in PAID:
         p["cost_budget"] = cost_alerts.budget(p, acct or {})
         p["has_cost_receipt"] = bool((acct or {}).get("cost_receipt"))
@@ -739,6 +753,8 @@ def account(user: str, now: float | None = None) -> dict:
             acct = {"plan": "free", "why": "free", "until": 0, "created": now}
         if gone and gone.get("ever_subscribed", True):
             acct["ever_subscribed"] = True
+        if gone and gone.get("reset"):
+            acct["reset"] = {}
         acct = u.create_account(user, acct)
     now = now or time.time()
     acct = _apply_scheduled(user, acct, now)
@@ -2937,13 +2953,14 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
 
 
 def _status(user: str, plan: dict, tz: int = 0) -> dict:
-    used = get_usage().used(user, _points_period(plan))
+    back = plan.get("points_back", 0)            # by the free reset: as if it had not been spent
+    used, limit = get_usage().used(user, _points_period(plan)) - back, plan["points"] - back
     reset = plan.get("points_end") or next_reset(plan["per"], plan["until"])
     if plan.get("points_end") and reset <= time.time():
         reset = None  # grace, waiting for the paid invoice
     reward = get_usage().used(user, "lesson-left")
     return {"plan": plan["name"], "why": plan["why"], "plan_until": plan["until"],
-            "points_used": used, "points_limit": plan["points"] + reward, "lesson_left": reward, "per": plan["per"],
+            "points_used": used, "points_limit": limit + reward, "lesson_left": reward, "per": plan["per"],
             # 12-08: so the app can say "82% used, back on Jan 1" like Claude does
             "resets_at": reset,
             # the limit is for this many days (a week, two weeks) and not for the month, now and from the next month on
@@ -2957,7 +2974,7 @@ def _status(user: str, plan: dict, tz: int = 0) -> dict:
             "credits": credits_left(user),
             "credits_until": None,                 # 12-09: bought points never expire
             # old clients (before 11-27) read these two
-            "used_today": used, "daily_limit": plan["points"]}
+            "used_today": used, "daily_limit": limit}
 
 
 @app.get("/v1/admin/stats")
@@ -4424,6 +4441,8 @@ def _paid_receipt(user, invoice, now, *, expected=None):
                     "at": start, "from": _own(acct), "to": _product(target, size), "cycle": cycle,
                     "unused_months": requested["unused_months"],
                     "pro_credit": requested["pro_credit"], "amount_due": due, "remaining_credit": balance}
+        if rank > own:
+            _give_reset(acct, start)
         _apply_payment(acct, fields)
         return True
 
@@ -4630,6 +4649,10 @@ async def stripe_webhook(request: Request):
                         billing_cycle="year" if annual else "month", paid_at=now,
                         stripe_customer=customer, stripe_sub=new_sub, cancels=False,
                         paid_invoice=_stripe_id(obj.get("invoice")), invoice_end=0, ended=False)
+            if (gone or {}).get("reset"):
+                acct.setdefault("reset", {})
+            elif obj.get("amount_total"):               # not for a plan that costs nothing
+                _give_reset(acct, start)
             if double:
                 return 0, customer, "refund"
             return 0, customer, old if live and old and new_sub else "granted"
@@ -5240,6 +5263,48 @@ def _reload_reply(user, plan) -> dict:
     return {"reload": _reload_info(get_usage().get_account(user) or {}, plan, time.time()), "credits": credits_left(user)}
 
 
+# ---- the free reset ---------------------------------------------------------------------------------------------
+def _reset_info(user, acct, plan, now) -> dict | None:
+    """For a member who hasn't used it: until when they can, and how many points it would bring back now."""
+    reset = acct.get("reset") or {}
+    if plan["why"] != "paid" or plan["name"] not in PAID or reset.get("used_at") or reset.get("until", 0) <= now:
+        return None
+    return {"until": reset["until"],
+            "points": min(get_usage().used(user, _points_period(plan, now)), plan["points"], plan.get("reset_most", 0))}
+
+
+@app.post("/v1/credits/reset")
+async def credit_reset(request: Request, authorization: str | None = Header(None)):
+    """Use the free reset. The app sends how many points it said would come back."""
+    user, body = user_of(authorization), await _body(request)
+    try:
+        return {"points": await run_in_threadpool(_use_reset, user, body.get("points"))}
+    except _PlanProblem as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "need": exc.reason})
+
+
+def _use_reset(user, told) -> int:
+    now, acct = time.time(), account(user)
+    plan = plan_of(user, acct, now)
+    period, info = _points_period(plan, now), _reset_info(user, acct, plan, now)
+
+    def use(latest):
+        reset = latest.get("reset") or {}
+        if reset.get("used_at"):
+            return reset["points"] if reset["period"] == period else 0       # a second click, or the reply was lost
+        # Never less than the member agreed to: a new week may have begun since the app asked.
+        if (not info or type(told) is not int or not 0 < told <= info["points"]
+                or _points_period({"per": plan["per"], **_credit_window(latest, now)}, now) != period):
+            return 0
+        reset.update(used_at=int(now), period=period, points=info["points"])
+        return info["points"]
+
+    points = _update_account(user, use)
+    if not points:
+        raise _PlanProblem(409, "changed" if info else "none", "Refresh your Credits and look at the free reset again")
+    return points
+
+
 CANCEL_REASONS = ("too_expensive", "missing_features", "switched_service", "other")
 
 
@@ -5449,7 +5514,8 @@ async def delete_account(request: Request, authorization: str | None = Header(No
         raise HTTPException(409, "Wait until the pending payment or refund has been resolved")
     _cancel_feedback(body)  # Validate before any billing or account changes.
     refunded = _end_membership(user, acct, now, body)
-    u.set_account(gone_key(user), {"at": time.time(), "ever_subscribed": not intro_eligible(acct)})
+    u.set_account(gone_key(user), {"at": time.time(), "ever_subscribed": not intro_eligible(acct),
+                                   "reset": "reset" in acct})
     get_vault().delete(user)
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
         get_vault().delete(_key_name(user, dev))
@@ -5488,6 +5554,7 @@ def me(authorization: str | None = Header(None), x_tz_offset: str | None = Heade
             "payment_failed": bool(acct.get("failed_invoice")), "payment_pending": waiting,
             "pack_review": _pack_review(acct, time.time()),
             "reload": _reload_info(acct, plan, time.time()),
+            "reset": _reset_info(user, acct, plan, time.time()),
             "pending_to": pending.get("to") if waiting else None,
             "dup_refund_pending": bool(acct.get("dup_refund_jobs")),
             "last_upgrade": acct.get("last_upgrade"),
@@ -6211,7 +6278,7 @@ async def step(request: Request, authorization: str | None = Header(None),
         if max(0, plan["points"] - used_now) < minimum:
             if _points_left(user, plan) < minimum and not await run_in_threadpool(_reload, user, plan, minimum):
                 if not online and not floor and not body.get("allow_pause"):
-                    raise HTTPException(429, _over(plan["points"], period))
+                    raise HTTPException(429, _over(plan["points"] - plan.get("points_back", 0), period))
                 return _insufficient(online, minimum)
     day = period_key("day")
     # a ceiling on what FREE users may cost in one day, all of them together (12-04): if a
