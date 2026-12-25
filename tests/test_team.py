@@ -12,6 +12,7 @@ from test_memory_web import app as memory_app, say  # noqa: F401
 PLAN = [{"title": "搭建商比价", "task": "比较三家搭建商的报价，选出最合适的一家。"},
         {"title": "场地和物流", "task": "算一下场地费、物流费和人员费用。"},
         {"title": "邀请名单", "task": "列出 20 家可以邀请的经销商。"}]
+WHICH = {"question": "按哪个面积算？", "options": [{"label": "18 平方米", "note": "和去年一样", "recommended": True}, {"label": "36 平方米"}]}
 FOUND = {"比较三家": "选木石展示，42,000 元，比最便宜的只贵 3,000 元。\n\n| 公司 | 报价 |\n|---|---|\n| 木石展示 | 42,000 |",
          "算一下场地": "三项一共 61,500 元，都在预算里。\n\n场地 38,000 元。", "列出 20 家": "找到 20 家，12 家去年来过。"}
 
@@ -26,7 +27,8 @@ def app(memory_app, monkeypatch):  # noqa: F811
     api.team.go, api.team.wake, api.team.all = (lambda work: work()), (lambda: None), True
 
     def step(provider, system, contents, tools=None, **kw):
-        """says(what the question has in it, one reply after the other)"""
+        """says(what the question has in it, one reply after the other). A tool: its name, what it gets, the words before."""
+        reply = None
         asked = next(m for m in reversed(contents) if m["role"] == "user" and "text" in m["parts"][0])
         text = "\n".join(p.get("text", "") for p in asked["parts"])
         api.more.append(dict(provider.more))
@@ -39,7 +41,9 @@ def app(memory_app, monkeypatch):  # noqa: F811
                     raise reply
                 api.ai.steps = [reply]
                 break
-        return type(api.ai).step(api.ai, provider, system, contents, tools, **kw)
+        out = type(api.ai).step(api.ai, provider, system, contents, tools, **kw)
+        out["parts"][:0] = [{"text": x} for x in (reply[2:] if isinstance(reply, tuple) else ())]
+        return out
     api.ai.step = step
     return api
 
@@ -99,9 +103,12 @@ def test_the_whole_way(app):
     assert roles == [("main", None)] * 2 + [("part", True)] * 3 + [("main", True)]
     assert all(x["project"]["rules"] == "先说结论，金额写人民币。" for x in app.more)
     assert app.ai.seen[2]["sent"] == PLAN[0]["task"] and set(scope.TEAM_NAMES) < set(app.ai.seen[2]["tools"])
-    # Once is enough.
+    # Once is enough, for the dot in the menu as well: what the others have done is in the main chat.
     settle(app)
-    assert len(app.ai.seen) == 6
+    assert len(app.ai.seen) == 6 and [c["id"] for c in app.chat_list()["chats"] if c["unread"]] == [app.main]
+    app.projects_set({"op": "seen", "chat": app.main})
+    say(app, "再查一家", out["team"][0])
+    assert [c["id"] for c in app.chat_list()["chats"] if c["unread"]] == [out["team"][0]] and set(states(app).values()) == {"new"}
 
 
 def test_the_next_question_knows_what_came_back(app):
@@ -149,6 +156,48 @@ def test_a_chat_asks_and_the_user_replies_there(app):
     assert states(app)["搭建商比价"] == "new" and app.team.jobs() == []
     asked, = sent(app, "every chat that worked")
     assert "先按 18 平方米算了一遍。\n\n好的。" in asked["sent"]                                            # what it said before and after
+
+
+def test_a_chat_lets_the_user_choose(app):
+    app.account["features"].append("choices")
+    says(app, "比较三家", (scope.ASK_TOOL, WHICH, "先按 18 平方米算了一遍。\n\n| 公司 | 报价 |\n|---|---|\n| 木石展示 | 42,000 |"))
+    says(app, "算一下场地", FOUND["算一下场地"])
+    first, second = give(app, chats=PLAN[:2])["team"]
+    settle(app)
+    turn, = turns(app, first)
+    assert turn["choices"]["options"][0]["recommended"] and turn["asks"] and states(app)["搭建商比价"] == "ask"
+    assert not any(t.get("asks") for t in turns(app, second)) and states(app)["场地和物流"] == "new"
+    # The main chat hears all of the question. The buttons are where it was asked.
+    report, _ = (x for x in turns(app, app.main) if x.get("from"))
+    assert report["from"]["asks"] and "choices" not in report
+    assert report["answer"] == "先按 18 平方米算了一遍。\n\n**按哪个面积算？**\n1. **18 平方米**（推荐）：和去年一样\n2. **36 平方米**"
+    says(app, "36 平方米", "36 平方米：选木石展示，58,000 元。")
+    says(app, "every chat that worked", "都好了。")
+    say(app, "36 平方米", first)
+    settle(app)
+    assert turns(app, app.main)[-2]["answer"].startswith("36 平方米") and turns(app, app.main)[-1]["answer"] == "都好了。"
+    assert states(app)["搭建商比价"] == "new" and app.team.jobs() == []
+
+
+def test_any_chat_of_a_project_waits_for_a_choice(app):
+    def listed(chat):
+        return next(c for c in app.chat_list()["chats"] if c["id"] == chat)
+    app.account["features"].append("choices")
+    for chat in ("own", app.main):
+        says(app, "订多大的展位？", (scope.ASK_TOOL, WHICH))
+        app.ask("订多大的展位？", chat, interactive=True, project=app.fair["id"])
+        assert listed(chat)["state"] == "ask" and listed(chat)["unread"]
+        app.projects_set({"op": "seen", "chat": chat})
+        assert listed(chat)["state"] == "ask" and not listed(chat)["unread"]                                # seen, but not answered
+        says(app, "18 平方米", ask.ProviderError("Relay 400: no"), "订 18 平方米的。")
+        app.ask("18 平方米", chat, interactive=True)
+        assert turns(app, chat)[-1]["error"] and listed(chat)["state"] == "ask"
+        assert say(app, "18 平方米", chat)["answer"] == "订 18 平方米的。" and listed(chat)["state"] == "new" and listed(chat)["unread"]
+    # Elsewhere nobody keeps a list of what waits, and a chat that has just left its project keeps its answer.
+    says(app, "订多大的展位？", (scope.ASK_TOOL, WHICH))
+    assert say(app, "订多大的展位？", "free")["choices"] and "asks" not in turns(app, "free")[0]
+    says(app, "那就换一个", lambda: app.projects_set({"op": "move", "id": "", "chats": ["own"]}) and "换好了。")
+    assert say(app, "那就换一个", "own")["answer"] == "换好了。" and "state" not in listed("own")
 
 
 def test_or_the_user_calls_it_done(app):

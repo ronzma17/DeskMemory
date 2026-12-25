@@ -59,7 +59,7 @@ PROJECT = {"name": "", "icon": "folder", "color": "#bb8aff", "goal": "", "rules"
            "own": False, "ask_first": False, "sum_up": True, "resume": True, "notify": "need", "paused": False,
            "pin": 0, "archived": 0}
 CHAT = {"rules": "", **dict.fromkeys(ANSWERS), "seen": 0, "done": 0, "failed": 0, "asks": False,
-        "part": False}     # the main chat began it
+        "part": False, "told": 0}      # the main chat began it, and has heard what came of it
 SET = ("rules", *ANSWERS)  # what the user sets for one chat. The rest is how far they are with it
 IDLE = 7 * 86400           # a chat nobody has touched for a week is with the finished ones
 STATES = {"ask": ("ask", "yes", "points", "failed"), "new": ("new",), "busy": ("busy", "line")}       # what the list of projects counts
@@ -95,7 +95,7 @@ def _checked(changes: dict, known: dict) -> dict:
             out[key] = (text if key in ("rules", "task") else " ".join(text.split()))[:_TEXT[key]]
         elif key in _FLAGS or key in ("asks", "part"):
             out[key] = bool(value)
-        else:                                  # when it was pinned, seen, finished, archived
+        else:                                  # when it was pinned, seen, finished, archived, told
             out[key] = time.time() if value is True else float(value or 0)
     return out
 
@@ -247,6 +247,15 @@ def set_chat(store, chat: str, changes: dict) -> dict:
 
 
 @_alone
+def note(store, chat: str, **how) -> None:
+    """What the app itself finds out about a chat, which may have left its project meanwhile."""
+    found = item(store, chat)
+    new = {k: v for k, v in _checked(how, CHAT).items() if found and found["kind"] == "chat" and found[k] != v}
+    if new:
+        put(store, chat, found["project"], "chat", {**_data(found), **new})
+
+
+@_alone
 def answers(store, chat: str) -> dict | None:
     """How this chat is to answer: what is set for it, else for its project. None: it is in no project."""
     found = item(store, chat) if chat else None
@@ -265,9 +274,10 @@ def state(chat: dict, updated: float, busy: bool, now: float | None = None, job:
         return "busy"
     if job in ("yes", "line", "points"):
         return job
-    if chat["asks"]:
+    idle = max(updated, chat["seen"]) < (now or time.time()) - IDLE
+    if chat["asks"] and (job or not idle):     # the main chat waits for what comes of it, however long it takes
         return "ask"
-    if chat["done"] >= updated or max(updated, chat["seen"]) < (now or time.time()) - IDLE:
+    if chat["done"] >= updated or idle:
         return "done"
     if chat["failed"] >= updated:              # and nothing has happened there since
         return "failed"

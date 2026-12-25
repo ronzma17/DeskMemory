@@ -66,6 +66,13 @@ def asks(text: str) -> tuple[str, bool]:
     return (rest, True) if rest and _ASKS.search(text) else (text, False)
 
 
+def told(turn: dict) -> str:
+    """What the main chat gets of an answer: how it begins, and when it ends with a choice (choices.py), all of that."""
+    text, asked = str(turn.get("answer") or ""), turn.get("choices")
+    at = text.rfind(f"**{asked['question']}**") if asked else -1
+    return lead(text) if at < 0 else "\n\n".join(filter(None, (lead(text[:at]), text[at:])))
+
+
 def lead(text: str) -> str:
     """The beginning of a result: whole paragraphs, as many as fit. No half table and no half program."""
     out, size = [], 0
@@ -340,7 +347,7 @@ class Team:
         if job and job["state"] == "run" and self.api.add_to(chat, item):
             return                             # it gets that together with its next round
         turn = self._put(chat, "", text, pages)
-        projects.set_chat(self.store, chat, {"asks": False, "done": 0})
+        projects.note(self.store, chat, asks=False, done=0)
         if job:                                # the reply it was waiting for: the same work goes on
             self._set(job, state="line", turn=turn, at=time.time(), after=0, tries=0)
         else:
@@ -498,7 +505,7 @@ class Team:
     def _report(self, job: dict, project: dict, turn: dict, *, failed: bool = False) -> None:
         """The main chat hears of it. While that one is answering something, this waits: then it is looked at again."""
         main, chat, asks_ = project["main"], job["chat"], bool(turn.get("asks")) and not failed
-        said = lead(str(turn.get("answer") or ""))
+        said = told(turn)
         if job["team"] and not job["sum"] and projects.item(self.store, main):
             if main in self.api.answering():
                 return
@@ -507,8 +514,7 @@ class Team:
                 self.api._save_turn(main, "", {
                     **self.api._new_turn("", None), "answer": said, **({"error": turn["error"]} if failed else {}),
                     "from": {**about, **({"asks": True} if asks_ else {}), **({"failed": True} if failed else {})}})
-        if projects.item(self.store, chat):
-            projects.set_chat(self.store, chat, {"asks": asks_, "failed": failed})
+        projects.note(self.store, chat, asks=asks_, failed=failed, told=job["team"] and not job["sum"])
         self._notify(project, "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done", self._name(job, project), said, chat)
         if asks_:
             self._set(job, state="ask", turn=turn["ts"], tries=0)

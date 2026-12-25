@@ -110,6 +110,8 @@ def test_where_a_chat_stands_in_the_list():
     assert projects.state(row | {"seen": now, "done": now}, now - 5, False) == "done"
     assert projects.state(row | {"seen": now - 9, "done": now - 9}, now, False) == "new"         # something came after it was finished
     assert projects.state(row | {"seen": now - 8 * day}, now - 9 * day, False) == "done"         # nobody has touched it for a week
+    old = row | {"seen": now - 8 * day, "asks": True}                                            # unless the main chat waits for it
+    assert [projects.state(old, now - 9 * day, False, job=job) for job in ("", "ask")] == ["done", "ask"]
 
 
 # ---- what goes along with a question

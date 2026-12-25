@@ -4155,9 +4155,10 @@ class Api:
         # What the user added has reached the AI, or else it is the next question. When they stopped the answer
         # it stays where it is, except for what they wrote after that.
         rest = live.finish()
-        needs_user = False
+        needs_user = bool(a.choices)
         if how and how["chat"]["part"] and not a.stopped:
-            a.text, needs_user = asks(a.text)
+            a.text, open_question = asks(a.text)
+            needs_user = needs_user or open_question
         go_on = [x for x in rest if not a.stopped or live.go_on and x.get("later")]
         turn_info = self._with(turn_info, live.taken + [x for x in rest if x not in go_on])
         with self.store.lock:
@@ -4214,12 +4215,14 @@ class Api:
                 turn["mem"] = mem
             if getattr(a, "window", None):
                 turn["window"] = a.window
-            if needs_user:
+            if how and needs_user:
                 turn["asks"] = True
             with self.store.lock:
                 if out.get("team"):
                     turn["team"] = out["team"]
                 done = self._finish_turn(chat, turn, handle)
+                if done and how and not a.stopped:
+                    projects.note(self.store, chat, asks=needs_user)
                 if done and out.get("team"):
                     self.team.begin(how["project"]["id"], turn["ts"], orders)
             if done and asker.assistant and explicit and number <= FIRST and not by:
@@ -4532,7 +4535,8 @@ class Api:
 
     def chat_list(self, *, inside: bool = False) -> dict:
         """Every chat, by title. 12-23: there is no limit any more, so only the ones that can still be
-        answering are taken apart. inside: only those of projects, which the page looks at every few seconds."""
+        answering are taken apart. inside: only those of projects, which the page looks at every few seconds.
+        unread: something has happened there since the user last had it open, and no other chat says so."""
         only = " AND id IN (SELECT id FROM project_items WHERE kind = 'chat' AND project <> '')" if inside else ""
         with self._progress_lock:
             busy = set(self._chat_progress)
@@ -4545,7 +4549,8 @@ class Api:
             jobs = {x["chat"]: x["state"] for x in projects.items(self.store, kind="job")}
         busy |= {i for i, turns in recent if any(y.get("pending") for y in self._settle(json.loads(turns or "[]"), i))}
         out = [{"id": i, "title": t, "updated": u, "busy": i in busy, "pinned": i in pins,
-                **({"project": theirs[i]["project"], "state": projects.state(theirs[i], u, i in busy, job=jobs.get(i, ""))} if i in theirs else {})}
+                **({"project": theirs[i]["project"], "state": (state := projects.state(theirs[i], u, i in busy, job=jobs.get(i, ""))),
+                    "unread": u > max(theirs[i]["seen"], theirs[i]["told"]) and state not in ("busy", "done")} if i in theirs else {})}
                for i, t, u in rows]
         # 12-09: pinned chats first, newest pin on top unless rearranged (12-10: dragging sets the order)
         out.sort(key=lambda c: (not c["pinned"], -pins.index(c["id"]) if c["pinned"] else -(c["updated"] or 0)))

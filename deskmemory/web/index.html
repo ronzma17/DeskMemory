@@ -7223,7 +7223,7 @@ function markChatsNav() {
   b.classList.toggle("hasans", !busy && Object.keys(unseen).some(id => !inside(id)));
   const theirs = chatList.filter(c => c.project), works = theirs.some(c => PJ_GROUP[projChat(c)] === "busy");
   $("nProjects").classList.toggle("busy", works);
-  $("nProjects").classList.toggle("hasans", !works && theirs.some(c => ["ask", "new"].includes(PJ_GROUP[projChat(c)])));
+  $("nProjects").classList.toggle("hasans", !works && theirs.some(c => c.unread));
 }
 const later = ms => new Promise(r => setTimeout(r, ms));
 // The app goes on with an answer whatever the page does, and keeps it in the chat. This finds it there, with
@@ -7389,8 +7389,9 @@ async function showChats(id) {
     if (!Array.isArray(c?.turns)) return failed();
     if (c) { thread = c.turns; threadAt = chatMark(l.chats.find(x => x.id === chatId)); }
   }
-  delete unseen[chatId]; markChatsNav();
-  if (there?.state === "new") { there.state = ""; projSend("seen", { chat: id }); }
+  delete unseen[chatId];
+  projSeen(there);
+  markChatsNav();
   renderChat();
   if (l.naming) watchTitles(chatId);
   if (pj) watchTeam().catch(showErr);
@@ -8526,6 +8527,7 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   markChatsNav();
   if (here && pj) await projSend("seen", { chat: cid });
   chatList = (await api("/api/chats").catch(() => ({ chats: chatList }))).chats;
+  markChatsNav();
   // The next question went out by itself. You may still be reading the answer before it.
   const line = document.querySelector("#chatScroll .chatWait"), still = here && wait.byItself && !!line && !inView(line);
   if (page === "chats") renderChat(here && !still && !turn.error && !turn.stopped && turn, still);
@@ -8589,6 +8591,13 @@ async function projSend(op, more = {}, id = projId()) {
   if (r.open?.project && r.open.project.id === projId()) pj = r.open;
   if (op !== "seen") watchTeam().catch(showErr);
   return r;
+}
+// You have it in front of you now.
+function projSeen(c) {
+  if (!c?.unread && c?.state !== "new") return;
+  c.unread = false;
+  if (c.state === "new") c.state = "";
+  projSend("seen", { chat: c.id });
 }
 const projDraw = () => page === "projects" ? drawProjects() : page === "chats" && renderChat();
 
@@ -8722,7 +8731,8 @@ function projChats() {
   const row = (c, sub, cls = "") => `<div class="chi${c.id === chatId ? " on" : ""}${unseen[c.id] ? " fresh" : ""}${cls}" data-id="${esc(c.id)}"><button class="cht" data-open="${esc(c.id)}">
       <b class="ellip">${esc(cls ? t("pjMain") : c.title || "…")}</b><span>${sub}</span></button>${cls ? "" : `<button class="ic chmore" data-menu="${esc(c.id)}" title="${t("chMenu")}" aria-label="${t("chMenu")}" aria-haspopup="menu">⋯</button>`}</div>`;
   const groups = ["ask", "new", "busy", "", "done"].map(k => [k, mine.filter(c => PJ_GROUP[projChat(c)] === k)]).filter(([, list]) => list.length);
-  const says = c => { const s = projChat(c); return s === "busy" ? `${t("answering")}<i class="dots"></i>` : s === "line" ? t("pjLine") : (["yes", "points", "failed"].includes(s) ? pjPill(s) : "") + fmt(c.updated); };
+  const says = c => { const s = projChat(c); return s === "busy" ? `${t("answering")}<i class="dots"></i>` : s === "line" ? t("pjLine") :
+    (["yes", "points", "failed"].includes(s) || s === "ask" && c === main ? pjPill(s) : "") + fmt(c.updated); };
   return row({ id: p.main }, !main || ["", "done"].includes(projChat(main)) ? t("pjMainSub") : projChat(main) === "new" ? t("pjNewAns") : says(main), " pjmain") +
     groups.map(([k, list]) => (groups.length > 1 || k ? `<div class="chgrp">${["ask", "new", "busy"].includes(k) ? `<i style="--fk:${PJ_STATE[k][1]}"></i>` : ""}${t(PJ_STATE[k][0])}<span class="n">${list.length}</span></div>` : "") +
       list.map(c => row(c, says(c))).join("")).join("");
@@ -8778,14 +8788,13 @@ async function watchTeam() {
   teamTimer = !l || chats.length ? setTimeout(() => watchTeam().catch(showErr), works ? 2500 : 15000) : 0;
   if (!l || !chatList.length) return;
   const was = new Map(chatList.map(c => [c.id, c])), now = new Map(chats.map(c => [c.id, c])), mine = now.get(chatId);
-  const here = page === "chats" && pj && projTab === "chats", seen = here && mine?.state === "new" && !asking[chatId] && document.hasFocus();
-  if (seen) mine.state = "";
+  const here = page === "chats" && pj && projTab === "chats";
+  if (here && !asking[chatId] && document.hasFocus()) projSeen(mine);
   const changed = chats.some(c => ["state", "updated", "title", "project"].some(k => was.get(c.id)?.[k] !== c[k])) || chatList.some(c => c.project && !now.has(c.id) && !asking[c.id]);
   chatList = [...chatList.filter(c => !now.has(c.id) && (!c.project || asking[c.id])), ...chats];
   markChatsNav();
   if (page === "projects" && changed && !document.querySelector(".pjcard.dragging")) return showProjects();
   if (!here) return;
-  if (seen) projSend("seen", { chat: chatId });
   if (was.get(chatId)?.project && !mine && !asking[chatId]) return showChats(pj.project.main);          // it was only made for work that is off
   const sc = $("chatScroll"), atEnd = !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 60;
   const more = mine && !asking[chatId] && chatMark(mine) !== threadAt && await newTurns(mine);

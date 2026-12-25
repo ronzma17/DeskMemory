@@ -15,8 +15,13 @@ PLAN = [{"title": "Booth builders", "task": "Compare the offers of three booth b
         {"title": "Guest list", "task": "Find 20 dealers we could invite."}]
 
 
+WHICH = {"question": "18 or 36 square metres?", "options": [{"label": "18, a corner", "note": "Like last year", "recommended": True},
+                                                            {"label": "36, open on three sides"}]}
+
+
 class AI:
-    """says(words in the question, reply, ...): a text, a tool with what it gets, an error, or an Event to wait for first."""
+    """says(words in the question, reply, ...): a text, a tool (its name, what it gets, the words before), an error, or an
+    Event to wait for first."""
 
     def __init__(self):
         self.said, self.seen, self.lock = [], [], threading.Lock()
@@ -37,7 +42,9 @@ class AI:
             assert provider.live.do(lambda: reply.wait(20))
         if isinstance(reply, Exception):
             raise reply
-        return {"role": "model", "parts": [{"text": reply} if isinstance(reply, str) else {"functionCall": {"name": reply[0], "args": reply[1]}}]}
+        if isinstance(reply, str):
+            return {"role": "model", "parts": [{"text": reply}]}
+        return {"role": "model", "parts": [*({"text": x} for x in reply[2:]), {"functionCall": {"name": reply[0], "args": reply[1]}}]}
 
 
 @contextmanager
@@ -45,7 +52,7 @@ def _fair(browser, tmp_path, monkeypatch, lang="en", **about):  # noqa: F811
     """The app in the main chat of a project. about: how the project is set."""
     ai = AI()
     account = {"signed_in": True, "user": "fixture", "plan": "pro", "why": "paid", "ai": True, "team": {"at_once": 3}, "models": ["m"],
-               "points_limit": 12000, "points_used": 0, "credits": 0, "features": ["assistant", "auto_web", "memory", "stop", "projects", "team"]}
+               "points_limit": 12000, "points_used": 0, "credits": 0, "features": ["assistant", "auto_web", "memory", "stop", "choices", "projects", "team"]}
     privacy.save_settings(tmp_path, privacy.Settings(ai_enabled=True, ai_provider="relay", ai_relay_url="https://relay.invalid", ui_lang=lang))
     monkeypatch.setattr(ask, "load_ai_key", lambda *a: "synthetic")
     monkeypatch.setattr(ask.RelayProvider, "me", lambda self: account)
@@ -110,7 +117,7 @@ def test_the_work_goes_out_and_the_results_come_back(browser, tmp_path, monkeypa
         waits[2].set()
         expect(report).to_have_count(3)
         expect(pills).to_have_text(["New results", "Needs your reply", "New results"])
-        expect(page.locator("#nProjects")).to_have_class(re.compile("hasans"))
+        expect(page.locator("#nProjects")).not_to_have_class(re.compile("hasans|busy"))        # you have just read it here
 
         # One of them has a question. The answer is given there, and what comes of it is reported, too.
         page.locator(".pjreport button", has_text="Reply").click()
@@ -234,6 +241,44 @@ def test_the_credits_run_out(browser, tmp_path, monkeypatch):  # noqa: F811
         expect(page.locator(".pjsum")).to_have_count(1)
 
 
+def test_the_user_chooses_where_it_was_asked(browser, tmp_path, monkeypatch):  # noqa: F811
+    with _fair(browser, tmp_path, monkeypatch) as app:
+        page, waits, picks = app.page, threading.Event(), app.page.locator(".pick button")
+        app.ai.says("Compare the offers", (scope.ASK_TOOL, WHICH, "I began with 18 square metres."))
+        app.ai.says("Add up the hall", waits, "All in all 61,500 yuan.")
+        _give(app, PLAN[:2])
+        report = page.locator(".pjreport")
+        expect(report.locator(".meta")).to_contain_text("“Booth builders” needs your reply")
+        expect(report.locator(".answer")).to_have_text("I began with 18 square metres. 18 or 36 square metres? "
+                                                       "1. 18, a corner (recommended): Like last year 2. 36, open on three sides")
+        assert not picks.count()                                         # the buttons are where it was asked
+        report.locator("button").click()
+        expect(page.locator(".pjbar b")).to_have_text("Booth builders")
+        app.ai.says("36, open on three sides", "Then take Fangyuan.")
+        picks.nth(1).click()
+        expect(page.locator("#chatScroll .answer").last).to_have_text("Then take Fangyuan.")
+        expect(page.locator("#chatScroll .me").last).to_have_text("36, open on three sides")
+        expect(picks.nth(1)).to_have_attribute("aria-pressed", "true")
+        expect(page.locator(".pjbar b")).to_have_text("Booth builders")                # and not in a new chat outside of the project
+        waits.set()
+        page.click(".pjmain .cht")
+        expect(report).to_have_count(3)
+        expect(page.locator(".pjsum")).to_have_count(1)
+
+        # The main chat asks, too, and its own row says so.
+        expect(page.locator("#chatScroll .chatWait")).to_have_count(0)
+        app.ai.says("Which colour", (scope.ASK_TOOL, {"question": "Which one?", "options": ["Blue", "Yellow"]}))
+        _send(page, "Which colour for the walls?")
+        expect(picks).to_have_count(2)
+        expect(page.locator(".pjmain")).to_contain_text("Needs your reply")
+        expect(page.locator("#nProjects")).not_to_have_class(re.compile("hasans|busy"))        # you have it in front of you
+        app.ai.says("Yellow", "Yellow it is.")
+        picks.last.click()
+        expect(page.locator("#chatScroll .answer").last).to_have_text("Yellow it is.")
+        expect(page.locator(".pjmain")).not_to_contain_text("Needs your reply")
+        assert app.api.chat_get(app.main)["turns"][-1]["q"] == "Yellow"
+
+
 def test_elsewhere_in_the_app(browser, tmp_path, monkeypatch):  # noqa: F811
     """What needs the user is said on every page, and leads to the chat."""
     with _fair(browser, tmp_path, monkeypatch, notify="all") as app:
@@ -262,6 +307,10 @@ def test_elsewhere_in_the_app(browser, tmp_path, monkeypatch):  # noqa: F811
         failed = page.locator(".pjreport").last
         expect(failed.locator(".meta")).to_contain_text("“Hall and transport” couldn’t be finished")
         expect(failed.locator(".answer")).to_have_text("The service is temporarily unavailable. Please try again later.")
+        # Now you have seen all of it. Both still wait for you.
+        expect(page.locator("#nProjects")).not_to_have_class(re.compile("hasans|busy"))
+        page.click("#nProjects")
+        expect(card).to_have_text("2 waiting for you")
 
 
 def test_a_project_that_is_paused(browser, tmp_path, monkeypatch):  # noqa: F811
