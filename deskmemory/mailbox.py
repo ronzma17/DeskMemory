@@ -17,6 +17,7 @@ import email
 import email.errors
 import email.header
 import email.utils
+import html
 import re
 import socket
 import ssl
@@ -730,9 +731,28 @@ def text_of(raw: bytes) -> str:
         except (ValueError, LookupError):
             continue
         text = _decode(data, part.get_content_charset())
-        (plain if part.get_content_type() == "text/plain" else page).append(text)
-    plain, page = _tidy("\n\n".join(plain)), _tidy("\n\n".join(map(from_html, page)))
+        if part.get_content_type() == "text/html":
+            page.append(from_html(text))
+        else:
+            if str(part.get_param("format")).lower() == "flowed":        # a line with a space at its end goes on in the next (RFC 3676)
+                text = re.sub(r"(?m)(?<!^--) \r?\n(?=[^\r\n>])", "" if str(part.get_param("delsp")).lower() == "yes" else " ", text)
+            plain.append(_bare(text))
+    plain, page = _tidy("\n\n".join(plain)), _tidy("\n\n".join(page))
     return page if len(page) > 2.5 * len(plain) else plain
+
+
+_PICTURE = re.compile(r"\[(?:image|cid): ?[^\]\n]{0,200}\]")
+
+
+def _bare(text: str) -> str:
+    """The part that should be plain text. Every sixth one has bits of the web page in it."""
+    if re.search(r"(?i)<br\s*/?>|</(?:a|b|div|font|h[1-6]|html|li|p|span|strong|table|td|tr)\s*>", text):
+        text = re.sub(r"(?i)(<br\s*/?>)[^\S\n]*\n", r"\1", re.sub(r"\r\n?", "\n", text))          # one end of a line, not two
+        text = from_html(re.sub(r"<(?=https?:|mailto:|[^\s<>]+@)", "&lt;", text).replace("\n", "<br>"))
+    else:                                                  # only with a semicolon: "&copy=1" is part of an address
+        text = re.sub(r"(?i)&(?:#\d{2,7}|#x[0-9a-f]{2,6}|[a-z]{2,8}\d?);", lambda m: html.unescape(m[0]), text)
+    said = _PICTURE.sub("", text)
+    return said if len(said.strip()) > 20 else text
 
 
 # Characters nobody sees. Advertisers fill the preview line with them.

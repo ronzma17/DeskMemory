@@ -309,6 +309,30 @@ def test_the_page_counts_when_the_text_says_nothing():
         assert "合同在附件里" in mailbox.text_of(raw[:size])
 
 
+@pytest.mark.parametrize("text, said", [
+    # Seen in one of six real mails: bits of the web page in the part for plain text.
+    ("Hi Mia,<br>\nyour order <b>4471</b> is on its way.<br/>\r\nTrack it: <https://shop.example.com/t?a=1&amp;b=2>\n\n"
+     '<a href="https://x.example.com/u">Stop these</a> or write to <help@example.com>',
+     "Hi Mia,\nyour order 4471 is on its way.\nTrack it: <https://shop.example.com/t?a=1&b=2>\n\n"
+     "Stop these (https://x.example.com/u) or write to <help@example.com>"),
+    ("20% off&#8199;&#847; &zwnj;&nbsp;today, only for R&amp;D at https://x.example.com/?a=1&copy=2 &bogus;",
+     "20% off today, only for R&D at https://x.example.com/?a=1&copy=2 &bogus;"),
+    ("[image: Google]\nA new sign-in on Windows\n[cid:logo@01D]", "A new sign-in on Windows"),
+    ("[image: 50% off]", "[image: 50% off]"),                                    # there is nothing else
+    ("if a < b and c > d, write to <mia@example.com>", "if a < b and c > d, write to <mia@example.com>"),
+])
+def test_what_is_left_of_a_web_page_in_plain_text(text, said):
+    assert mailbox.text_of(mail("A <a@example.com>", "x", text, NOW)) == said
+
+
+def test_lines_that_go_on():
+    raw = mail("A <a@example.com>", "x", "We noticed a new sign-in. If \nthis was you, all is well.\n\n> older \n> words\n-- \nMia", NOW)
+    assert mailbox.text_of(raw) == "We noticed a new sign-in. If\nthis was you, all is well.\n\n> older\n> words\n--\nMia"
+    flowed = raw.replace(b"text/plain;", b"text/plain; format=flowed;")
+    assert flowed != raw and mailbox.text_of(flowed) == "We noticed a new sign-in. If this was you, all is well.\n\n> older\n> words\n--\nMia"
+    assert "Ifthis was" in mailbox.text_of(raw.replace(b"text/plain;", b"text/plain; format=flowed; delsp=yes;"))
+
+
 def test_small_things():
     assert mailbox._set([7, 1, 2, 3, 9, 8]) == "1:3,7:9"
     assert mailbox._folder_name("&XfJT0ZAB-") == "已发送" and mailbox._folder_name("A &- B") == "A & B" and mailbox._folder_name("&x") == "&x"

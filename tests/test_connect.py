@@ -256,6 +256,41 @@ def test_reading_a_long_mail_in_parts_and_again_in_the_next_question(mails, tmp_
     assert connect.open_item(tmp_path, row["c"], "7.99.[Gmail]/All Mail") == {} == connect.open_item(tmp_path, "nothing", "7.20.INBOX")
 
 
+def test_a_mail_as_a_person_reads_it():
+    long = "https://accounts.example.com/open?mail=" + "x" * 80
+    text = f"""Hi Mia,
+
+We noticed a new sign-in to your account on a Windows device. If this
+was you, you don't need to do anything. If not, we'll help you secure
+your account.
+
+Look at it
+<{long}>
+or at https://example.com/a
+
+- a point that is quite long and goes on until it reaches the end of a
+line
+- another one
+
+Best,
+Mia"""
+    assert connect._to_show(text) == """Hi Mia,
+
+We noticed a new sign-in to your account on a Windows device. If this was you, you don't need to do anything. If not, we'll help you secure your account.
+
+Look at it
+<https://accounts.example.com/…>
+or at https://example.com/a
+
+- a point that is quite long and goes on until it reaches the end of a line
+- another one
+
+Best,
+Mia"""
+    whole = "One paragraph is one line here, however long it gets. " * 3 + "\nThis is the next one, and it stays where it is, on a line of its own.\nBye"
+    assert connect._to_show(whole) == whole
+
+
 def test_the_ai_hears_that_it_can_not_read_all_of_a_very_long_mail(mails, tmp_path, monkeypatch):
     monkeypatch.setattr(connect, "LONGEST", 9000)
     mails(gmail=[Mail(1, mail("Omar <omar@example.com>", "Minutes", "word " * 1799, NOW)), Mail(2, mail("Omar <omar@example.com>", "All minutes", "word " * 1900, NOW))])

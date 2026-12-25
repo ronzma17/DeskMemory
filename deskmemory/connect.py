@@ -25,6 +25,7 @@ from pathlib import Path
 from server import memory_scope as scope
 
 from . import accounts, mailbox, notion
+from .addresses import LONG
 from .crypto import _protect, _unprotect
 from .past_chats import _pages
 
@@ -361,7 +362,8 @@ class Lookup:
                 with self.lock:
                     self._row(id).setdefault("failed", failed)
                 return {"error": f"{called} can't be read right now"}
-            self.texts[name] = {**found, "parts": _pages(mask(found["text"][:LONGEST]))}
+            text = mask(found["text"])                     # shorter, so first that (Addresses.mail)
+            self.texts[name] = {**found, "parts": _pages(text[:LONGEST]), "cut": found["cut"] or len(text) > LONGEST}
         x = self.texts[name]
         with self.lock:
             row = self._row(id)
@@ -378,8 +380,7 @@ class Lookup:
                 ("edited" if row["source"] == "notion" else "time"): _clock(x["ts"]),
                 **({"attachments": [mask(f) for f in x["files"]], "note": "attachments can't be read, only their names"} if x["files"] else {}),
                 **({"part": part, "of_parts": len(parts)} if len(parts) > 1 else {}), "text": parts[part - 1] or "(no text)",
-                **({"missing": "there is more text after this, but it can't be read here"} if part == len(parts) and (
-                    x["cut"] or len(x["text"]) > LONGEST) else {})}
+                **({"missing": "there is more text after this, but it can't be read here"} if part == len(parts) and x["cut"] else {})}
 
 
 def open_item(data_dir, id: str, ref: str) -> dict:
@@ -395,6 +396,19 @@ def open_item(data_dir, id: str, ref: str) -> dict:
         look.close()
     if failed:
         return {}
-    return {"title": x["title"], "from": x["from"], "when": _clock(x["ts"]), "text": x["text"][:SHOWN], "files": x["files"],
-            "cut": x["cut"] or len(x["text"]) > SHOWN, **({"url": x["url"]} if x.get("url") else {})}
+    text = _to_show(x["text"])
+    return {"title": x["title"], "from": x["from"], "when": _clock(x["ts"]), "text": text[:SHOWN], "files": x["files"],
+            "cut": x["cut"] or len(text) > SHOWN, **({"url": x["url"]} if x.get("url") else {})}
+
+
+def _to_show(text: str) -> str:
+    """A mail for a person. Most have addresses of hundreds of characters in them, and many end each line after 70."""
+    lines = text.split("\n")
+    width = max((len(line) for line in lines if "://" not in line), default=0)
+    if 60 <= width <= 80:                                  # a line was full when the next word had no room in it any more
+        for i in range(len(lines) - 1, 0, -1):
+            before, line = lines[i - 1], lines[i]
+            if line and .7 * width <= len(before) <= width <= len(before) + len(line.split()[0]) and not re.match(r"[>*•·|-]|\d+[.)] ", line):
+                lines[i - 1:i + 1] = [f"{before} {line}"]
+    return re.sub(r"(?i)(https?://[^/\s<>()]+/)[^\s<>()]*", lambda m: m[0] if len(m[0]) <= LONG else m[1] + "…", "\n".join(lines))
 
