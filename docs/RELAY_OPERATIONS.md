@@ -35,6 +35,10 @@ python3 tools/relay_ops.py beta resume ai billing signup
 
 到上限的八成时和到上限时，各给运营者发一封邮件，每天最多各一次。收件人和成本提醒相同：`RELAY_COST_ALERT_TO`，没有设时是唯一的管理员或 `RELAY_BILLING_TO`。
 
+## 新人礼包的提醒
+
+一天（UTC）里领取的新人礼包到了 `RELAY_GIFT_ALERT` 个（默认 30，0 表示不提醒），给同一个收件人发一封邮件。领取本身不受影响。`RELAY_FREE_DAILY_USD` 是所有免费用户一天的 AI 费用总上限，`RELAY_WELCOME_PER_IP_DAY` 是同一个网络一天最多领的个数，IPv6 按 /56 网段计算。
+
 ## 正式发布
 
 1. 在 Beta 验证同一提交的注册、登录、AI、支付沙盒和维护提示。确认旧版读写兼容。数据库先做可兼容扩展，待旧版退出后再清理。回滚不会撤销已完成的付款或数据写入。

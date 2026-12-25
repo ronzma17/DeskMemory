@@ -2212,7 +2212,7 @@ def _report_sender(request: Request, authorization: str | None) -> str:
         # Only Cloud Run supplies a trusted final forwarded address. Direct
         # clients must not be able to choose a new quota key via headers.
         host = request.client.host if request.client else "?"
-        return "anonymous:" + (client_ip(request) if env("K_SERVICE") else host)
+        return "anonymous:" + (client_network(request) if env("K_SERVICE") else host)
 
 
 @app.get("/v1/feedback/usage")
@@ -5200,7 +5200,7 @@ async def lesson(request: Request, authorization: str | None = Header(None)):
     prefix = "lesson-" + tool + "-"
     receipts = [_hashed(prefix + k, value) for k, value in
                 (("user", user.lower()), ("mail", mailbox), ("pc", pc.lower()))]
-    return get_usage().award_lesson(user, receipts, _hashed(prefix + "ip", client_ip(request)),
+    return get_usage().award_lesson(user, receipts, _hashed(prefix + "ip", client_network(request)),
                                     period_key("day"), 100 if tool == "luck" else secrets.choice((50, 60, 70, 80, 90, 100)))
 
 
@@ -5223,8 +5223,30 @@ async def welcome_claim(request: Request, authorization: str | None = Header(Non
     mailbox = local.split("+", 1)[0].replace(".", "") + "@gmail.com" if domain in (
         "gmail.com", "googlemail.com") else user
     now = time.time()
-    return get_usage().claim_gift(user, _hashed("welcome-pc", pc), _hashed("welcome-email", mailbox),
-                                  _hashed("welcome-ip", client_ip(request)), period_key("day", now), now)
+    result = get_usage().claim_gift(user, _hashed("welcome-pc", pc), _hashed("welcome-email", mailbox),
+                                    _hashed("welcome-ip", client_network(request)), period_key("day", now), now)
+    if result["claimed"]:
+        await _aside(_count_gift)
+    return result
+
+
+def _count_gift() -> None:
+    """One more gift is claimed. The owner hears about a day with many of them."""
+    try:
+        many, day = _whole("RELAY_GIFT_ALERT", 30), period_key("day")
+        n = get_usage().charge("_service", 1, "gifts-" + day)
+        if not many or n < many:
+            return
+        points, cap, each = plans()["welcome"]["points"], free_cap_usd(), welcome_per_ip_day()
+        _tell_owner("gifts", f"[DeskMemory] 今天已有 {n} 个账号领取新人礼包",
+                    f"今天（UTC {day}）已有 {n} 个账号领取新人礼包。每个礼包 {points:,} 点，全部用完约 "
+                    f"${points * point_usd():g} 的 AI 费用，合计约 ${n * points * point_usd():g}。\n"
+                    f"免费用户一天的 AI 费用总上限  {f'${cap:g}' if cap > 0 else '没有设'}（RELAY_FREE_DAILY_USD）\n"
+                    f"同一个网络一天最多领  {f'{each} 个' if each > 0 else '没有设'}（RELAY_WELCOME_PER_IP_DAY）\n\n"
+                    "新用户真的变多了，就不用处理。如果不像正常注册，可以在 Cloud Run 把上面两项改小。\n"
+                    f"每天领到 {many} 个时提醒一次，可以用 RELAY_GIFT_ALERT 改，0 表示不提醒。")
+    except Exception as exc:                      # never fail a claim that went through
+        print(f"[gift] not counted ({type(exc).__name__})", flush=True)
 
 
 def _grant_gift(user, acct, device_used, mailbox_used, count, now):
