@@ -49,6 +49,28 @@ def test_settings_busy_no_loss(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+@pytest.mark.parametrize("name", ["read_text", "exists"])
+def test_reading_while_a_new_file_is_put_in_place(tmp_path, monkeypatch, name):
+    s = privacy.load_settings(tmp_path)
+    s.theme = "dark"
+    privacy.save_settings(tmp_path, s)
+    real, left = getattr(Path, name), [3]
+
+    def denied_at_first(self, *args, **more):
+        if left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "Permission denied")
+        return real(self, *args, **more)
+
+    monkeypatch.setattr(Path, name, denied_at_first)
+    monkeypatch.setattr(privacy.sys, "platform", "win32")
+    assert privacy.load_settings(tmp_path).theme == "dark" and left == [0]
+    left[0] = 1                                          # elsewhere it means that the file really can't be read
+    monkeypatch.setattr(privacy.sys, "platform", "darwin")
+    with pytest.raises(PermissionError):
+        privacy.load_settings(tmp_path)
+
+
 @pytest.mark.parametrize("force_retry", [False, True], ids=["normal", "one_writer_busy"])
 def test_simultaneous_settings_writers(tmp_path, monkeypatch, force_retry):
     meet = Barrier(2)

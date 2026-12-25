@@ -2711,7 +2711,7 @@ class Api:
         k = self._settings().keep_screenshots_days or 7
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
-    def _picture_plan(self, settings, keep, now, *, preview_costs=None):
+    def _picture_plan(self, settings, keep, now, *, preview_costs=None, check=False):
         """One-off cleanup must never apply the age limits for keys or history."""
         import contextlib
         import dataclasses
@@ -2724,7 +2724,7 @@ class Api:
                 every = retention.auto_every(reader) if reader.get_meta(retention.CONFIRMED) == "1" else 0
                 mb = budget.project_for_store(reader, self.data_dir, settings, every)["effective_key_mb"]
                 return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb,
-                                           preview_costs=preview_costs)
+                                           preview_costs=preview_costs, check=check)
         with self.store.lock:
             return retention.make_plan(self.store, Path(self.data_dir), s, now, measure=False)
 
@@ -2792,10 +2792,15 @@ class Api:
                     self._clean_status = dict(running=True, phase=phase, done=done, total=total, start=start)
                 report(0, 0, "scan")
                 try:
-                    plan = self._picture_plan(s, k, now)
+                    plan = self._picture_plan(s, k, now, check=True)
                     current = self._settings()
+
+                    def previewed(p):
+                        return self._plan_digest(p, current) == body.get("preview")
+                    # The preview doesn't open the pictures. One found damaged now isn't a change:
+                    # what goes is still among the pictures that were counted.
                     if current.smart_storage != s.smart_storage or (
-                            plan.smart and self._plan_digest(plan, current) != body.get("preview")):
+                            plan.smart and not previewed(plan) and not previewed(self._picture_plan(s, k, now))):
                         raise ValueError("Storage policy changed. Preview cleanup again.")
                     r = retention.apply_screenshots(self.store, Path(self.data_dir), plan, report)
                     self._invalidate_previews()
