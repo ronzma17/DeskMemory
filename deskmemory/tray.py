@@ -445,6 +445,9 @@ HOVER_SAY = {
     "recording, slower: something is full screen": (
         "Full-screen app detected. Taking fewer screenshots",
         "检测到有应用全屏显示，已减少截图次数", "偵測到有應用程式全螢幕顯示，已減少截圖次數"),
+    "recording, slower: a game is in front": (
+        "Game detected. Taking fewer screenshots",
+        "检测到正在玩游戏，已减少截图次数", "偵測到正在玩遊戲，已減少截圖次數"),
     "recording, slower: high CPU usage": (
         "High CPU usage detected. Taking fewer screenshots",
         "检测到电脑 CPU 占用较高，已减少截图次数", "偵測到電腦 CPU 使用率偏高，已減少截圖次數"),
@@ -461,6 +464,8 @@ HOVER_SAY = {
     "not capturing: something is full screen": (
         "No recording in full screen; resumes automatically on exit",
         "全屏期间不记录，退出全屏后自动恢复", "全螢幕期間不記錄，退出全螢幕後自動恢復"),
+    "not capturing: a game is in front": (
+        "Game detected. Screenshots paused", "检测到正在玩游戏，已暂停截图", "偵測到正在玩遊戲，已暫停截圖"),
     "not capturing: storage cleanup": ("Cleaning up…", "正在清理…", "正在清理…"),
     "not capturing: allow Screen Recording in System Settings, then reopen DeskMemory if needed": (     # Mac
         "Allow screen recording to start recording", "需要屏幕录制权限才能开始记录", "需要螢幕錄製權限才能開始記錄"),

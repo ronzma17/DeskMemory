@@ -184,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     swapped = apply_pending(cfg.data_dir)      # 12-09: a restore prepared in Settings, before anything opens the database
     if swapped:
         print(swapped)
+        cfg = Config()                         # 12-25: the Store version's restore can move the memory
     # Hold through shutdown, including idle time before the recorder starts.
     # A second launch may still enter here and ring the running tray's doorbell.
     with data_access(cfg.data_dir):

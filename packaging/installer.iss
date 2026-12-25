@@ -180,7 +180,7 @@ end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Dir, DataDir: String;
+  Dir, DataDir, StoreDir: String;
 begin
   Result := True;
   if CurPageID = Review.ID then begin
@@ -190,7 +190,9 @@ begin
   if CurPageID = wpSelectDir then begin
     Dir := AddBackslash(Lowercase(ExpandFileName(WizardDirValue)));
     DataDir := AddBackslash(Lowercase(ExpandConstant('{localappdata}\DeskMemory')));
+    StoreDir := AddBackslash(Lowercase(ExpandConstant('{%USERPROFILE}\DeskMemory Data')));
     Result := (Pos(DataDir, Dir) <> 1) and (Pos(Dir, DataDir) <> 1) and
+      (Pos(StoreDir, Dir) <> 1) and (Pos(Dir, StoreDir) <> 1) and
       (not DirExists(Dir + 'program') or FileExists(Dir + 'DeskMemory.setup'));
     if not Result then MsgBox(CustomMessage('BadDir'), mbError, MB_OK);
   end;

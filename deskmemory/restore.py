@@ -7,7 +7,8 @@ The running app has its database open, so a restore never writes into the live f
   2. restart: DeskMemory quits and starts again (relaunch()).
   3. swap, at the very start of the next run (apply_pending(), before anything opens the
      database): the current folder is renamed  <data folder>.before-restore-<date>  (kept,
-     nothing is deleted), and the restored one takes its place.
+     nothing is deleted), and the restored one takes its place. (12-25: in the Store version
+     that place can be a new one: config.restored_data_dir.)
 
 Cancel = delete the .restore folder. A swap that fails (a file still in use) changes nothing
 and is tried again next start.
@@ -20,10 +21,12 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
 from . import accounts, busy, consent, outside
+from .config import make_parent, restored_data_dir, unread
 
 READY = "RESTORE_READY"
 DONE = "restored.json"
@@ -33,13 +36,14 @@ KEEP_HERE = ("ai_relay_token.dpapi", "ai_key.dpapi", "google_refresh.dpapi", "ap
 
 
 def pending_dir(data_dir: Path) -> Path:
-    return Path(str(Path(data_dir)) + ".restore")
+    return Path(str(restored_data_dir(Path(data_dir))) + ".restore")
 
 
 def start_fresh(data_dir: Path) -> Path:
     target = pending_dir(data_dir)
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
+    make_parent(target)
     return target
 
 
@@ -78,8 +82,9 @@ def apply_pending(data_dir: Path) -> str | None:
     data_dir = Path(data_dir)
     if not (pending_dir(data_dir) / READY).is_file():
         return None
+    new = restored_data_dir(data_dir)
     try:
-        with restore_access(data_dir):
+        with restore_access(data_dir), restore_access(new) if new != data_dir else nullcontext():
             # Re-read READY under the lock. A concurrent launch may have finished
             # the swap, or the running app may have cancelled it.
             return _apply_locked(data_dir)
@@ -91,21 +96,27 @@ def _apply_locked(data_dir: Path) -> str | None:
     info = is_ready(data_dir)
     if info is None:
         return None
-    target = pending_dir(data_dir)
-    old = Path(f"{data_dir}.before-restore-{datetime.now():%Y%m%d-%H%M%S}")
+    target, new = pending_dir(data_dir), restored_data_dir(data_dir)
+    old = Path(f"{new}.before-restore-{datetime.now():%Y%m%d-%H%M%S}")
     try:
+        if new != data_dir and new.exists():         # files without a memory (default_data_dir)
+            os.replace(new, f"{old}-other")
         if data_dir.exists():
             # A takeover/logout may have removed credentials after preparation.
             _keep_local_state(data_dir, target)
             os.replace(data_dir, old)
-        os.replace(target, data_dir)
+            if new != data_dir:                      # it comes from AppData: see make_parent
+                shutil.rmtree(old / "opened", ignore_errors=True)    # cleared at every start anyway
+                for p in (old, *old.iterdir()):
+                    unread(p)
+        os.replace(target, new)
     except OSError as e:
         if not data_dir.exists() and old.exists():   # put it back: never leave no memory at all
-            os.replace(old, data_dir)
+            os.replace(old, new)
         return f"[restore] couldn't swap the folders yet ({e}); trying again next start"
-    (data_dir / READY).unlink(missing_ok=True)
-    (data_dir / DONE).write_text(json.dumps({**info, "old": str(old) if old.exists() else ""}),
-                                 encoding="utf-8")
+    (new / READY).unlink(missing_ok=True)
+    (new / DONE).write_text(json.dumps({**info, "old": str(old) if old.exists() else ""}),
+                            encoding="utf-8")
     return f"[restore] restored {info.get('from', '')}; the previous memory is kept in {old}"
 
 
@@ -151,7 +162,10 @@ def relaunch() -> None:
         subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, close_fds=True)
         return
     base = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    away = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    # 12-25: not in the Store version. Uninstalling closes what runs in the package's own job; an app
+    # that left it went on running (and recording) until the next restart of Windows.
+    from .packaged import is_packaged
+    away = 0 if is_packaged() else getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     for flags in (base | away, base):
         try:
             with busy.quiet.lifted():
