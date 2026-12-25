@@ -879,7 +879,7 @@ def run_window(url: str, data_dir: Path) -> int:
         show_when_ready(bridge._window)
         bridge._window.events.before_show += lambda: fast.log(data_dir, "window: made")
         if "quit" in fast.ON:
-            bridge._window.events.closed += lambda: os._exit(0)
+            bridge._window.events.closed += fast.end_now
         bridge._window.events.loaded += lambda: (fast.keep_folder(), fast.log(data_dir, "window: page loaded"))
         if sys.platform == "darwin":
             from .mac_native import style_window

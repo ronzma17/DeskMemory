@@ -951,5 +951,47 @@ def fourth(part):
     say(f"   => {flags}: opened {good} times, failed {bad} times")
 
 
+
+def fifth(part):
+    """The small fix alone: the window's program ends at once. Can the window be opened again right away?"""
+    exe = Path(sys.argv[1]) / "DeskMemory.exe"
+    from deskmemory import config
+    from urllib.parse import urlsplit
+    with (Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts").open("a") as f:
+        f.write(f"\n127.0.0.1 {urlsplit(config.DEFAULT_RELAY).hostname}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    RELAY["port"] = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    folder = TEMP / "small"
+    history(folder, 900)
+    (folder / "ui").mkdir(exist_ok=True)
+    if part == "windows":
+        clips(folder)
+
+    def edges():
+        return [round(time.time() - p.create_time(), 1) for p in psutil.process_iter(["name"]) if (p.info["name"] or "").lower() == "msedgewebview2.exe"]
+
+    def one():
+        app = App([str(exe)], folder, DM_FAST="me,import,shared,filter,quit,log")
+        a = watch("first start", app.start, 14, ours, quiet=1.5)
+        CLOSING.clear()
+        close_windows(a)
+        time.sleep(4)
+        say("   programs of the browser engine, 4 s after closing (their age in s):", edges())
+        for gap in (.1, .3, 1.2, .1, .3, 1.2):
+            a = watch(f"open, to close it again ({gap})", app.ring, 7, ours, quiet=.6)
+            for h in a["windows"]:
+                win32gui.PostMessage(h, 0x10, 0, 0)
+            time.sleep(gap)
+            r = watch(f"open again {gap} s after closing", app.ring, 6, ours, quiet=1.3)
+            say(f"   => asked again {gap} s after closing: {'nothing opens' if r['visible'] is None else str(r['visible']) + ' ms, final ' + str(r['settled']) + ' ms'}")
+            close_windows(r if r["windows"] else a)
+            time.sleep(1.5)
+        say("   closing, (window gone, program ended) in ms:", CLOSING)
+        app.quit()
+        say("   left behind:", leftovers(), edges())
+    session("the small fix, clipboard " + ("on" if part == "windows" else "off"), one)
+
+
 if __name__ == "__main__":
-    fourth(sys.argv[2])
+    fifth(sys.argv[2])

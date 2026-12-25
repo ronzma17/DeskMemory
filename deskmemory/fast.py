@@ -68,6 +68,12 @@ def fewer_detours():
     e.EdgeChrome.on_web_resource_response = lambda self, sender, args: None
 
 
+def end_now():
+    """The window is closed. An ordinary exit takes two more seconds, probably .NET waiting for its finalizers."""
+    import ctypes
+    ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)
+
+
 def ring_if_running():
     """DeskMemory is running and was started again: ring its bell, before loading the whole program."""
     import win32api
