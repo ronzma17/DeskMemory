@@ -154,7 +154,7 @@ def hover(status, lang="en", *, name="DeskMemory", kept=12, paused=False, safe=F
 SAME_WORDS = {
     "recording": "recNow", "kept": "recNow", "paused": "recPaused", "safe": "safeT",
     **{"recording, slower: " + recorder.SLOW_SAY[why]: "pcT_" + why
-       for why in ("battery", "battery_low", "fullscreen", "busy", "slow")},
+       for why in ("battery", "battery_low", "fullscreen", "game", "busy", "slow")},
     "not capturing": "dfuT",
     "not capturing: high CPU usage": "pcT_paused",
     "not capturing: the disk is almost full": "dfuT",

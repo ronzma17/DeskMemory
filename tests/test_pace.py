@@ -183,8 +183,8 @@ def test_a_game_that_does_not_fill_the_screen_follows_the_same_choice():
     s = Sensors()
     p = Pace(cpu=lambda: s.cpu, fullscreen=lambda: False, game=lambda: True)
     s.run(p)
-    assert p.every(5) == (15, "fullscreen")
-    for choice, every in ((30, (30, "fullscreen")), (0, (5, "")), (-1, (pace.PAUSE, "paused_fullscreen"))):
+    assert p.every(5) == (15, "game")                               # not "full screen": nothing is
+    for choice, every in ((30, (30, "game")), (0, (5, "")), (-1, (pace.PAUSE, "paused_game"))):
         p.prefs = Prefs(pace_fullscreen=choice)
         assert p.every(5) == every
     p.prefs, s.cpu = None, 87
