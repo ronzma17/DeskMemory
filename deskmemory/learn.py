@@ -387,9 +387,11 @@ class Learner:
         near = self._near(said)
         found = self._ask(provider, {
             "task": "chat", "said": redact_for_ai(said)[:6000], "today": when.strftime("%Y-%m-%d %A"), "known": self._listed(near),
-            # An answer from the user's mail or Notion stays out: the AI memory never learns from there (connect.py).
-            "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600], "a": "" if t.get("apps") else redact_for_ai(str(t.get("answer") or ""))[:600]}
-                        for t in turns[max(0, n - 2):n]]})
+            # The AI memory never learns from the user's mail or Notion (connect.py). So an answer from there stays out,
+            # and those after it, too: they may repeat what was in it.
+            "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600],
+                         "a": "" if any(x.get("apps") for x in turns[:i + 1]) else redact_for_ai(str(t.get("answer") or ""))[:600]}
+                        for i, t in enumerate(turns[:n]) if i >= n - 2]})
         self._mark(item, self.apply(found.get("changes"), near, "chat", item["chat"], when.strftime("%Y-%m-%d")))
 
     def _near(self, text: str) -> list[dict]:
