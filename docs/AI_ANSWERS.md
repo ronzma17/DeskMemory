@@ -176,7 +176,8 @@ the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `
   AI has read stays unread.
 - **Notion** has a server for AI apps. The user signs in to it in the browser. The app calls three of its tools: the
   name of the workspace, search and read.
-- The app looks there only while it answers a question. The summary of a day, the to-dos and the AI memory never do.
+- The app looks there only while it answers a question of the user. The summary of a day, the to-dos, the AI memory and
+  scheduled tasks (PROJECTS.md) never do.
 - The AI has two tools for all of them, `search_connected_apps` and `read_connected_item`: six searches and ten mails or
   pages for one question, a long one in parts. It can't send, change or delete anything, and neither can the app.
 - What it finds is masked like the user's records. A mail can say anything, so the AI is told not to take instructions

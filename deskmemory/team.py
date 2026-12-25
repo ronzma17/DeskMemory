@@ -17,6 +17,9 @@ chat it has named gets a job. That is a row of its own in project_items:
     turn    "ts" of the question that is being answered
     at      since when it waits. after, tries: when it may be tried again, and how often it went wrong
 
+"timed" in a turn, or in what was added to one: it comes from the main chat's answer to a scheduled task. The AI looks in
+the user's mail and Notion only when they ask something themselves (asked).
+
 While it waits, its question is in the chat already, as a turn with "waits". One thread (Team) moves the jobs on. It
 goes only by what the chats say in the database: whatever comes in between, the app closing or the connection or the
 Credits running out, costs time and nothing else.
@@ -66,7 +69,7 @@ NEEDED = ("ask", "yes", "failed", "points")
 
 _ASKS = re.compile(r"^[ \t>*_`]*\[ask\][ \t*_`.。]*$\n?", re.I | re.M)
 _BRIEFLY = re.compile(r"can't reach|didn't answer|(?:Relay|Gemini) (?:429|5\d\d)\b")       # what is worth another try
-_WAITS = ("q", "att", "ts", "file", "links", "pages", "added", "by", "points")              # what a turn keeps while it waits
+_WAITS = ("q", "att", "ts", "file", "links", "pages", "added", "by", "timed", "points")     # what a turn keeps while it waits
 
 
 def asks(text: str) -> tuple[str, bool]:
@@ -107,6 +110,11 @@ def lead(text: str) -> str:
         cut = max(short.rfind(mark, LEAD, 2 * LEAD) for mark in "\n。！？.!?")
         short = short[:cut + 1 or 2 * LEAD].rstrip() + "…"
     return short + "\n```" * (short.count("```") % 2)
+
+
+def asked(turn: dict) -> bool:
+    """Does any of this go back to something that the user has asked? Not a scheduled task, and what the main chat makes of one."""
+    return any(x.get("by") != "task" and not x.get("timed") for x in (turn, *(turn.get("added") or [])))
 
 
 def _again(turn: dict) -> dict:
@@ -350,39 +358,41 @@ class Team:
         return str(row[0] or "") if row else ""
 
     # ---- how they begin
-    def begin(self, project: str, ts: float, orders: Orders) -> None:
+    def begin(self, project: str, turn: dict, orders: Orders) -> None:
         """The answer of the main chat is done. What it wants from the others gets its turn."""
+        ts, timed = turn["ts"], not asked(turn)
         with self.store.lock:
             p = projects.get(self.store, project)
             if not p:
                 return
             for x in orders.new:
-                turn = self._put(x["id"], x["title"], x["task"], x["pages"])
+                its = self._put(x["id"], x["title"], x["task"], x["pages"], timed=timed)
                 projects.put(self.store, x["id"], project, "chat", {"part": True, "seen": time.time()})
-                self._add(project, x["id"], team=ts, turn=turn, state="yes" if p["ask_first"] else "line")
+                self._add(project, x["id"], team=ts, turn=its, state="yes" if p["ask_first"] else "line")
             for x in orders.told:
-                self._tell(project, ts, x["id"], x["text"], x["pages"])
+                self._tell(project, ts, x["id"], x["text"], x["pages"], timed)
         if p["ask_first"] and orders.new:
             self._notify(p, "yes", p["name"])
         self.wake()
 
-    def _put(self, chat: str, title: str, text: str, pages=(), by: str = "main") -> float:
+    def _put(self, chat: str, title: str, text: str, pages=(), by: str = "main", timed: bool = False) -> float:
         """A question that nobody has just typed, waiting in the chat it is for. Returns its "ts"."""
-        turn = {**self.api._new_turn(text, None), "by": by, "waits": True, **({"pages": pages} if pages else {})}
+        turn = {**self.api._new_turn(text, None), "by": by, "waits": True, **({"pages": pages} if pages else {}),
+                **({"timed": True} if timed else {})}
         self.api._save_turn(chat, title, turn)
         return turn["ts"]
 
-    def _tell(self, project: str, ts: float, chat: str, text: str, pages: list[str]) -> None:
+    def _tell(self, project: str, ts: float, chat: str, text: str, pages: list[str], timed: bool) -> None:
         """A message to a chat that is there already."""
         if (projects.item(self.store, chat) or {}).get("project") != project or not (turns := self._turns(chat)):
             return                             # deleted in the meantime, or in another project
         job = next(iter(self.jobs(project, chat=chat)), None)
-        item = {"text": text, "attach": None, "file": "", "by": "main", "pages": pages, **self._how(chat)}
+        item = {"text": text, "attach": None, "file": "", "by": "main", "pages": pages, "timed": timed, **self._how(chat)}
         if any(t.get("waits") for t in turns):                                    # more for what hasn't begun
             return self._keep(chat, [self.api._with(t, [item]) if t.get("waits") else t for t in turns])
         if job and job["state"] == "run" and self.api.add_to(chat, item):
             return                             # it gets that together with its next round
-        turn = self._put(chat, "", text, pages)
+        turn = self._put(chat, "", text, pages, timed=timed)
         projects.note(self.store, chat, asks=False, done=0)
         if job:                                # the reply it was waiting for: the same work goes on
             self._set(job, state="line", turn=turn, at=time.time(), after=0, tries=0)
@@ -610,6 +620,7 @@ class Team:
                 about = {"chat": chat, "title": self._title(chat), "team": job["team"], "since": job["since"], "turn": turn["ts"]}
                 self.api._save_turn(main, "", {
                     **self.api._new_turn("", None), "answer": said, **({"error": turn["error"]} if failed else {}),
+                    **({"apps": turn["apps"]} if turn.get("apps") else {}),               # so the AI memory leaves it out (learn.py)
                     "from": {**about, **({"asks": True} if asks_ else {}), **({"failed": True} if failed else {})}})
         projects.note(self.store, chat, asks=asks_, failed=failed, told=job["team"] and not job["sum"])
         kind = "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done"
@@ -717,7 +728,9 @@ class Team:
                         self._set(job, have=None)
             elif job["sum"]:
                 question, notes = self._results(job, project)
-                turn = {**self.api._new_turn(SUM.get(self.api._settings().ui_lang, SUM["en"]), None), "by": "main", "sum": True, "of": job["team"]}
+                first = next((t for t in self._turns(job["chat"]) if t["ts"] == job["team"]), {"by": "task"})
+                turn = {**self.api._new_turn(SUM.get(self.api._settings().ui_lang, SUM["en"]), None), "by": "main", "sum": True,
+                        "of": job["team"], **({} if asked(first) else {"timed": True})}
                 self._set(job, state="run", turn=turn["ts"])
                 work = self.api._begin(job["chat"], turn, question=question, notes=notes, **more)
             else:

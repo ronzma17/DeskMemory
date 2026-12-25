@@ -3886,7 +3886,7 @@ class Api:
     def _go_on(self, chat: str, items: list[dict]) -> dict:
         """Ask what came too late for the last answer, all of it as one question."""
         first, *more = items
-        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages") if first.get(k)}}
+        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages", "timed") if first.get(k)}}
         turn = self._with(turn, more)
         work = self._begin(chat, turn, model=items[-1]["model"], web=items[-1]["web"], attach=[x["attach"] for x in items if x["attach"]])
         threading.Thread(target=work, name="ask", daemon=True).start()
@@ -3942,12 +3942,12 @@ class Api:
 
     def _with(self, turn: dict, items: list[dict]) -> dict:
         """A turn with what was added to the question. "q" has all of it, "added" the later parts once more.
-        by, pages: of what the main chat of the project has added (team.py)."""
+        by, timed, pages: of what the main chat of the project has added (team.py)."""
         turn = dict(turn)
         for x in items:
             more = self._new_turn(x["text"], x["attach"])
             turn["q"] += "\n\n" + x["text"]
-            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **({"by": x["by"]} if x.get("by") else {})}]
+            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **{k: x[k] for k in ("by", "timed") if x.get(k)}}]
             if x.get("pages"):
                 turn["pages"] = turn.get("pages", []) + x["pages"]
             if more.get("file"):
@@ -3988,7 +3988,7 @@ class Api:
         from .clipboard import own_clips_question
         from .config import Config
         from .learn import FIRST
-        from .team import Orders, asks
+        from .team import Orders, asked, asks
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -4122,8 +4122,8 @@ class Api:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
-        # Not for a scheduled task: the user knows that the AI looks there only when they ask something.
-        if asker.assistant and by != "task" and (cfg.ai_provider != "relay" or account.get("apps") is not None):
+        # The user knows that the AI looks there only when they ask something. So never for a scheduled task (team.py).
+        if asker.assistant and asked(ours) and (cfg.ai_provider != "relay" or account.get("apps") is not None):
             asker.apps = connect.Lookup(self.data_dir, turns, account.get("apps"))
         asker.chat = chat
         number = len(turns) + 1
@@ -4293,7 +4293,7 @@ class Api:
                 if done and how and not a.stopped:
                     projects.note(self.store, chat, asks=needs_user)
                 if done and out.get("team"):
-                    self.team.begin(how["project"]["id"], turn["ts"], orders)
+                    self.team.begin(how["project"]["id"], turn, orders)
             if done and asker.assistant and explicit and number <= FIRST and not by:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
             if done and explicit and not online and a.steps and not a.stopped:

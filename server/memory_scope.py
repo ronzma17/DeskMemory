@@ -366,7 +366,8 @@ SCHEDULED = f"""{TIMED}
 It is a scheduled task. The user wrote it once, and the app asks it {{when}}.{{last}} They are probably not in front of
 this chat now, so do all of it in one answer. Where something is left open, take what makes most sense and say so in a
 few words. Ask only when you can't finish without a decision or a fact that only the user has. Begin with the result.
-When there is nothing to tell, say just that, in one sentence."""
+When there is nothing to tell, say just that, in one sentence. The user's mail and Notion are searched only when they ask
+something themselves. If the task needs that, say so in one sentence: they can ask for it in this chat."""
 ASKS = "[ask]"             # the last line of an answer that needs the user before it can go on
 # The question behind the answer that puts the results of all these chats together. Nobody typed it.
 SUM_UP = """[The app says: every chat that worked on this job is done. What they came back with is in this message.
@@ -566,8 +567,7 @@ take different directions, or a task for which several people, files or records 
 
 _ASSISTANT_APPS = """
 Connected apps: the user has connected {apps}. When the answer may be there (a bill, an order, a booking,
-an appointment, what somebody wrote), call search_connected_apps, together with a search of their records if it
-could be in either.
+an appointment, what somebody wrote), call search_connected_apps{records}.
 - A search shows only how a mail or page begins. Read the ones that matter with read_connected_item before you
   state an amount, a date or a promise from them. When two of them disagree, the newer one counts.
 - If you find nothing and a note says how far the search went, tell the user how far you looked.
@@ -629,7 +629,9 @@ def assistant_system(today, *, records=True, web=0, pages=False, memory=None, ch
                          "available for this reply. Never claim to have searched it.\n- Today is {today}.\n")
     online = "" if web is None else _ASSISTANT_WEB + (_ASSISTANT_PAGES if pages else "") if web else _ASSISTANT_OFFLINE
     kept = "" if memory is None else _ASSISTANT_MEMORY if memory else _ASSISTANT_FORGETS
-    there = "" if apps is None else _ASSISTANT_APPS.replace("{apps}", ", ".join(APPS[a] for a in apps)) if apps else _ASSISTANT_NO_APPS
+    there = "" if apps is None else _ASSISTANT_NO_APPS if not apps else _ASSISTANT_APPS.replace(
+        "{apps}", ", ".join(APPS[a] for a in apps)).replace(
+        "{records}", ", together with a search of their records if it\ncould be in either" if records else "")
     about = _ASSISTANT_HELP if apps is None else _ASSISTANT_HELP.replace(PRODUCT_FACTS, _ASSISTANT_APPS_HELP + PRODUCT_FACTS)
     return (text + online + kept + (_ASSISTANT_CHATS if chats else "") + (_ASSISTANT_LONG if long else "")
             + there + (_ASSISTANT_CHOICES if choices else "")

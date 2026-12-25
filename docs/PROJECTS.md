@@ -80,6 +80,8 @@ does this, so DeskMemory has to be running. The window may be closed.
 - "Run now" runs it once and leaves its next time as it is.
 - The user has set it up, so it also runs with automatic AI turned off. Nothing is learned from its question.
 - The AI can't add one by itself. It tells the user where that is.
+- It never looks in the user's mail or Notion, and neither do the chats that get work from it (`team.asked`): the app
+  says that the AI looks there only when the user asks something.
 
 ## What it costs
 
