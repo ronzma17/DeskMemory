@@ -8,6 +8,7 @@ folder like OneDrive.
 from __future__ import annotations
 
 import os
+import stat
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +38,28 @@ def store_data_dir() -> Path:
 
 def has_memory(folder: Path) -> bool:
     return (folder / "screenmemory.db").is_file()
+
+
+def unread(path: Path) -> None:
+    """Windows Search: don't read this file, or what is made in this folder from now on."""
+    if sys.platform != "win32":
+        return
+    import win32api
+    try:
+        now = path.stat().st_file_attributes
+        if not now & stat.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED:
+            win32api.SetFileAttributes(str(path), now | stat.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
+    except (OSError, win32api.error):                # a drive without this mark
+        pass
+
+
+def make_parent(data_dir: Path) -> None:
+    """Make the folder the memory's folder goes in. Windows Search never looks in AppData, but it
+    reads the files in the user's own folder, and a few of ours are not encrypted: the log, an
+    uploaded file you opened. So the Store version's folder tells it not to."""
+    data_dir.parent.mkdir(parents=True, exist_ok=True)
+    if data_dir.parent.name == STORE_BASE:
+        unread(data_dir.parent)
 
 
 def default_data_dir() -> Path:

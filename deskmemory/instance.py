@@ -15,6 +15,8 @@ import time
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
+from .config import make_parent
+
 NAME = "Local\\DeskMemoryRecorder"   # Local\ = per Windows login session
 OLD_NAME = "Local\\ScreenMemoryRecorder"   # before the rename (12-04): an old tray may still run
 TRAY_NAME = "Local\\DeskMemoryTray"
@@ -44,7 +46,7 @@ def data_access(data_dir: Path, *, exclusive: bool = False):
     """
     directory = Path(data_dir).resolve()
     lock = directory.with_name(f".{directory.name}.access.lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
+    make_parent(directory)
     if os.name == "nt":
         import pywintypes
         import win32con

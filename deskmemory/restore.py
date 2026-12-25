@@ -26,7 +26,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import accounts, busy, consent, outside
-from .config import restored_data_dir
+from .config import make_parent, restored_data_dir, unread
 
 READY = "RESTORE_READY"
 DONE = "restored.json"
@@ -43,7 +43,7 @@ def start_fresh(data_dir: Path) -> Path:
     target = pending_dir(data_dir)
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    make_parent(target)
     return target
 
 
@@ -105,6 +105,10 @@ def _apply_locked(data_dir: Path) -> str | None:
             # A takeover/logout may have removed credentials after preparation.
             _keep_local_state(data_dir, target)
             os.replace(data_dir, old)
+            if new != data_dir:                      # it comes from AppData: see make_parent
+                shutil.rmtree(old / "opened", ignore_errors=True)    # cleared at every start anyway
+                for p in (old, *old.iterdir()):
+                    unread(p)
         os.replace(target, new)
     except OSError as e:
         if not data_dir.exists() and old.exists():   # put it back: never leave no memory at all

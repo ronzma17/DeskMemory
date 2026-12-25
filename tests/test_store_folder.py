@@ -5,6 +5,9 @@ it. So the Store version starts a new memory in the user's own folder, and never
 website version's folder in AppData to a new name there.
 """
 import os
+import shutil
+import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -83,6 +86,7 @@ def test_the_store_version_leaves_the_old_name_as_it_is(pc):
 def test_a_restore_in_the_store_version_moves_out_of_appdata(pc, name):
     here = memory(getattr(pc, name), "before")
     (here / "applock.json").write_text("{}")
+    (here / "opened" / "1").mkdir(parents=True)         # an uploaded file somebody looked at
     assert pc(True) == here
     target = ready_restore(here, "restored")
     base = pc.store.parent
@@ -90,7 +94,7 @@ def test_a_restore_in_the_store_version_moves_out_of_appdata(pc, name):
     assert "restored test" in restore.apply_pending(here)
     assert marker(pc.store) == "restored" and (pc.store / "applock.json").exists()
     old = Path(restore.take_done(pc.store)["old"])
-    assert old.parent == base and marker(old) == "before"
+    assert old.parent == base and marker(old) == "before" and not (old / "opened").exists()
     assert [p.name for p in here.parent.iterdir()] == [f".{here.name}.access.lock"]
     assert pc(True) == pc(False) == pc.store            # and the website version finds it
     assert restore.apply_pending(pc.store) is None
@@ -161,3 +165,31 @@ def test_our_own_files_are_not_file_activity(pc):
     assert is_ignored(str(pc.store / "shots" / "2026-12-25" / "a.jpg.enc"))
     assert is_ignored(str(pc.store) + ".before-restore-20261225-040431" + os.sep + "screenmemory.db")
     assert not is_ignored(str(pc.store.parent.parent / "Documents" / "DeskMemory Data.docx"))
+
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file attributes")
+def test_windows_search_does_not_read_inside(pc):
+    """It never looks in AppData, but it reads the user's own folder, and a few of our files are
+    not encrypted."""
+    def unread(*paths):
+        return all(p.stat().st_file_attributes & stat.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED for p in paths)
+
+    def letter(folder):
+        (folder / "opened" / "1").mkdir(parents=True)
+        (folder / "opened" / "1" / "letter.txt").write_text("sample")
+        return folder, folder / "opened", folder / "opened" / "1" / "letter.txt"
+
+    with instance.data_access(pc(True)):
+        pass
+    assert unread(pc.store.parent, *letter(pc.store)) and not unread(pc.store.parent.parent)
+    shutil.rmtree(pc.store.parent)
+
+    here = memory(pc.website, "before")                 # a restore moves this one in
+    (here / "deskmemory.log").write_text("sample")
+    assert not unread(*letter(here)) and pc(True) == here
+    target = ready_restore(here, "restored")
+    assert unread(target.parent, target)
+    assert restore.apply_pending(here)
+    old = Path(restore.take_done(pc.store)["old"])
+    assert unread(pc.store, old, old / "deskmemory.log", old / "screenmemory.db")
