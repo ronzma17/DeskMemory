@@ -11,10 +11,12 @@ from urllib.parse import urlparse
 
 import pytest
 
-from deskmemory import (appwindow, consent, crash, diagnostics, display, privacy, quicksearch, recorder, restore,
+from deskmemory import (appwindow, consent, crash, diagnostics, display, privacy, quicksearch, recorder, rescue, restore,
                         sessionlog, snip, tray, tray_menu)
 from deskmemory.config import Config
-from test_rescue import DB, KEY, NOISE, PAGE, alone, memory  # noqa: F401
+from deskmemory.store import Store
+from test_capture_timing import run as record_for
+from test_rescue import DB, KEY, NOISE, PAGE, alone, damage_captures, memory  # noqa: F401
 
 
 @pytest.fixture
@@ -113,3 +115,47 @@ def test_the_window_opens_and_says_so(start, memory, damaged, login):
     assert seen.said == "DeskMemory: Your memory can't be opened" and seen.art == ["error"]
     assert not seen.recorded and not seen.boxes and not seen.started_again
     assert (memory / damaged).stat().st_size == PAGE * 3
+
+
+def damaged_error():
+    from sqlcipher3.dbapi2 import DatabaseError
+    e = DatabaseError("database disk image is malformed")
+    e.sqlite_errorcode = 11
+    raise e
+
+
+def test_the_recorder_gives_up_on_a_damaged_memory(start, memory):
+    seen = start(damaged_error)
+    assert seen.recorded == tray.MAX_CRASHES and seen.started_again == [True] and not seen.boxes
+    found = rescue.trouble(memory)                              # what the next start sees
+    assert found["kind"] == "damaged" and "malformed" in found["detail"]
+
+
+def test_other_crashes_say_what_they_said(start, memory):
+    seen = start(Mock(side_effect=RuntimeError("no screen")))
+    assert seen.boxes == ["RuntimeError: no screen"] and not seen.started_again and not rescue.noted(memory)
+
+
+def test_the_recorder_stops_when_nothing_can_be_saved(memory, monkeypatch, capsys):
+    """It went on as if it was recording, and not one screenshot was kept."""
+    damage_captures(memory)
+    with pytest.raises(Exception) as why:
+        record_for(memory, monkeypatch, 5, lambda t: ("EXCEL.EXE", "Book1", int(t)), 40)
+    assert rescue.is_damage(why.value)
+    assert "couldn't save this screenshot" not in capsys.readouterr().out
+
+
+def test_nor_when_only_what_is_noted_next_to_it_is_damaged(memory, monkeypatch, capsys):
+    """This error was kept quiet, and every screenshot after it failed."""
+    s = privacy.load_settings(memory)
+    s.auto_todos = True
+    privacy.save_settings(memory, s)
+    monkeypatch.setattr(recorder, "_note_talk", lambda *a: damaged_error())
+    with pytest.raises(Exception) as why:
+        record_for(memory, monkeypatch, 5, lambda t: ("WeChat.exe", "Ann", int(t)), 40)
+    assert rescue.is_damage(why.value)
+    monkeypatch.setattr(recorder, "_note_talk", Mock(side_effect=ValueError("a mistake")))
+    record_for(memory, monkeypatch, 5, lambda t: ("WeChat.exe", "Ann", int(t) + 50), 40)
+    st = Store(memory / DB)
+    assert st.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0] > 5
+    st.close()

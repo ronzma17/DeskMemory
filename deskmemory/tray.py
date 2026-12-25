@@ -712,8 +712,12 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 if control.stop.wait(.25):
                     return
             record(cfg, control=control)
-        keep_recording(collect, control,
-                       lambda e, fatal: crash.record(cfg.data_dir, e, "recorder", fatal=fatal), error)
+
+        def report(e, fatal):
+            crash.record(cfg.data_dir, e, "recorder", fatal=fatal)
+            if fatal and rescue.is_damage(e):
+                rescue.note(cfg.data_dir, e)
+        keep_recording(collect, control, report, error)
 
     def safe_now() -> bool:
         return load_settings(cfg.data_dir).safe_mode
@@ -1060,7 +1064,11 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if not quitting.is_set():
                 phone_notices.refresh(icon, name, cfg.data_dir)
             if error:      # recording can't work: say so plainly and close, rather than
-                stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine
+                if rescue.noted(cfg.data_dir):        # sit in the tray looking fine
+                    from .restore import relaunch
+                    relaunch()                        # the memory is damaged: the next start has a page for it
+                else:
+                    stopped_box(cfg.data_dir, error[0])
                 quit_(icon, None)
                 return
             control.stop.wait(REFRESH_SEC)

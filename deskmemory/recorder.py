@@ -25,7 +25,7 @@ from . import advice, backup, budget, busy, cloud, diagnostics, jobs, retention,
 from .pace import PAUSE, Pace, announce, system_sensors, TELL_AFTER
 from .pacing import DailyPacer, image_profile
 from .timing import SmartTiming
-from . import bands, delta, preview
+from . import bands, delta, preview, rescue
 from .crypto import write_encrypted
 from .instance import SingleInstance
 from .storage_metrics import Metrics
@@ -610,6 +610,7 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
     deadline = time.monotonic() + minutes * 60 if minutes else None
     screen_retry_at = 0.0
     previous_generation = -1
+    broken = None      # the error that ended it
     try:
         while (deadline is None or time.monotonic() < deadline) and not control.stop.is_set():
             control.paused.persist(store)
@@ -876,10 +877,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                             raise
                                     detector.last_kept = h
                                     if settings.auto_todos:
-                                        with suppress(Exception):       # never at the cost of a record
+                                        try:                            # never at the cost of a record
                                             # The enlarged second look only where the AI uses what it finds.
                                             _note_talk(store, cid, app, title, getattr(ocr, "last_lines", None) or lines,
                                                        img, windows, (ox, oy), ocr if settings.ai_enabled else None)
+                                        except Exception as e:
+                                            if rescue.is_damage(e):     # nothing can be saved after that
+                                                raise
                                     if settings.smart_storage:
                                         local.commit(img)
                                         written = 0
@@ -906,6 +910,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
                                 retries.reset()
                                 st["skipped_privacy"] += 1
                             except Exception as e:   # retry an unchanged screen after an OCR or write failure
+                                if rescue.is_damage(e):
+                                    raise            # not one screen can be saved any more: the tray says so
                                 retries.failed(h, time.monotonic(), token)
                                 diagnostics.record(cfg.data_dir, phase, e)
                                 print(f"[skip] couldn't save this screenshot: {type(e).__name__}")
@@ -1020,11 +1026,16 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             control.stop.wait(max(0.0, TICK_SEC - (time.monotonic() - started)))
     except KeyboardInterrupt:
         pass
+    except Exception as e:
+        broken = e
     finally:
         game_screen.close()
         quiet.set(False)
-        control.paused.persist(store)
-        store.pause_end(time.time())  # quitting while paused ends the pause
+        try:
+            control.paused.persist(store)
+            store.pause_end(time.time())  # quitting while paused ends the pause
+        except Exception as e:            # in a damaged database all of this fails, each time in other words:
+            broken = broken or e          # the first ones say why
         control.status = "stopped"
         if browser:
             browser.stop()
@@ -1032,8 +1043,13 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
         if watcher:
             watcher.stop()
             print(f"File events saved: {watcher.saved}")
-        f = save_stats()
+        try:
+            f = save_stats()
+        except Exception as e:
+            broken = broken or e
         store.close()
+        if broken:
+            raise broken
         seen = f["seen"]
         print(f"\nFrames seen: {seen}, kept: {f['kept']}, skipped as unchanged: "
               f"{f['skipped_same']} ({100 * f['skipped_same'] / seen if seen else 0:.1f}%), "
