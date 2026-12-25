@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import talks
+from .draft import tidy
 from .redact import redact_data, redact_for_ai, redact_snippet
 from .selfscreen import own_window
 from .sensitive import is_private
@@ -575,6 +576,32 @@ def _ask_json(provider, system: str, payload: str) -> dict:
             contents = contents + [{"role": "model", "parts": [{"text": redact_for_ai(text)[:4000]}]},
                                    {"role": "user", "parts": [{"text":
                                     f"That wasn't valid JSON ({e}). Reply again with ONLY the JSON object."}]}]
+
+
+# A string in JSON as far as it is written, without an escape that is only half there, and its closing quote.
+_WRITTEN = r'"((?:[^"\\]|\\u[0-9a-fA-F]{4}|\\[^u])*)("?)'
+
+
+def so_far(text: str) -> dict:
+    """What can be read of a report while the AI writes it: {"summary", "ended": that is all of it}, or {"done", "next"}."""
+    def words(m):
+        try:
+            said = json.loads(f'"{m[1]}"', strict=False)
+        except ValueError:
+            return ""
+        said = re.sub("[\ud800-\udfff]", "", said)                 # half an emoji
+        return (said if m[2] else re.sub(r"[^\s\u3000-\u9fff\uff00-\uffef]+\Z", "", said)).strip()     # nor half a word
+    out = {}
+    if m := re.search(r'"summary"\s*:\s*' + _WRITTEN, text):
+        out = {"summary": words(m) if m[2] else tidy(words(m)), "ended": bool(m[2])}
+    for key in ("done", "next"):
+        if m := re.search(rf'"{key}"\s*:\s*\[', text):
+            out[key] = []
+            while m := re.compile(r"[\s,]*" + _WRITTEN).match(text, m.end()):
+                out[key] += [row] if (row := words(m)) else []
+                if not m[2]:
+                    break
+    return redact_data(out)
 
 
 def _by_when(v) -> dict | None:
