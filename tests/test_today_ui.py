@@ -63,3 +63,10 @@ def test_where_a_long_name_is_cut(page):  # noqa: F811
     assert short("Notes about the kitchen renovation plan (draft)") == "Notes about the kitchen renovation plan…"      # nor a bracket left open
     assert short("厨房装修预算和报价单都放在这个文件夹里 - 示例家居网") == "厨房装修预算和报价单都放在这个文件夹里…"      # nor a dash
     assert short("😀" * 30) == "😀" * 20 + "…"                                       # never half an emoji
+
+
+def test_a_very_long_name_takes_two_lines_of_the_list(page):  # noqa: F811
+    rows = in_language(page, "zh-Hans", """(() => { todayRank = "day"; document.body.innerHTML = `<div class="actlist" style="width:460px">${rankRows({facts: f, summary: null}).rows}</div>`;
+        return [...document.querySelectorAll(".act")].map(r => { const name = r.querySelector(".nm"), min = r.querySelector(".actmin").getBoundingClientRect();
+            return {lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), hover: name.title, minutes: min.width > 0 && min.right <= r.getBoundingClientRect().right}; }); })()""", LONG)
+    assert rows == [{"lines": 2, "hover": name, "minutes": True} for _, name, _ in LONG[:3]] + [{"lines": 1, "hover": "", "minutes": True}]
