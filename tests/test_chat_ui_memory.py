@@ -47,6 +47,7 @@ def _desktop(browser, root):
             page.close()
             server.shutdown()
             thread.join(timeout=5)
+            api.memory.close()
             store.close()
 
 
@@ -127,6 +128,31 @@ def test_the_steps_fold_into_a_button_under_the_answer(browser, tmp_path):
         assert not chat.locator("[data-drew]").count()
         answered(None)
         assert not chat.locator("[data-drew]").count()
+
+
+def test_the_buttons_under_a_new_answer_come_into_view(browser, tmp_path):
+    with _desktop(browser, tmp_path) as (page, _):
+        page.emulate_media(reduced_motion="no-preference")               # the answer appears bit by bit
+        page.evaluate("""did => {
+            const old = [...Array(8)].map((_, i) => ({q:"question " + i, answer:"A few words. ".repeat(60), model:"demo", s:5, points:1}));
+            const turn = {q:"hotpot", answer:"Found", model:"demo", s:25, points:1, did};
+            thread = [...old, turn];
+            renderChat(turn);
+        }""", STEPS)
+        steps = page.get_by_role("button", name="Took 7 steps")
+        playwright.expect(steps).to_be_visible()
+        playwright.expect(steps).to_be_in_viewport(ratio=1)
+
+
+def test_a_chat_that_is_open_stays_when_you_click_chats(browser, tmp_path):
+    with _desktop(browser, tmp_path) as (page, _):
+        page.evaluate("() => { thread = [{q:'hotpot', answer:'Found', model:'demo', s:25, points:1}]; renderChat(); }")
+        page.click("#nChats")
+        page.wait_for_timeout(600)                                       # a page that takes longer shows that it is loading
+        assert page.locator("#chatScroll .answer").inner_text() == "Found"
+        page.evaluate("() => { setPage('notes'); $('nChats').click(); }")
+        page.wait_for_timeout(600)
+        assert page.locator("#chatScroll .answer").inner_text() == "Found"
 
 
 def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, monkeypatch):
