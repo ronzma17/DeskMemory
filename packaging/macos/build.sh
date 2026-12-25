@@ -65,6 +65,9 @@ p=Path(sys.argv[1])
 info=plistlib.loads(p.read_bytes())
 version=__version__.split("-")[0]
 info.update(LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
+            # 12-25: it starts as an icon in the menu bar, and the window makes a normal app of itself. Without
+            # this, a double-click on the running app left a second brain in the Dock.
+            LSUIElement=True,
             CFBundleShortVersionString=version, CFBundleVersion=version,
             NSScreenCaptureUsageDescription="Save and search screen history on this Mac.",
             NSDownloadsFolderUsageDescription="Save screenshots you choose to download.",
