@@ -1,11 +1,11 @@
 """From monthly to yearly and back on Stripe's own page. A "flexible" subscription keeps its renewal date there, so only
-the rest of a year is paid. A "classic" one starts a new year."""
+the rest of a year is paid, and it is canceled with a date instead of a flag. A "classic" one starts a new year."""
 from copy import deepcopy
 
 import pytest
 
 from server.tests.test_max_sizes import CREDITS
-from server.tests.test_plan_transitions import CENTS, NEW_END, NOW, invoice, stamp, subscription
+from server.tests.test_plan_transitions import CENTS, NEW_END, NOW, USER, invoice, stamp, subscription
 from server.tests.test_plan_transitions import billing, relay  # noqa: F401
 
 SINCE, ENDS = stamp(2026, 10), stamp(2027, 10)             # a member since October changes in the middle of April
@@ -106,3 +106,23 @@ def test_a_year_that_starts_somewhere_else_is_still_looked_at_by_a_person(billin
     b.invoices["in_rest"]["lines"]["data"][1]["parent"]["subscription_item_details"]["proration"] = False
     refused = b.switch("max")
     assert refused.status_code == 409 and refused.json()["need"] == "current_invoice"
+
+
+@pytest.mark.parametrize("plan", ["pro20", "max_year"])
+def test_canceling_with_a_date(billing, monkeypatch, plan):
+    b = billing
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "on")
+    b.paid_account(plan)
+    account = b.r.usage.get_account(USER)
+    account["reload"] = {"on": True, "sub": "sub_test", "points": 2000, "cents": 300, "below": 500, "cap": 1500}
+    b.r.usage.set_account(USER, account)
+
+    def says(**changes):
+        b.now += 60
+        b.event("customer.subscription.updated", {**b.current, **changes}, f"updated_{b.now}")
+        return b.me()["cancels"], b.me()["reload"]["on"]
+
+    assert says(cancel_at=b.end + 40 * 86400) == (False, True)              # it renews once more before that
+    assert says(cancel_at=b.end) == (True, False)
+    assert says(cancel_at=None) == (False, False)                           # automatic reload stays off until it's turned on
+    assert says(cancel_at_period_end=True, cancel_at=b.end)[0] is True

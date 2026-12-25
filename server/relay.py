@@ -4603,7 +4603,9 @@ def _billing_event(user, sub, customer, obj, kind, created, now):
         # An active subscription can have an unpaid invoice. Never change the
         # paid price, expiry or downgrade schedule from subscription metadata.
         if "cancel_at_period_end" in obj:
-            acct["cancels"] = bool(obj["cancel_at_period_end"])
+            # Stripe's portal sets either of the two, depending on the subscription.
+            ends = obj.get("cancel_at") or 0
+            acct["cancels"] = bool(obj["cancel_at_period_end"] or 0 < ends <= (_period_end(obj) or ends))
             if acct["cancels"]:
                 _end_reload(acct, "canceled")
             if created:
