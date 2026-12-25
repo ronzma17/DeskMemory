@@ -60,7 +60,8 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 MAX_BODY = 200_000            # bytes: a normal question round is 2-20 KB
 ASSISTANT_BODY = 1_500_000    # with a long chat, its files and what was looked up for the question
 ASSISTANT_OUTPUT = 20_000     # tokens, the thinking included
-TOKEN_DAYS = 90
+TOKEN_DAYS = 90               # a sign-in ends when its computer hasn't been heard from for this long
+SIGN_IN_AGAIN = "sign in again (missing, wrong or expired token)"
 
 
 def env(name: str, default: str = "") -> str:
@@ -717,19 +718,18 @@ def mint(user: str, days: int = TOKEN_DAYS) -> str:
     return f"{payload}.{_sign(payload)}"
 
 
-def check_token(token: str) -> str:
-    """The user id, or raises 401."""
+def check_token(token: str) -> tuple[str, int]:
+    """(the user id, the time written into it), or raises 401 when the token isn't one of ours.
+    That time alone doesn't end a sign-in: see user_of."""
     try:
         user_b64, exp, sig = token.split(".")
         payload = f"{user_b64}.{exp}"
         if not hmac.compare_digest(sig, _sign(payload)):
             raise ValueError("bad signature")
-        if int(exp) < time.time():
-            raise ValueError("expired")
         user_b64 = user_b64.partition("~")[0]
-        return base64.urlsafe_b64decode(user_b64 + "=" * (-len(user_b64) % 4)).decode()
+        return base64.urlsafe_b64decode(user_b64 + "=" * (-len(user_b64) % 4)).decode(), int(exp)
     except (ValueError, UnicodeDecodeError):
-        raise HTTPException(401, "sign in again (missing, wrong or expired token)") from None
+        raise HTTPException(401, SIGN_IN_AGAIN) from None
 
 
 # ---- daily usage (counts only, never content) --------------------------------------------------
@@ -1804,9 +1804,12 @@ def maintenance_status():
 def user_of(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "sign in first")
-    user = check_token(authorization[7:])
+    user, until = check_token(authorization[7:])
     issued, fingerprint = _session(authorization)
-    _check_switch(get_usage().get_account(_device_key(user)) or {}, issued, fingerprint)
+    state = get_usage().get_account(_device_key(user)) or {}
+    if max(until, _sessions(state).get(fingerprint, 0) + TOKEN_DAYS * 86400) < time.time():
+        raise HTTPException(401, SIGN_IN_AGAIN)
+    _check_switch(state, issued, fingerprint)
     if not get_auth().session_ok(user, issued):       # signed in before the password changed
         raise HTTPException(401, "sign in again (your password was changed)")
     gone = get_usage().get_account(gone_key(user))
@@ -2737,6 +2740,26 @@ def _session(authorization):
     return issued, hashlib.sha256(token.encode()).hexdigest()
 
 
+# 12-25: a sign-in used to end 90 days after the day it was made, on a computer in use every day too, and
+# its cloud backups stopped with it. It lasts as long as its computer reports, so what is kept here for each
+# sign-in is when that was last. Signing out forgets it, and so does moving the account to another computer.
+SESSIONS_MOST = 20
+
+
+def _sessions(state):
+    """{a sign-in's fingerprint: when its computer last reported}"""
+    if "sessions" in state:
+        return state["sessions"]
+    active = state.get("active") or {}               # a record from before 12-25
+    return {active["session"]: active.get("seen") or 0} if active.get("session") else {}
+
+
+def _note_session(state, fingerprint, now):
+    kept = {k: at for k, at in _sessions(state).items() if now - at < TOKEN_DAYS * 86400}
+    kept[fingerprint] = int(now)
+    state["sessions"] = dict(sorted(kept.items(), key=lambda x: x[1])[-SESSIONS_MOST:])
+
+
 def _check_switch(state, issued, fingerprint):
     if issued <= state.get("revoked_through", 0) and state.get("owner") != fingerprint:
         raise HTTPException(401, "device_switched")
@@ -2756,6 +2779,7 @@ def _device_action(authorization, body, action):
         now = time.time()
         if not state:
             state["active"] = legacy.get("active")
+        _note_session(state, fingerprint, now)
         active = state.get("active") or {}
         cur = active if now - float(active.get("seen") or 0) < ACTIVE_TTL else {}
         same = cur.get("device") == dev and cur.get("session", fingerprint) == fingerprint
@@ -2780,6 +2804,7 @@ def _device_action(authorization, body, action):
             if same and cur.get("session", fingerprint) == fingerprint:
                 _note_presence(state, now)
                 state["active"] = None
+            state["sessions"].pop(fingerprint, None)
             return {"ok": True}, None
         if action == "beat":
             if not same:
@@ -2793,7 +2818,7 @@ def _device_action(authorization, body, action):
             return JSONResponse({"error": "in_use", "active": {k: cur.get(k) for k in
                                  ("name", "since", "seen")}}, status_code=409), None
         if force or (active and (active.get("device") != dev or active.get("session", fingerprint) != fingerprint)):
-            state.update(revoked_through=now, owner=fingerprint)
+            state.update(revoked_through=now, owner=fingerprint, sessions={fingerprint: int(now)})
         state["active"] = {"device": dev, "session": fingerprint, "name": str(body.get("name", ""))[:60],
                            "since": cur["since"] if same else now, "seen": now}
         _note_presence(state, now)

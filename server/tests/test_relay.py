@@ -138,7 +138,7 @@ def test_iphone_google_client_is_exact_and_server_selected(relay, monkeypatch):
     for client in (desktop, iphone):
         res = login(client)
         assert res.status_code == 200 and res.json()["user"] == "member@gmail.com"
-        assert r.check_token(res.json()["token"]) == "member@gmail.com"
+        assert r.check_token(res.json()["token"])[0] == "member@gmail.com"
     assert login(other).status_code == 401  # another client in the same project
     monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", "")
     assert status() == {"desktop": True, "iphone": False}
@@ -201,7 +201,7 @@ def test_iphone_google_checks_two_step_before_creating_session(relay, monkeypatc
     assert "token" not in missing.json()
     assert login("invalid").status_code == 400
     code = a.totp_at(secret, 10)
-    assert r.check_token(login(code).json()["token"]) == email
+    assert r.check_token(login(code).json()["token"])[0] == email
     assert r.usage.get_account(email)["plan"] == "pro"
     assert login(code).status_code == 400  # a used code cannot create a second session
     for _ in range(a.FAILS_ALLOWED - 1):
