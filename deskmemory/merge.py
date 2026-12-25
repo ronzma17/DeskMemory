@@ -34,7 +34,13 @@ def _copy_picture(src_dir: Path, src_key: bytes, rel: str, dst_dir: Path, dst_ke
     if src.suffix == ".enc":
         # A merge can rename or omit the anchor. Export the final pixels
         # under the destination key, independently of all source paths.
-        data = delta.resolve(src_key, src, decrypt_bytes(src_key, data))
+        try:
+            data = delta.resolve(src_key, src, decrypt_bytes(src_key, data))
+        except delta.DAMAGED as e:
+            # 12-24: only its text comes along. One such file used to stop the whole merge, every
+            # time, so cloud backup couldn't be turned on any more.
+            print(f"[merge] a damaged screenshot comes along without its picture: {type(e).__name__}")
+            return ""
         if rel.lower().endswith(".dmd.enc"):
             rel = rel[:-len(".dmd.enc")] + ".webp.enc"
     target, n = Path(dst_dir) / rel, 2
