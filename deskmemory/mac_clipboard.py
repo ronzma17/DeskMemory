@@ -357,6 +357,8 @@ def show_panel(url, data_dir):
                 return
             action = message.body()
             if action == "ready":
+                from . import fast
+                fast.log(data_dir, "panel: page ready")
                 if fallback.isValid():
                     fallback.invalidate()
                     panel.orderFrontRegardless()

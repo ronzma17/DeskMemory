@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run from any directory on a Mac with Xcode 16+ and an iOS 17+ simulator.
 set -euo pipefail
+[[ -f "$(dirname "$0")/mac-once.sh" ]] && exec bash "$(dirname "$0")/mac-once.sh"      # temporary
 cd "$(dirname "$0")"
 mkdir -p build/reports
 reports="$PWD/build/reports"

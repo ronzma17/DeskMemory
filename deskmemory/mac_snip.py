@@ -213,13 +213,17 @@ def run(cfg, lang):
     if not mac_native.screen_access() and not mac_native.screen_access(ask=True):
         mac_native.open_privacy("screen")
         return 77
+    from . import fast
     from .snip import Library, Overlay
+    fast.log(cfg.data_dir, "snip: python ready")
     # Capture before Tk can become frontmost or put an empty root window on the display.
     frame = acquire()
+    fast.log(cfg.data_dir, "snip: looked at the screen")
     lib = Library(cfg)
     try:
         from .mac_overlay import Editor
         editor = Editor(cfg, lang, lib, frame)
+        fast.log(cfg.data_dir, "snip: editor made")
     except Exception as exc:
         print("[snip] native setup failed:", type(exc).__name__, flush=True)
     else:
