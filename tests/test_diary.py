@@ -61,6 +61,60 @@ def test_a_page_without_a_title_is_named_after_its_site(tmp_path):
     s.close()
 
 
+EDGE = "Microsoft\u200b Edge"       # with the hidden space it has in every window title
+
+
+def test_a_name_leaves_out_what_the_program_adds():
+    # Edge in three languages and an English folder: as read from real windows on GitHub's Windows machine.
+    for app, title, name in (("msedge.exe", f"Kitchen budget - Profile 1 - {EDGE}", "Kitchen budget"),
+                             ("msedge.exe", f"Kitchen budget and 1 more page - Profile 1 - {EDGE}", "Kitchen budget"),
+                             ("msedge.exe", f"Kitchen budget and 3 more pages - Personal - {EDGE}", "Kitchen budget"),
+                             ("msedge.exe", f"厨房预算 和另外 3 个页面 - 用户配置 1 - {EDGE}", "厨房预算"),
+                             ("msedge.exe", f"廚房預算 和其他 3 個頁面 - 設定檔 1 - {EDGE}", "廚房預算"),
+                             ("msedge.exe", f"Tiles - Sample shop (2) and 12 more pages - Mia - work - {EDGE}", "Tiles - Sample shop"),
+                             ("msedge.exe", f"Tiles - Sample shop - Personal - {EDGE}", "Tiles - Sample shop"),
+                             ("Discord.exe", "#general | Study group - Discord", "#general | Study group"), ("Discord.exe", "Discord", "Discord"),
+                             ("explorer.exe", "Downloads - File Explorer", "Downloads"), ("explorer.exe", "下载 - 文件资源管理器", "下载"),
+                             ("explorer.exe", "下載 - 檔案總管", "下載"), ("explorer.exe", "Program Manager", "Program Manager"),
+                             # the same words in a title of its own
+                             ("chrome.exe", "Kitchen budget and 3 more pages - Google Chrome", "Kitchen budget and 3 more pages"),
+                             ("chrome.exe", "How to use Discord - Discord - Google Chrome", "How to use Discord - Discord")):
+        assert diary.activity_name(app, title) == name
+
+
+def in_edge(s, *titles):
+    """One minute each from 15:00."""
+    for minute, title in enumerate(titles):
+        s.add(ts=T("15:00") + 60 * minute, image_path="", dhash=f"e{minute}", app="msedge.exe", window_title=f"{title} - Personal - {EDGE}",
+              size=(1, 1), text="")
+
+
+def test_a_page_in_edge_is_one_thing_however_many_tabs_there_are(tmp_path):
+    s = Store(tmp_path / "e.db", KEY)
+    in_edge(s, "Kitchen budget", "Kitchen budget and 1 more page", "Tile shop and 2 more pages", "Tile shop and 3 more pages", "Kitchen budget and 3 more pages")
+    assert [(a["name"], a["screens"]) for a in diary.facts(s, "2026-11-25")["activities"]] == [("Kitchen budget", 3), ("Tile shop", 2)]
+    with s.conn:        # and the week finds its site, like a page in Chrome
+        s.conn.execute("INSERT INTO web_visits(ts,browser,url,domain,title,search_text) VALUES (?,'Edge','https://example.org','example.org','Tile shop','')", (T("15:02"),))
+    assert diary.week_facts(s, "2026-11-25")["top_s"] == {"Edge": 150, "example.org": 120}
+    s.close()
+
+
+def test_the_words_of_the_ai_stay_with_their_things_on_older_days(tmp_path):
+    s, d = Store(tmp_path / "e.db", KEY), "2026-11-25"
+    in_edge(s, *["Tile shop and 1 more page"] * 4, *["Kitchen budget and 1 more page"] * 3, *["Kitchen budget and 2 more pages"] * 2, "Weather")
+    # written by 1.0.7: a page was a thing of its own for every number of tabs
+    s.set_meta(diary.META + d, json.dumps({"summary": "A new kitchen.", "activities": [{"i": 0, "label": "Looked at tiles"}, {"i": 1, "label": "Worked on the budget"},
+                                                                                        {"i": 2, "label": "Finished the budget"}, {"i": 3, "label": "Checked the weather"}]}))
+    f, words = diary.facts_and_summary(s, d)
+    assert [(f["activities"][a["i"]]["name"], a["label"]) for a in words["activities"]] == [
+        ("Tile shop", "Looked at tiles"), ("Kitchen budget", "Worked on the budget"), ("Kitchen budget", "Finished the budget"), ("Weather", "Checked the weather")]
+    diary.summarize(s, FakeAI(json.dumps({"summary": "A new kitchen.", "activities": [{"i": 0, "label": "Worked on the budget"}, {"i": 1, "label": "Looked at tiles"}]})), d)
+    f, words = diary.facts_and_summary(s, d)
+    assert [(f["activities"][a["i"]]["name"], a["label"]) for a in words["activities"]] == [("Kitchen budget", "Worked on the budget"), ("Tile shop", "Looked at tiles")]
+    assert len(f["activities"]) == 3
+    s.close()
+
+
 def test_promises_and_a_small_redacted_digest(tmp_path):
     s = day(tmp_path)
     p = diary.promise_lines(s, "2026-11-25")
