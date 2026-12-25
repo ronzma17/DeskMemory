@@ -924,8 +924,9 @@ def make_asker(cfg: Config, store, on_progress=None, dates: bool = True, *, rela
     s = load_settings(cfg.data_dir)
     if s.ai_provider == "relay":
         token = ask.load_ai_key(cfg.data_dir, ask.RELAY_TOKEN_FILE)
-        # Only an explicit desktop Send may use the relay with automatic AI off.
-        # Do not change saved consent or grant this to scheduled tasks or CLI calls.
+        # With automatic AI off only what the user has asked for may use the relay: a Send in the
+        # app, or a task they have set a time for in a project (team.py). Do not change saved
+        # consent or grant this to background work or CLI calls.
         if (s.ai_enabled or interactive is True) and token and s.ai_relay_url:
             model = s.ai_model if relay_model is None else relay_model
             prov = ask.RelayProvider(s.ai_relay_url, token, model)

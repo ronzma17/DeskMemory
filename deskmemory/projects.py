@@ -231,6 +231,13 @@ def leave(store, id: str) -> None:
 
 
 @_alone
+def update(store, id: str, **new) -> None:
+    """What the app itself notes about a job or a task, which may be gone by now."""
+    if found := item(store, id):
+        put(store, id, found["project"], found["kind"], {**_data(found), **new})
+
+
+@_alone
 def erase(store, id: str) -> None:
     """A job that is done. No other computer knows of it."""
     with store.conn:
@@ -453,8 +460,10 @@ def remember(store, project: str, text: str, id: str = "") -> str:
     return id
 
 
-# ---- what it does by itself, at a time of its own
+# ---- what it does by itself, at a time of its own (team.py)
+# last: since when it waits for its next time. ran: when it was really done
 EVERY = ("day", "workday", "week", "month")
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 @_alone
@@ -463,13 +472,15 @@ def set_task(store, project: str, given: dict) -> str:
     old = item(store, id) if id else None
     if not get(store, project) or old and (old["project"] != project or old["kind"] != "task"):
         raise ValueError("no such task")
-    data = {"text": "", "every": "week", "day": 1, "at": "09:00", "chat": "", "on": True, "last": time.time(),
+    data = {"text": "", "every": "week", "day": 1, "at": "09:00", "chat": "", "on": True, "ran": 0,
             **_data(old), **{k: given[k] for k in ("text", "every", "day", "at", "chat", "on") if k in given}}
     data["text"] = str(data["text"]).strip()[:_TEXT["task"]]
     if not data["text"] or data["every"] not in EVERY or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(data["at"])):
         raise ValueError("a task needs words and a time")
     data["day"] = min(31, max(1, int(data["day"] or 1)))
     data["on"], data["chat"] = bool(data["on"]), str(data["chat"])[:40]
+    if not old or any(data[k] != old[k] for k in ("every", "day", "at", "on")):
+        data["last"] = time.time()             # nothing to make up for: the page shows when it runs next
     put(store, id if old else (id := new_id()), project, "task", data)
     return id
 
@@ -486,6 +497,12 @@ def due(task: dict, after: float) -> float:
         if fits and at > after:
             return at
     return 0.0
+
+
+def rhythm(task: dict) -> str:
+    """The same for the AI."""
+    return {"day": "every day", "workday": "every workday", "week": f"every {WEEKDAYS[(task['day'] - 1) % 7]}",
+            "month": f"on day {task['day']} of every month"}[task["every"]] + f" at {task['at']}"
 
 
 # ---- two computers become one (merge.py)

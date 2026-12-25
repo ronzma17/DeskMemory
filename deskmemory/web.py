@@ -5033,6 +5033,11 @@ class Api:
                 made = projects.add_file(store, id, set_)
             elif op == "task":
                 made = projects.set_task(store, id, set_)
+                self.team.wake()
+            elif op == "run":                       # one of its scheduled tasks, now. made: the chat that is done in
+                found = projects.item(store, str(body.get("item", "")))
+                if found and found["project"] == id and found["kind"] == "task":
+                    made = self.team.run_task(found)
             elif op == "memory":
                 made = projects.remember(store, id, set_.get("text", ""), str(set_.get("id", "")))
             elif op == "drop":                      # a file, a memory or a task
@@ -5821,7 +5826,8 @@ def make_handler(api: Api, token: str, port: int):
                     if "p" in qs:                           # what the projects are doing. w: the page is in front of the user
                         if "w" in qs:
                             api._looked = time.monotonic()
-                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else []})
+                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else [],
+                                           "tasks": bool(projects.items(api.store, kind="task"))})     # so it is worth another look
                     return self._json({**api.chat_list(), "naming": api.memory.listed()})
                 if url.path == "/api/projects":
                     return self._json(api.projects_list())

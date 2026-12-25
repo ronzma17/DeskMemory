@@ -14,6 +14,7 @@ from test_memory_web import app as memory_app, noted, say  # noqa: F401
 @pytest.fixture
 def app(memory_app):  # noqa: F811
     memory_app.account["features"].append("projects")
+    memory_app.team.wake = lambda: None                    # nothing goes on by itself here
     memory_app.fair = projects.add(memory_app.store, {"name": "秋季展会", "rules": "先说结论，金额写人民币。"})
     return memory_app
 

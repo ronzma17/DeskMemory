@@ -1,4 +1,5 @@
-"""The main chat of a project gives work to its other chats, and they report back (projects.py).
+"""What the chats of a project do without the user in front of them (projects.py): work for its main chat, and
+scheduled tasks.
 
 The AI of the main chat asks for that with three tools (Orders). Nothing happens before its answer is done. Then every
 chat it has named gets a job. That is a row of its own in project_items:
@@ -9,8 +10,9 @@ chat it has named gets a job. That is a row of its own in project_items:
             run     is being answered, or was a moment ago
             ask     the chat has asked the user something
             points  the Credits ran out
-    team    "ts" of the answer in the main chat that it belongs to. 0: a question of the user's own, which only has to
-            go on when there are Credits again
+    team    "ts" of the answer in the main chat that it belongs to. 0: a scheduled task, or a question of the user's
+            own that only has to go on when there are Credits again
+    task    the scheduled task that this is, before: when it was done last
     since   when it was given. What the chat has said after that is the result
     turn    "ts" of the question that is being answered
     at      since when it waits. after, tries: when it may be tried again, and how often it went wrong
@@ -22,6 +24,9 @@ Credits running out, costs time and nothing else.
 What a chat comes back with is a turn in the main chat with "from" and without a question. The user sees the beginning
 of the result there, and the AI gets the same with the next question (conversation.py). When all chats of one answer
 are done, the main chat gets a question that nobody has typed ("sum"), with everything they have found.
+
+A scheduled task (projects.set_task) becomes a question in a new chat or in the main chat when its time comes, and a
+job. From there on it is all the same.
 """
 from __future__ import annotations
 
@@ -34,6 +39,7 @@ from datetime import datetime
 from server import memory_scope as scope
 
 from . import conversation, past_chats, paused, projects
+from .busy import game_in_front
 from .redact import redact_for_ai
 
 OPEN = 20                              # jobs of one project at a time
@@ -43,8 +49,11 @@ RESULT, RESULTS = 12_000, 40_000       # characters of one result, and of all of
 RETRY = (60, 240)                      # seconds until what went wrong is tried again, and once more
 STALE = 86400                          # what has waited for so long begins only when the user says so
 LOOK = 300                             # seconds between two looks at the Credits, or at a lost connection
+HOUR = 3600                            # between two looks at the scheduled tasks when nothing is due sooner
+TICK = 60                              # between two looks at the clock
 
 SUM = {"en": "Put the results together", "zh-Hans": "汇总一下大家的结果", "zh-Hant": "彙整一下大家的結果"}
+MAIN = {"en": "Main chat", "zh-Hans": "主对话", "zh-Hant": "主對話"}
 NOTICES = {                            # in the corner of the screen. {0}: the chat, or the project
     "done": ("“{0}” is done", "「{0}」做完了", "「{0}」做完了"),
     "sum": ("The results of “{0}” are in", "「{0}」的结果汇总好了", "「{0}」的結果彙整好了"),
@@ -227,10 +236,10 @@ class Team:
         self._notices: list[tuple[str, str, str]] = []       # (project, words, more) that wait to be shown
         self._news: list[dict] = []        # what the page says itself, because the user has it in front of them
 
-    # ---- the thread. It begins with the first job
+    # ---- the thread. It begins with the first job or scheduled task
     def start(self) -> None:
         self.all = True
-        if self.jobs():
+        if self.jobs() or projects.items(self.store, kind="task"):
             self.wake()
 
     def wake(self) -> None:
@@ -257,8 +266,7 @@ class Team:
     def _run(self) -> None:
         later = None
         while not self._closed:
-            self._wake.wait(later)
-            self._wake.clear()
+            self._rest(later)
             if self._closed:
                 return
             try:
@@ -270,32 +278,39 @@ class Team:
                 crash.record(self.api.data_dir, e, "web")
                 later = LOOK
 
+    def _rest(self, seconds: float | None) -> None:
+        """Until something happens, or for so long by the clock on the wall: the other one stands still while the
+        computer sleeps."""
+        end = time.time() + (seconds or 0)
+        while not self._wake.wait(None if seconds is None else min(TICK, max(0, end - time.time()))) and time.time() < end:
+            pass
+        self._wake.clear()
+
     def round(self) -> float | None:
         """Everything that can be done now. Returns in how many seconds to look again. None: when something happens."""
         for job in self._ours():
             self._look(job)
-        soon = [self._credits(), self._start(), self._ring()]
+        soon = [self._due(), self._credits(), self._start(), self._ring()]
         return min((x for x in soon if x is not None), default=None)
 
     # ---- the jobs
     def jobs(self, project: str = "", **fit) -> list[dict]:
         """The open ones, first come, first served."""
         rows = projects.items(self.store, project, "job")
-        return sorted((x for x in rows if all(x[k] == v for k, v in fit.items())), key=lambda x: x["at"])
+        return sorted((x for x in rows if all(x.get(k) == v for k, v in fit.items())), key=lambda x: x["at"])
 
     def _ours(self) -> list[dict]:
         return [x for x in self.jobs() if self.all or x["id"] in self.given]
 
     def _add(self, project: str, chat: str, **more) -> None:
         now, id = time.time(), projects.new_id()
-        projects.put(self.store, id, project, "job", {"chat": chat, "state": "line", "team": 0, "sum": False, "since": now, "turn": 0,
-                                                      "at": now, "after": 0, "tries": 0, "held": False, "need": 1, "have": None, **more})
+        projects.put(self.store, id, project, "job", {
+            "chat": chat, "state": "line", "team": 0, "sum": False, "task": "", "before": 0, "since": now, "turn": 0,
+            "at": now, "after": 0, "tries": 0, "held": False, "need": 1, "have": None, **more})
         self.given.add(id)
 
     def _set(self, job: dict, **new) -> None:
-        with self.store.lock:
-            if found := projects.item(self.store, job["id"]):
-                projects.put(self.store, job["id"], job["project"], "job", {**projects._data(found), **new})
+        projects.update(self.store, job["id"], **new)
         job.update(new)
 
     def _turns(self, chat: str) -> list[dict]:
@@ -330,9 +345,9 @@ class Team:
             self._notify(p, "yes", p["name"])
         self.wake()
 
-    def _put(self, chat: str, title: str, text: str, pages: list[str]) -> float:
-        """A question from the main chat, waiting in the chat it is for. Returns its "ts"."""
-        turn = {**self.api._new_turn(text, None), "by": "main", "waits": True, **({"pages": pages} if pages else {})}
+    def _put(self, chat: str, title: str, text: str, pages=(), by: str = "main") -> float:
+        """A question that nobody has just typed, waiting in the chat it is for. Returns its "ts"."""
+        turn = {**self.api._new_turn(text, None), "by": by, "waits": True, **({"pages": pages} if pages else {})}
         self.api._save_turn(chat, title, turn)
         return turn["ts"]
 
@@ -365,14 +380,66 @@ class Team:
             self.wake()
 
     def waiting(self, chat: str) -> dict | None:
-        """The question that waits in this chat. When the user writes something there, it goes along, and the work begins."""
+        """The question that waits in this chat. When the user writes something there, it goes along, and the work begins.
+        Not in the main chat, where they may write about anything."""
         with self.store.lock:
-            return next((t for t in self._turns(chat) if t.get("waits")), None) if self.jobs(chat=chat) else None
+            job = next(iter(self.jobs(chat=chat)), None)
+            if not job or projects.get(self.store, job["project"])["main"] == chat:
+                return None
+            return next((t for t in self._turns(chat) if t.get("waits")), None)
 
     def began(self, chat: str, was: float, ts: float) -> None:
         """The question from `was` is being answered now, as the one from `ts`."""
         for job in self.jobs(chat=chat, turn=was):
             self._set(job, state="run", turn=ts, held=False)
+
+    # ---- what is to be done at a set time
+    def _due(self) -> float | None:
+        """Begins it when its time has come. What was missed because the app was closed is made up for, once. What came
+        up while the project was paused is not."""
+        tasks = projects.items(self.store, kind="task") if self.all else []
+        now, wait = time.time(), HOUR
+        for task in tasks:
+            project, open_ = projects.get(self.store, task["project"]), self.jobs(task["project"], task=task["id"])
+            at = projects.due(task, min(task["last"], now)) if task["on"] else 0
+            if not at or at > now:
+                wait = min(wait, at - now if at else HOUR)
+            elif project["paused"] or project["archived"] or open_:
+                projects.update(self.store, task["id"], last=now)
+                if open_ and open_[0]["state"] == "yes":
+                    self._notify(project, "yes", project["name"])
+            elif game_in_front() or not self._reachable():
+                wait = min(wait, LOOK / 5)
+            else:
+                self.run_task(task)
+        return wait if tasks else None
+
+    def _reachable(self) -> bool:
+        """Is there an AI that could answer in a project?"""
+        account = self.api._me_real()
+        return bool(account["own_key"]) if "own_key" in account else (
+            paused.available(account) is not None and "projects" in (account.get("features") or []))
+
+    def run_task(self, task: dict) -> str:
+        """Once, as soon as it is its turn. Returns the chat it is done in."""
+        with self.store.lock:
+            project, now = projects.get(self.store, task["project"]), time.time()
+            if job := next(iter(self.jobs(project["id"], task=task["id"])), None):
+                return job["chat"]             # that is still open
+            chat = project["main"] if task["chat"] else projects.new_id()
+            turn = self._put(chat, f"{datetime.now():%m-%d} {' '.join(task['text'].split())}"[:80], task["text"], by="task")
+            if chat != project["main"]:
+                projects.put(self.store, chat, project["id"], "chat", {"seen": time.time()})
+            self._add(project["id"], chat, turn=turn, task=task["id"], before=task.get("ran") or 0)
+            projects.update(self.store, task["id"], last=now, ran=now)
+        self.wake()
+        return chat
+
+    def _about(self, job: dict) -> list[tuple[str, str]]:
+        """What the AI should know about a question that nobody has just typed."""
+        task = projects.item(self.store, job["task"]) if job.get("task") else None
+        last = f" The last time was on {datetime.fromtimestamp(job['before']):%A, %Y-%m-%d, %H:%M}." if task and job["before"] else ""
+        return [("task", scope.SCHEDULED.format(when=projects.rhythm(task), last=last))] if task else []
 
     # ---- what the user does
     def allow(self, project: str, chats: list[str]) -> None:
@@ -384,12 +451,13 @@ class Team:
     def cancel(self, project: str, chats: list[str]) -> None:
         """What hasn't begun yet doesn't. A chat that was only made for it goes, too."""
         with self.store.lock:
+            main = (projects.get(self.store, project) or {}).get("main")
             for job in self.jobs(project):
                 if job["chat"] in chats and job["state"] in ("yes", "line", "points"):
                     rest = [t for t in self._turns(job["chat"]) if not t.get("waits")]
                     self._keep(job["chat"], rest)
                     self._end(job)
-                    if not rest:
+                    if not rest and job["chat"] != main:
                         self.api.chat_delete({"id": job["chat"]})
         self.wake()
 
@@ -433,7 +501,7 @@ class Team:
             for job in self.jobs():
                 turn = next((t for t in self._turns(job["chat"]) if t["ts"] == job["turn"]), {})
                 if turn.get("paused"):
-                    if not job["team"]:
+                    if not job["team"] and not job.get("task"):
                         self._end(job)         # the user's own question: the chat says that it can't go on
                         continue
                     state = job["state"]
@@ -500,7 +568,9 @@ class Team:
         return True
 
     def _name(self, job: dict, project: dict) -> str:
-        return project["name"] if job["chat"] == project["main"] else self._title(job["chat"])
+        if job["chat"] != project["main"]:
+            return self._title(job["chat"])
+        return project["name"] if job["sum"] else f"{project['name']} · {MAIN.get(self.api._settings().ui_lang, MAIN['en'])}"
 
     def _report(self, job: dict, project: dict, turn: dict, *, failed: bool = False) -> None:
         """The main chat hears of it. While that one is answering something, this waits: then it is looked at again."""
@@ -515,8 +585,10 @@ class Team:
                     **self.api._new_turn("", None), "answer": said, **({"error": turn["error"]} if failed else {}),
                     "from": {**about, **({"asks": True} if asks_ else {}), **({"failed": True} if failed else {})}})
         projects.note(self.store, chat, asks=asks_, failed=failed, told=job["team"] and not job["sum"])
-        self._notify(project, "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done", self._name(job, project), said, chat)
-        if asks_:
+        kind = "failed" if failed else "ask" if asks_ else "sum" if job["sum"] else "done"
+        if kind != "done" or not turn.get("team"):       # else it has only given the work to others
+            self._notify(project, kind, self._name(job, project), said, chat)
+        if asks_ and job["team"]:              # somebody waits for what comes of the user's reply
             self._set(job, state="ask", turn=turn["ts"], tries=0)
         else:
             self._end(job)
@@ -572,7 +644,7 @@ class Team:
             project = projects.get(self.store, job["project"])
             if job["state"] != "line" or not project or project["paused"]:
                 continue
-            if now - job["at"] > STALE:        # the computer was off, or asleep
+            if now - job["at"] > STALE and not job.get("task"):         # the computer was off, or asleep
                 self._set(job, state="yes")
                 self._notify(project, "yes", project["name"])
             elif job["after"] > now:
@@ -622,7 +694,7 @@ class Team:
                 self._set(job, state="run", turn=turn["ts"])
                 work = self.api._begin(job["chat"], turn, question=question, notes=notes, **more)
             else:
-                work = self.api._begin(job["chat"], turn, **more)       # which says so: began()
+                work = self.api._begin(job["chat"], turn, notes=self._about(job), **more)       # which says so: began()
         self.go(work)
 
     # ---- the corner of the screen

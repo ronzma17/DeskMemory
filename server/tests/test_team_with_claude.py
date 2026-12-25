@@ -171,6 +171,32 @@ def test_with_few_credits_left_they_wait_for_each_other(team, monkeypatch):
     assert turns(team, team.main)[-1]["sum"] and team.team.jobs() == [] and spent(team) <= plan["points"]
 
 
+@pytest.mark.parametrize("plan, model, most", [("max", OPUS, 110), ("pro", SONNET, 55)])
+def test_scheduled_tasks(team, monkeypatch, plan, model, most):
+    """Every day at eight, one in a new chat and one in the main chat."""
+    monkeypatch.setattr("deskmemory.team.game_in_front", lambda: False)
+    team.plan(plan)
+    new, main = (projects.set_task(team.store, team.fair["id"], {"text": text, "chat": chat, "every": "day", "at": "08:00"})
+                 for text, chat in (("第6题：看看有没有新的报价单，查2次报价。", ""), ("第7题：列出还没定的事。", team.main)))
+    assert team.settle() == []
+    for day in (1, 2):
+        team.clock.now += 86400
+        before, log = spent(team), team.settle()
+        assert len(log) == 4 and all(not x["dropped"] and x["model"] == model for x in log)
+        chat = next(x["id"] for x in team.chat_list()["chats"] if x["id"] != team.main)
+        points = [turns(team, x)[-1]["points"] for x in (chat, team.main)]
+        assert spent(team) - before == sum(points) and points[0] < most and points[1] < most / 4
+        for entry in (log[0], log[3]):
+            assert RULES in system(entry)[1] and words(entry).count(scope.TIMED) == 1 and "every day at 08:00" in words(entry)
+            assert ("The last time was on" in words(entry)) == (day == 2)
+        assert log[0]["messages"][0]["content"][0]["text"].startswith("第6题") and len(log[0]["messages"]) == 1      # knows nothing of yesterday
+        assert words(log[3]).count("第7题") == day
+    assert len(team.chat_list()["chats"]) == 3 and team.team.jobs() == []
+    team.projects_set({"op": "run", "id": team.fair["id"], "item": main})
+    entry, = team.settle()
+    assert not entry["dropped"] and read_again(entry) < 1500          # soon after, it is read from the cache
+
+
 def test_a_server_that_does_not_know_it(team, monkeypatch):
     monkeypatch.setenv("RELAY_TEAM", "0")
     out = team.say("第1题，查1次", chat=team.main, project=team.fair["id"])
