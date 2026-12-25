@@ -1,12 +1,13 @@
 """Bringing in what another AI remembers. Made-up content only."""
 import json
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from deskmemory import importing, memories, merge, recall, web
+from deskmemory import importing, memories, merge, outside, recall, web
 from deskmemory.store import Store
 
 NOW = datetime(2026, 12, 23, 10, 0)
@@ -164,3 +165,74 @@ def test_an_older_history_gets_the_table_and_two_computers_merge(tmp_path):
     merge.merge(src, b, dst, a)
     assert sorted(x["text"] for x in memories.rows(dst)) == ["Has a cat", "Speaks Spanish"]
     dst.close(), src.close()
+
+
+# ---- the offer to import, once a new user has closed its window: it goes on in the little speaker ----
+DAY = 86400
+
+
+class Offer:
+    def __init__(self, api):
+        self.api, self.now = api, time.time()
+
+    def do(self, op, **body):
+        return self.api.notice_op({"op": op, **body})
+
+    def shown(self):
+        return [x for x in self.api.notices()["items"] if x["kind"] == "bring"]
+
+    def after(self, days):
+        self.now += days * DAY
+        return self.shown()
+
+
+@pytest.fixture
+def offer(store, tmp_path, monkeypatch):
+    it = Offer(web.Api(store, tmp_path))
+    monkeypatch.setattr(time, "time", lambda: it.now)
+    it.do("add", kind="bring")
+    return it
+
+
+def test_the_offer_stays_until_not_now_and_comes_back_once(offer):
+    first, = offer.shown()
+    assert not first["read"] and offer.api.notices()["unread"] == 1
+    offer.do("popped", ids=[first["id"]])                                   # its bubble was there: never again, but the dot stays
+    assert offer.shown()[0]["popped"] and offer.api.notices()["unread"] == 1
+    offer.do("read", all=True)
+    assert [x["id"] for x in offer.after(6)] == [first["id"]] and offer.api.notices()["unread"] == 0
+    offer.do("later")
+    assert offer.shown() == [] == offer.after(6.9)
+    again, = offer.after(.2)                                                # a week after "Not now"
+    assert again["id"] != first["id"] and not again["read"] and "popped" not in again
+    assert [x["id"] for x in offer.after(40)] == [again["id"]]              # also for someone who rarely opens the window
+    offer.do("later")
+    assert offer.shown() == [] == offer.after(60)
+
+
+def test_the_second_time_takes_the_place_of_the_first(offer):
+    offer.do("read", all=True)
+    offer.now += DAY
+    offer.do("add", kind="weekly", args=["2026-12-21"])
+    again, = offer.after(6.1)
+    assert not again["read"] and [x["kind"] for x in offer.api.notices()["items"]] == ["bring", "weekly"]
+    offer.do("later")
+    assert offer.shown() == [] == offer.after(8)
+
+
+def test_no_offer_once_something_was_imported(offer):
+    done = offer.api.import_data({"action": "memories", "source": "claude", "items": [{"text": "Has a cat", "kind": "me"}]})
+    assert offer.shown() == []
+    offer.api.import_data({"action": "undo", "import_id": done["import_id"]})
+    assert offer.shown() == [] == offer.after(8)                            # they know where it is
+    offer.do("add", kind="bring")
+    assert len(offer.shown()) == 1
+    offer.api.store.set_meta(outside.CONNECTED, json.dumps({"apple": {"since": 1}}))
+    assert offer.shown() == []
+
+
+def test_the_offer_waits_while_an_import_runs(offer):
+    offer.api._outside = {"source": "microsoft", "running": True, "state": ""}
+    assert offer.shown() == [] and offer.api.notices()["unread"] == 0
+    offer.api._outside = {"source": "microsoft", "running": False, "state": "denied"}
+    assert len(offer.shown()) == 1
