@@ -227,9 +227,9 @@ def relay_post(data_dir: Path, path: str, body: dict | None) -> dict:
         # Chinese character would put a valid 4,000-character message over it.
         data = None if body is None else json.dumps(body, ensure_ascii=path != "/v1/report").encode("utf-8")
         req = urllib.request.Request(url, data=data, headers=headers, method="GET" if body is None else "POST")
-        # A plan change verifies the subscription, gets a quote and may also
-        # wait for the payment provider. Never replay a timed-out confirmation.
-        with urllib.request.urlopen(req, timeout=60 if path == "/v1/billing/switch" else 20) as r:
+        # A plan change verifies the subscription, gets a quote and may also wait for the payment
+        # provider, and so may automatic reload. Never replay a timed-out confirmation.
+        with urllib.request.urlopen(req, timeout=60 if path in ("/v1/billing/switch", "/v1/billing/reload") else 20) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:

@@ -691,6 +691,10 @@
   .pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
           background: var(--panel); cursor: pointer; font: inherit; color: inherit; text-align: left; }
   .pack:hover { box-shadow: 2px 2px 0 var(--hard); } .pack b { font-size: 15px; } .pack span { color: var(--muted); font-size: 12.5px; }
+  .reload { margin-top: 12px; padding: 10px 12px; border: 1.5px dashed var(--dash); border-radius: 10px; line-height: 1.55; }
+  .reload .secrow { padding: 0; } .reload .small { margin-top: 6px; } .reload .linkbtn, .reloadLine { margin-top: 6px; }
+  .reloadAgree { display: flex; align-items: flex-start; gap: 10px; padding-top: 12px; font-size: 13px; line-height: 1.6; cursor: pointer; }
+  .reloadAgree input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: #8255BC; } #rlNow { margin: 10px 0 0; font-weight: 650; color: var(--ink); } #rlNow:empty { display: none; }
   #usage.full { border-color: #C2410C; }
   #usage .ubar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
   #usage .ubar i { display: block; height: 100%; background: linear-gradient(90deg, #F28AAA, #B57BFF, #5AA9FF); }
@@ -7951,6 +7955,7 @@ async function answered(cid, mine, wait, { next, ...turn }, { owner, preview, u 
   // Report a switch to an existing pack even if it still has plenty of points.
   await loadMe(true);
   const after = usageState();
+  if (owner === me?.user && preview === me?.preview && reloadNews(u, after)) return;
   if (owner === me?.user && u?.planLeft && !after?.planLeft && after?.credits && !u.comped) {
     const n = after.credits.toLocaleString();
     toast(localPrice(`Now using purchased Credits (${n} left).`,
@@ -12815,7 +12820,7 @@ function usageState() {
   if (!me?.signed_in || me.ai === false || (!me.points_limit && !creditsOnly(me))) return null;
   const used = me.points_used || 0, lim = me.points_limit || 0, credits = me.credits || 0;
   const pct = lim ? Math.min(100, Math.floor(100 * used / lim)) : 0;
-  return { used, lim, left: Math.max(0, lim - used) + credits, planLeft: Math.max(0, lim - used), credits, pct, gift: me.per === "gift", back: when(me.resets_at), comped: me.why === "comped" };
+  return { used, lim, left: Math.max(0, lim - used) + credits, planLeft: Math.max(0, lim - used), credits, pct, gift: me.per === "gift", back: when(me.resets_at), comped: me.why === "comped", reload: me.reload };
 }
 // Plan Credits come for a week, for two weeks or, on the biggest Max and for older subscriptions, for a month.
 const limitName = () => me?.per !== "month" ? "" : me.points_days === 7 ? localPrice("Weekly limit", "每周限额", "每週限額")
@@ -12841,7 +12846,7 @@ function usagePacks() {
   if (!canTopUp(u)) return openSettings("sub");
   $("modalBody").innerHTML = `<div class="upsell"><h2>${t("credT")}</h2>
     <p>${esc(usageDate(u))}</p>${u.credits ? `<p>${t("credBal", u.credits.toLocaleString())}</p>` : ""}
-    ${packsHtml()}<p class="meta">${t("credPitch")} ${t("credForever")}</p>
+    ${packsHtml()}${reloadLine()}<p class="meta">${t("credPitch")} ${t("credForever")}</p>
     <div class="row cbrow"><button class="btn" id="usageLater">${t("upLater")}</button></div></div>`;
   $("modal").classList.add("on");
   $("usageLater").onclick = () => $("modal").classList.remove("on");
@@ -12968,7 +12973,7 @@ function outOfPoints() {                 // before asking with nothing left, or 
   $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${statusArt(32)}${t("outT")}</div>
     <p style="line-height:1.7;margin:10px 0 0">${u && u.gift ? t("outGift") + " " + diaryGiftLine() : u ? esc(usageDate(u)) : ""}</p>
     <p class="meta" style="line-height:1.7;margin:8px 0 0">${t("outTips")}</p>
-    ${canTopUp(u) ? `<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}<div class="credbig sm">♾ ${t("credForever")}</div>` : ""}
+    ${canTopUp(u) ? `<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}${reloadLine()}<div class="credbig sm">♾ ${t("credForever")}</div>` : ""}
     ${me && me.plan === "pro" && billing.max_checkout ? `<div class="meta" style="margin-top:10px">${t("outMax", maxTimes())} <button class="linkbtn" id="outMax">${t("toMax")}</button></div>` : ""}
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
       ${u && u.gift ? `<button class="btn" id="outOk">${t("upLater")}</button><button class="btn dark" id="outGo">${t("comparePlans")}</button>` : `<button class="btn dark" id="outOk">${t("outOk")}</button>`}</div></div>`;
@@ -13033,6 +13038,159 @@ function packsHtml() {
 }
 function wirePacks() {
   document.querySelectorAll("[data-pack]").forEach(b => b.onclick = () => startBuy("pack:" + b.dataset.pack));
+  if ($("reloadGo")) $("reloadGo").onclick = e => changeBilling(e.currentTarget, startReload);
+}
+// ---- automatic reload of Credits (12-24), like ChatGPT's --------------
+// Whenever few Credits are left, the server buys the pack a member chose, 40% cheaper. Here they choose and agree,
+// see what it did, and turn it off again.
+const reloadName = () => localPrice("Automatic reload","自动加购点数","自動加購點數");
+const reloadOffered = () => paidPlan(me) && !!me.reload && !!billing.reload?.packs?.length;
+const usd = cents => "$" + (cents / 100).toLocaleString("en-US", {minimumFractionDigits:cents % 100 ? 2 : 0});
+const points = n => n.toLocaleString(LOCALE[LANG]);
+const reloadPitch = () => localPrice("Buys more Credits at 40% off when few are left.", "点数快用完时自动加购，享六折。", "點數快用完時自動加購，享六折。");
+function reloadEnded(why) {
+  if (why === "declined") return localPrice(
+    "It went off because a payment didn’t go through. Check your payment method in Manage subscription, then turn it on again.",
+    "因为付款没有成功，已自动关闭。请先在「管理订阅」里检查付款方式，再重新开启。",
+    "因為付款沒有成功，已自動關閉。請先在「管理訂閱」裡檢查付款方式，再重新開啟。");
+  if (why === "canceled") return localPrice("It went off because renewal was canceled.", "取消续费时已一起关闭。", "取消續訂時已一起關閉。");
+  if (why === "dispute") return localPrice("It went off because of a payment dispute.", "因付款争议已关闭。", "因付款爭議已關閉。");
+  return "";
+}
+// The switch below the packs. When it is on: what it buys and when, and what this month has cost.
+function reloadHtml() {
+  const r = me?.reload;
+  if (!reloadOffered() || (me.pack_review && !r.on)) return "";
+  const lines = r.on ? [localPrice(
+    `Buys ${points(r.points)} Credits for ${usd(r.cents)} when fewer than ${points(r.below)} are left, or too few for an answer.`,
+    `剩余点数少于 ${points(r.below)} 点，或不够完成一个回答时，花 ${usd(r.cents)} 加购 ${points(r.points)} 点。`,
+    `剩餘點數少於 ${points(r.below)} 點，或不夠完成一個回答時，花 ${usd(r.cents)} 加購 ${points(r.points)} 點。`)]
+    : [reloadPitch()];
+  const small = [];
+  if (r.on) small.push(localPrice(`${usd(r.spent)} of ${usd(r.cap)} spent this month.`, `本月已花 ${usd(r.spent)}，上限 ${usd(r.cap)}。`)
+    + (r.last ? localPrice(` Last purchase: ${when(r.last.at)}.`, `上次加购：${when(r.last.at)}。`, `上次加購：${when(r.last.at)}。`) : ""));
+  if (r.full) small.push(reloadFull(r));
+  if (reloadEnded(r.off)) small.push(reloadEnded(r.off));
+  return `<div class="reload"><div class="secrow"><div class="secmain"><b id="reloadT">${reloadName()}</b>
+      ${lines.map(x => `<div class="meta">${esc(x)}</div>`).join("")}</div>
+      <label class="tg"><input type="checkbox" id="subReload" aria-labelledby="reloadT" ${r.on ? "checked" : ""}>${TG}</label></div>
+    ${small.map(x => `<div class="small"${r.full || r.off ? ` role="status"` : ""}>${esc(x)}</div>`).join("")}
+    ${r.on ? `<button class="linkbtn" id="subReloadEdit">${localPrice("Change", "修改")}</button>` : ""}</div>`;
+}
+function reloadFull(r) {
+  const from = new Date(r.month_ends * 1000).toLocaleDateString(LOCALE[LANG], {month:"short", day:"numeric", timeZone:"UTC"});
+  return localPrice(`Automatic reload has reached its limit of ${usd(r.cap)} a month. It goes on from ${from} (UTC).`,
+    `自动加购已到每月上限 ${usd(r.cap)}，${from}（UTC）起继续。`, `自動加購已到每月上限 ${usd(r.cap)}，${from}（UTC）起繼續。`);
+}
+// In the windows that sell packs: one line on the cheaper way, or why it didn't buy one
+function reloadLine() {
+  if (!reloadOffered() || me.pack_review || (me.reload.on && !me.reload.full)) return "";
+  return `<p class="meta reloadLine">${me.reload.full ? esc(reloadFull(me.reload)) + " " : ""}<button class="linkbtn" id="reloadGo">${me.reload.full
+    ? localPrice("Change", "修改") : localPrice("Turn on automatic reload and pay 40% less", "开启自动加购，享六折", "開啟自動加購，享六折")}</button></p>`;
+}
+// Choose the minimum, the pack and the most to spend, and agree to exactly that. Resolves the choice, or null.
+function reloadBox() {
+  const offer = billing.reload, was = me.reload, left = usageState()?.left ?? 0;
+  const option = (value, text, on) => `<option value="${value}" ${on ? "selected" : ""}>${esc(text)}</option>`;
+  const row = (id, name, note) => `<div class="kprow"><div><label for="${id}"><b>${name}</b></label>
+    <div class="meta" id="${id}Note">${note}</div></div><select id="${id}" class="spsel"></select></div>`;
+  return new Promise(done => {
+    $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 8px">${reloadName()}</h1>
+      <p class="meta" style="margin:0 0 6px">${reloadPitch()}</p>
+      ${row("rlBelow", localPrice("Minimum balance", "最低余额", "最低餘額"), localPrice("Buys when plan and purchased Credits together are below it",
+        "套餐和加购点数合计，少于它就加购", "方案和加購點數合計，少於它就加購"))}
+      ${row("rlPack", localPrice("Buy each time", "每次加购", "每次加購"), "")}
+      ${row("rlCap", localPrice("Monthly limit", "每月上限"), "")}
+      <label class="reloadAgree"><input type="checkbox" id="rlAgree"><span id="rlTerms"></span></label>
+      <div class="arl">${localPrice("Purchased Credits never expire. More in the", "加购点数永久有效。详见", "加購點數永久有效。詳見")}
+        <a class="sbtn" href="${SITE}/terms.html" target="_blank" rel="noopener">${t("termsL")}</a></div>
+      <p class="meta" id="rlNow" role="status"></p>
+      <div class="row cbrow"><button class="btn" id="rlNo">${t("cancel")}</button><button class="btn dark" id="rlYes" disabled></button></div>`;
+    $("modal").classList.add("on", "top");
+    let below = was.below || 500, times = was.cents ? was.cap / was.cents : 5;
+    let pack = offer.packs.find(p => p.points === was.points) || offer.packs[0];
+    $("rlPack").innerHTML = offer.packs.map(p => option(p.points, localPrice(`${points(p.points)} Credits for ${p.price}`,
+      `${points(p.points)} 点 · ${p.price}`, `${points(p.points)} 點 · ${p.price}`), p === pack)).join("");
+    const draw = () => {
+      const minimums = offer.below.filter(n => n <= pack.points);
+      if (!minimums.includes(below)) below = minimums.at(-1);
+      if (!offer.times.includes(times)) times = offer.times[0];
+      $("rlBelow").innerHTML = minimums.map(n => option(n, t("credPack", points(n)), n === below)).join("");
+      $("rlCap").innerHTML = offer.times.map(n => option(n, usd(pack.cents * n), n === times)).join("");
+      $("rlPackNote").textContent = localPrice(`Usually ${pack.usual}`, `平时 ${pack.usual}`, `平時 ${pack.usual}`);
+      $("rlCapNote").textContent = localPrice(`Per calendar month (UTC), ${times === 1 ? "one purchase" : `up to ${times} purchases`}`,
+        `按自然月（UTC）算，最多 ${times} 次`);
+      $("rlTerms").textContent = localPrice(
+        `I agree that DeskMemory charges ${pack.price} to the payment method of my subscription whenever I have fewer than ${points(below)} Credits left, or too few for an answer. That is ${usd(pack.cents * times)} at most in a calendar month, and goes on until I turn it off here or my renewal is canceled.`,
+        `我同意：剩余点数少于 ${points(below)} 点，或不够完成一个回答时，DeskMemory 从我订阅使用的付款方式扣 ${pack.price}，每个自然月最多 ${usd(pack.cents * times)}，直到我在这里关闭，或取消续费。`,
+        `我同意：剩餘點數少於 ${points(below)} 點，或不夠完成一個回答時，DeskMemory 從我訂閱使用的付款方式扣 ${pack.price}，每個自然月最多 ${usd(pack.cents * times)}，直到我在這裡關閉，或取消續訂。`);
+      const low = left < below, room = was.spent + pack.cents <= pack.cents * times, buys = low && room;
+      $("rlNow").textContent = !low ? "" : room ? localPrice(`You have ${points(left)} Credits left, so the first purchase happens right away.`,
+        `你现在剩 ${points(left)} 点，开启后会马上加购一次。`, `你現在剩 ${points(left)} 點，開啟後會馬上加購一次。`)
+        : localPrice(`You already spent ${usd(was.spent)} this month, so nothing more is bought until next month.`,
+          `本月已花 ${usd(was.spent)}，下个月才会再加购。`, `本月已花 ${usd(was.spent)}，下個月才會再加購。`);
+      $("rlYes").textContent = was.on ? buys ? localPrice(`Save and pay ${pack.price}`, `保存并付款 ${pack.price}`, `儲存並付款 ${pack.price}`) : t("save")
+        : buys ? localPrice(`Turn on and pay ${pack.price}`, `开启并付款 ${pack.price}`, `開啟並付款 ${pack.price}`) : localPrice("Turn on", "开启", "開啟");
+      $("rlAgree").checked = false; $("rlYes").disabled = true;            // agreed to other terms than these
+    };
+    draw();
+    $("rlPack").onchange = e => { pack = offer.packs.find(p => p.points === +e.target.value); draw(); };
+    $("rlBelow").onchange = e => { below = +e.target.value; draw(); };
+    $("rlCap").onchange = e => { times = +e.target.value; draw(); };
+    $("rlAgree").onchange = e => { $("rlYes").disabled = !e.target.checked; };
+    let ended = false;
+    const end = choice => { if (ended) return; ended = true; obs.disconnect(); $("modal").classList.remove("on", "top"); done(choice); };
+    const obs = new MutationObserver(() => { if (!$("modal").classList.contains("on")) end(null); });
+    obs.observe($("modal"), {attributes:true, attributeFilter:["class"]});
+    $("rlNo").onclick = () => end(null);
+    $("rlYes").onclick = () => { if ($("rlAgree").checked) end({points:pack.points, cents:pack.cents, below, cap:pack.cents * times, agreed:true}); };
+    $("rlBelow").focus({preventScroll:true});
+  });
+}
+function reloadProblem(result) {
+  if (result.need === "card") return localPrice(
+    "Automatic reload needs a card as the payment method of your subscription. You can change it in Manage subscription.",
+    "自动加购需要用银行卡支付订阅。可在「管理订阅」里更换付款方式。", "自動加購需要用銀行卡支付訂閱。可在「管理訂閱」裡更換付款方式。");
+  if (result.need === "payment") return localPrice("Check your last payment in Manage subscription first.",
+    "请先在「管理订阅」里检查上一次付款。", "請先在「管理訂閱」裡檢查上一次付款。");
+  if (result.need === "choice") return localPrice("The prices have changed. Please choose again.", "价格已更新，请重新选择。", "價格已更新，請重新選擇。");
+  if (result.need === "plan") return localPrice("Automatic reload needs an active Pro or Max subscription.",
+    "自动加购需要有效的 Pro 或 Max 订阅。", "自動加購需要有效的 Pro 或 Max 訂閱。");
+  return "";
+}
+const reloadBought = last => localPrice(`Automatic reload bought ${points(last.points)} Credits for ${usd(last.cents)}.`,
+  `已自动加购 ${points(last.points)} 点，付款 ${usd(last.cents)}。`, `已自動加購 ${points(last.points)} 點，付款 ${usd(last.cents)}。`);
+async function startReload(mine) {
+  const config = await api("/api/billing").catch(() => null);              // the choices and prices of today
+  if (!mine()) return;
+  if (config?.maintenance) return showMaintenance(config.maintenance.detail);
+  if (config && Object.keys(config).length) billing = config;
+  if (!reloadOffered()) return toast(t("tryLater"));
+  const choice = await reloadBox();
+  if (choice && mine()) await sendReload(mine, {...choice, on:true, lang:LANG});
+}
+const stopReload = mine => sendReload(mine, {on:false});
+async function sendReload(mine, choice) {
+  const last = me.reload?.last, result = await api("/api/billing/reload", choice).catch(() => null);
+  if (!mine()) return;
+  if (result?.error === "preview") return toast(localPrice("This is a preview. Nothing was changed.", "这是预览，没有更改任何内容。", "這是預覽，沒有變更任何內容。"));
+  if (result?.error && reloadProblem(result)) return billingProblem(reloadProblem(result));
+  if (!result?.reload || !!result.reload.on !== choice.on && !result.reload.off) throw new Error("Unconfirmed change");
+  updateSubscriber({...me, reload:result.reload, credits:result.credits});
+  const now = result.reload, off = reloadEnded(now.off);
+  if (choice.on && off) return billingProblem(off);
+  if (now.last && now.last.at !== last?.at) toast(reloadBought(now.last));
+  else toast(now.on ? localPrice("Automatic reload is on", "已开启自动加购点数", "已開啟自動加購點數")
+    : localPrice("Automatic reload is off", "已关闭自动加购点数", "已關閉自動加購點數"));
+}
+// What it did while a question was answered: true if there was something to say
+function reloadNews(before, after) {
+  const was = before?.reload, now = after?.reload;
+  if (!was || !now) return false;
+  const text = now.last && now.last.at !== was.last?.at ? reloadBought(now.last)
+    : was.on && now.off === "declined" ? `${reloadName()}${localPrice(": ", "：")}${reloadEnded(now.off)}` : "";
+  if (text) toast(text);
+  return !!text;
 }
 // 12-11: every Upgrade and points button is live. Signed out: sign in first, and the payment
 // carries on right after (leaveAuth). No payment link from the server yet: say it opens soon.
@@ -15668,7 +15826,7 @@ function creditsCard() {
   return `<div class="card credcard"><h2>${title}</h2>
     <div class="meta">${t(buy ? "credPitch" : "credNone")}</div>
     ${me?.signed_in && me.credits ? `<div style="font-weight:600;margin-top:8px">${t("credBal", me.credits.toLocaleString())}</div>` : ""}
-    ${buy ? packsHtml() : ""}
+    ${buy ? packsHtml() + reloadHtml() : ""}
     <div class="credbig sm">♾ ${t("credForever")}</div>
     <div class="arl">${t("credNote")}</div></div>`;
 }
@@ -15729,7 +15887,7 @@ function subscriptionHtml() {
 // One in-flight change per window. Discard reads started before a change or account switch.
 function lockBilling() {
   if (page !== "set:sub" || !billingAction) return;
-  for (const b of $("main").querySelectorAll("[id^=sub]:is(button),[data-cycle],[data-pack]")) b.disabled = true;
+  for (const b of $("main").querySelectorAll("[id^=sub]:is(button,input),[data-cycle],[data-pack]")) b.disabled = true;
 }
 function billingProblem(text) {
   billingIssue = {owner:billingOwner(), text};
@@ -15928,13 +16086,19 @@ function wireSub() {
   };
   bind("subManage",portal);
   bind("subBillingPortal",portal);
+  bind("subReloadEdit", startReload);
+  const auto = $("subReload");
+  // The switch moves once the server has confirmed it
+  if (auto) auto.onclick = e => { e.preventDefault(); changeBilling(auto, me.reload.on ? stopReload : startReload); };
   bind("subStop", async mine => {
-    const answer = await confirmBox(t("stopRenew"),t("stopRenewBody"),t("stopRenew"),{survey:true,cancel:t("back")});
+    const body = t("stopRenewBody") + (me.reload?.on ? localPrice(" Automatic reload of Credits turns off too.",
+      "自动加购点数也会一起关闭。", "自動加購點數也會一起關閉。") : "");
+    const answer = await confirmBox(t("stopRenew"),body,t("stopRenew"),{survey:true,cancel:t("back")});
     if (!answer || !mine()) return;
     const r = await api("/api/billing/stop", answer).catch(() => null);
     if (!mine()) return;
     if (!r?.cancels) return billingProblem(t("stopFailed"));
-    me = {...me,cancels:true};
+    me = {...me,cancels:true,...(me.reload?.on ? {reload:{...me.reload,on:false,full:false,off:"canceled"}} : {})};
     toast(t("stopDone"));
   });
   for (const id of ["subMaxPortal", "subToSize"]) bind(id, mine => switchPlan(mine, planKey("max", annualPlans, maxSize().id)));

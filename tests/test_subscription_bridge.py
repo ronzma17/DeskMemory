@@ -112,6 +112,41 @@ def test_unavailable_balance_is_not_zero(api, response):
         assert result == response
 
 
+AGREED = {"points": 2000, "cents": 300, "below": 500, "cap": 1500, "agreed": True, "lang": "en"}
+
+
+@pytest.mark.parametrize("sent, passed", [
+    ({**AGREED, "on": True, "customer": "other"}, {"on": True, **AGREED}), ({**AGREED, "on": "yes"}, {"on": False}),
+    ({"on": False}, {"on": False}), ({}, {"on": False})])
+def test_automatic_reload_passes_on_what_was_agreed(api, sent, passed):
+    request = object.__new__(web.make_handler(api, "local", 8765))
+    data = json.dumps(sent).encode()
+    request.path = "/api/billing/reload"
+    request.headers = {"Host": "localhost:8765", "X-Token": "local", "Content-Length": str(len(data))}
+    request.rfile = io.BytesIO(data)
+    request._json = Mock()
+    api._me = (0, b"", {})
+    api._relay_post.return_value = {"reload": {"on": True}, "credits": 2000}
+    request.do_POST()
+    api._relay_post.assert_called_once_with("/v1/billing/reload", passed)
+    request._json.assert_called_once_with(api._relay_post.return_value)
+    assert api._me is None                        # the balance may be another one now
+
+
+def test_the_page_gets_the_state_of_automatic_reload(api, monkeypatch):
+    account = {"user": "test@example.invalid", "plan": "pro", "why": "paid", "admin": True}
+    for given, shown in (({"on": True, "spent": 300}, {"on": True, "spent": 300}), (None, None), ("on", None)):
+        monkeypatch.setattr(ask.RelayProvider, "me", lambda *_: {**account, "reload": given})
+        assert api.me(fresh=True)["reload"] == shown
+    # View as shows it without touching the account
+    for state, on in (("pro", False), ("credits", True), ("cancel", False), ("max", False)):
+        assert api.set_preview({"state": state})["reload"]["on"] is on
+    assert api.billing_reload({**AGREED, "on": True}) == api.billing_reload({"on": False}) == {"error": "preview"}
+    offer = api.billing()["reload"]
+    assert [p["points"] for p in offer["packs"]] == [c["points"] for c in api.billing()["credits"]]
+    api._relay_post.assert_not_called()
+
+
 def test_client_keeps_preview_and_confirmation_separate(api):
     quote = dict(preview=True, to="max_year", confirmation="signed", amount_due=106000, currency="usd")
     api._me = (0, b"", {})

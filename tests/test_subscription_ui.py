@@ -23,6 +23,7 @@ def js():
         part("const freePlan =", "// 12-09: signed out"),
         part("const LOCALE =", "let usageHidden"),
         part("function usageDate(", "function usagePacks("),
+        part("// ---- automatic reload of Credits", "// 12-11: every Upgrade and points button"),
         part("let payWait =", 'window.addEventListener("focus"'),
         part("const isPrice = ", "function openExternal("),
         part("const diaryEnded =", "function wireSub()"),
@@ -32,7 +33,8 @@ const assert = require('node:assert/strict');
 const base = {signed_in:true,user:'demo',ai:true,plan:'pro',why:'paid',credits:3000,
   points_used:0,points_limit:9000,billing_cycle:'month',billing_until:172800,plan_until:259200};
 let me={...base}, api, approve=true, openingCheckout=false;
-const billing={}, calls=[], confirmations=[], opened=[], notices=[], purchases=[];
+let billing={};
+const calls=[], confirmations=[], opened=[], notices=[], purchases=[], TG='<track>';
 const fmt = ts => new Date(ts*1000).toISOString().slice(0,10), esc = String;
 const planText = m => m.plan, faceBrain = () => '', packsHtml = () => '<packs>';
 const giftPending = () => false, giftGuest = () => false, giftText = t, promo = null;

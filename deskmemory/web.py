@@ -293,6 +293,12 @@ def _preview_me(state: str, base: dict) -> dict:
     pro = {"plan": "pro", "why": "paid", "ai": True, "per": "month", "points_days": 7, "points_limit": 2500,
            "points_used": 610, "resets_at": now + 4 * 86400, "plan_until": nxt, "diary_used": 5,
            "diary_limit": 6, "credits": 0, "cancels": False}
+    # Automatic reload of Credits: off, or on with a pack bought two days ago
+    first = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    pro["reload"] = {"on": False, "points": None, "cents": None, "below": None, "cap": None, "last": None, "spent": 0,
+                     "full": False, "off": None, "month_ends": (first + timedelta(days=32)).replace(day=1).timestamp()}
+    bought = {**pro["reload"], "on": True, "points": 8000, "cents": 1200, "below": 1000, "cap": 6000, "spent": 1200,
+              "last": {"at": now - 2 * 86400, "points": 8000, "cents": 1200}}
     states = {
         "free": {"plan": "free", "why": "free", "ai": False, "per": "month", "points_limit": 0,
                  "points_used": 0, "credits": 0, "diary_limit": 0, "plan_until": None},
@@ -306,8 +312,8 @@ def _preview_me(state: str, base: dict) -> dict:
         "pro": pro,
         "pro86": {**pro, "points_used": 2150},
         "out": {**pro, "points_used": 2500},
-        "credits": {**pro, "points_used": 2500, "credits": 2998, "credits_until": None},
-        "cancel": {**pro, "cancels": True},
+        "credits": {**pro, "points_used": 2500, "credits": 2998, "credits_until": None, "reload": bought},
+        "cancel": {**pro, "cancels": True, "reload": {**bought, "on": False, "off": "canceled"}},
         "max": {**pro, "plan": "max", "max_size": 100, "points_days": 14, "points_limit": 25000, "points_used": 5000,
                 "resets_at": now + 9 * 86400, "diary_limit": 12},
     }
@@ -1116,6 +1122,7 @@ class Api:
                 "cancels": bool(info.get("cancels")), "next_plan": info.get("next_plan"),
                 "last_upgrade": info.get("last_upgrade"),
                 "pack_review": info.get("pack_review") is True,
+                "reload": info.get("reload") if isinstance(info.get("reload"), dict) else None,
                 "billing_until": info.get("billing_until"), "payment_pending": bool(info.get("payment_pending")),
                 "pending_to": info.get("pending_to"), "payment_failed": bool(info.get("payment_failed")),
                 "dup_refund_pending": bool(info.get("dup_refund_pending")), "dup_refund": info.get("dup_refund") or 0,
@@ -1551,7 +1558,11 @@ class Api:
                    "intro": True}
             return {"price": "$16.99/month", "pro": pro, "pro_year": demo, "max_year": demo, "intro": True, "checkout": demo, "portal": demo, "max_price": "$100/month",
                     "max_checkout": demo, "max_sizes": sizes, "credits": [{"points": points, "price": price, "url": demo} for points, price in (
-                        (2000, "$5"), (8000, "$20"), (20000, "$50"), (40000, "$100"))]}
+                        (2000, "$5"), (8000, "$20"), (20000, "$50"), (40000, "$100"))],
+                    "reload": {"packs": [{"points": points, "cents": cents, "price": f"${cents // 100}", "usual": usual}
+                                         for points, cents, usual in ((2000, 300, "$5"), (8000, 1200, "$20"),
+                                                                      (20000, 3000, "$50"), (40000, 6000, "$100"))],
+                               "below": [200, 500, 1000, 2500, 5000], "times": [1, 2, 5, 10]}}
         return self._billing_real()
 
     # 12-10: one long job at a time. A restore and an account merge both build the same
@@ -2400,6 +2411,16 @@ class Api:
         result = self._relay_post("/v1/billing/switch", payload)
         if not result.get("preview"):
             self._me = None
+        return result
+
+    def billing_reload(self, body: dict) -> dict:
+        """Automatic reload of Credits: on, with exactly what the member agreed to, or off."""
+        if self._preview():
+            return {"error": "preview"}
+        on = body.get("on") is True
+        choice = {k: body.get(k) for k in ("points", "cents", "below", "cap", "agreed", "lang")} if on else {}
+        result = self._relay_post("/v1/billing/reload", {"on": on, **choice})
+        self._me = None                          # a pack may have been bought, even if the reply was lost
         return result
 
     def billing_balance(self) -> dict:
@@ -5390,6 +5411,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.billing_portal())
                 if url.path == "/api/billing/balance":
                     return self._json(api.billing_balance())
+                if url.path == "/api/billing/reload":
+                    return self._json(api.billing_reload(body))
                 if url.path == "/api/billing/switch":
                     return self._json(api.billing_switch(body))
                 if url.path == "/api/update/start":
