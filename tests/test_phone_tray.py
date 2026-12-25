@@ -89,7 +89,9 @@ def test_phone_reaches_loaded_window(monkeypatch, tmp_path, platform):
         if platform == "win32":
             sender.request("phone")
 
-    window = SimpleNamespace(events=SimpleNamespace(loaded=SimpleNamespace(wait=loaded)), run_js=calls.append)
+    window = SimpleNamespace(events=SimpleNamespace(loaded=SimpleNamespace(wait=loaded)), run_js=calls.append,
+                             restore=lambda: calls.append("restore"))
     with pytest.raises(StopIteration):
         listener.listen(window)
-    assert calls == ["ready", 'window.deskMode("phone")']
+    # on a Mac the window also comes out of the Dock; on Windows the tray has already done that
+    assert calls == ["ready", *(["restore"] if platform == "darwin" else []), 'window.deskMode("phone")']

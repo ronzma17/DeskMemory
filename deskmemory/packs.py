@@ -190,7 +190,9 @@ def as_jpeg(master: bytes, blob: bytes) -> bytes:
 
 def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=None, check=None) -> dict[str, int]:
     """One pack file from these files. Returns rel -> bytes it takes in the pack (files that
-    vanished meanwhile, deleted from the viewer, are left out)."""
+    vanished meanwhile, deleted from the viewer, are left out). 12-24: so are damaged ones. 1.0.7
+    and older can't restore a pack with one in it, and tidy could swap a good copy in Drive for it."""
+    from . import delta
     data_dir = Path(data_dir)
     done: dict[str, int] = {}
     tmp = out.with_name(out.name + ".tmp")
@@ -205,14 +207,15 @@ def build(data_dir: Path, master: bytes, rels: list[str], out: Path, progress=No
                 except FileNotFoundError:
                     continue
                 name = rel
-                if rel.startswith("shots/") and rel.lower().endswith(".dmd.enc"):
-                    # Keep the database path but make this image independent.
-                    # A missing or invalid anchor aborts the temporary pack.
-                    from . import delta
+                try:
                     raw = decrypt_bytes(master, blob)
-                    if delta.is_delta(raw):
+                    if rel.startswith("shots/") and rel.lower().endswith(".dmd.enc") and delta.is_delta(raw):
+                        # Keep the database path but make this image independent.
                         blob = encrypt_bytes(master, delta.resolve(master, data_dir / rel, raw))
-                elif _uses_small_copy(rel):
+                except delta.DAMAGED as e:
+                    print(f"[cloud] a damaged file stays out of the backup: {type(e).__name__}")
+                    continue
+                if _uses_small_copy(rel):
                     try:
                         blob, name = small_copy(master, blob), rel + ".webp"
                     except Exception:                  # odd file: send it as it is
@@ -253,10 +256,10 @@ def _pack_sizes(data_dir: Path, master: bytes, rels: list[str]) -> dict[str, int
             size = path.stat().st_size
             base = (delta.base_name(delta._read(master, path))
                     if rel.startswith("shots/") and rel.lower().endswith(".dmd.enc") else None)
-        except FileNotFoundError:
+            if base:
+                size += path.with_name(base).stat().st_size
+        except delta.DAMAGED:        # or gone meanwhile: nothing to send
             continue
-        if base:
-            size += path.with_name(base).stat().st_size
         sizes[rel] = size
     return sizes
 
@@ -419,7 +422,9 @@ def needed(data_dir: Path, master: bytes) -> dict[str, dict[str, str]]:
 
 def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, allow_text_only=False) -> dict:
     """After a v2 database snapshot is unpacked: download its packs and put the screenshots
-    back (WebP copies become JPEG again). Only an explicit recovery may skip a missing pack."""
+    back (WebP copies become JPEG again). Only an explicit recovery may skip a missing pack.
+    12-24: a file that was damaged before it went up (build sent those too, up to 1.0.7) is left
+    out. There is no better copy to wait for, and it must not cost all the others."""
     from cryptography.exceptions import InvalidTag
     data_dir = Path(data_dir)
     want = needed(data_dir, master)
@@ -434,7 +439,7 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
         raise drive.DriveError("Drive backup incomplete: a required pack is missing",
                                reason="missing", stage="download")
     total = sum(int(ids[p].get("size") or 0) for p in want if p in ids)
-    done, n = 0, 0
+    done, n, unsealed = 0, 0, 0
     for pack, rels in want.items():
         f = ids.get(pack)
         if not f:
@@ -463,7 +468,13 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
                     if name.endswith(".webp"):
                         write_encrypted(master, target, as_jpeg(master, blob))
                     else:
-                        raw = decrypt_bytes(master, blob)  # authenticate before accepting an original
+                        try:
+                            raw = decrypt_bytes(master, blob)  # authenticate before accepting an original
+                        except (ValueError, InvalidTag) as e:
+                            print(f"[restore] a damaged file in the backup is left out: {type(e).__name__}")
+                            unsealed += isinstance(e, InvalidTag)
+                            del rels[entry]
+                            continue
                         if rel.startswith("shots/"):
                             from . import delta
                             if delta.is_delta(raw):
@@ -480,6 +491,8 @@ def fill(data_dir: Path, master: bytes, token: str | None, progress=None, *, all
                                    reason="invalid", stage="download") from None
         finally:
             tmp.unlink(missing_ok=True)
+    if unsealed and not n:           # not one file opens: that is the wrong key, not damage
+        raise drive.DriveError("Drive backup incomplete: damaged pack", reason="invalid", stage="download")
     return {"screenshots": n, "packs": len(want) - len(missing), "incomplete": bool(missing)}
 
 

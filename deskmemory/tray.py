@@ -458,8 +458,6 @@ HOVER_SAY = {
     "not capturing: the disk is almost full": (
         "Your drive is almost full. Screenshots paused",
         "检测到磁盘快满了，已暂停截图", "偵測到磁碟快滿了，已暫停截圖"),
-    "not capturing: a game is in front": (
-        "Screenshots pause when a game is detected", "识别到游戏时会暂停截图", "識別到遊戲時會暫停截圖"),
     "not capturing: something is full screen": (
         "No recording in full screen; resumes automatically on exit",
         "全屏期间不记录，退出全屏后自动恢复", "全螢幕期間不記錄，退出全螢幕後自動恢復"),
@@ -963,6 +961,11 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if win32event.WaitForSingleObject(show_event, 1000) == win32event.WAIT_OBJECT_0:
                 open_ui(icon, None)
 
+    def reopened() -> None:
+        """The same on the Mac when the app itself is double-clicked (mac_native.on_reopen)."""
+        if not quitting.is_set():
+            threading.Thread(target=open_ui, args=(icon, None), name="reopen", daemon=True).start()
+
     def reminders() -> None:
         """12-10: a to-do with a date (and time) pops up in the corner when its time comes,
         once (a new time, e.g. "remind me in 1 hour", pops up again)."""
@@ -1045,6 +1048,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             import AppKit
             AppKit.NSApplication.sharedApplication().setActivationPolicy_(
                 AppKit.NSApplicationActivationPolicyAccessory)
+            from .mac_native import on_reopen
+            on_reopen(reopened)
         except Exception:
             pass
     icon.run(setup=setup)
