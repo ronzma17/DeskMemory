@@ -8147,7 +8147,7 @@ async function followSummary(key, busy, toHtml, waiting) {
 }
 function typeSummary(key, writing) {
   const box = document.querySelector(`[data-sum="${key}"]`), at = typed[key]; if (!box || !at) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { if (!writing) delete typed[key]; return; }
+  if (calm()) { if (!writing) delete typed[key]; return; }
   const parts = [], walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), caret = document.createElement("span"), run = at.run = {};
   let length = 0;
   while (walk.nextNode()) {
