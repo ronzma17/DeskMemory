@@ -303,8 +303,8 @@ EFFORTS = ("low", "medium", "high")      # how long the AI may think, when the u
 
 # The main chat of a project can give work to other chats of it (deskmemory/team.py). They run on the user's computer,
 # each like a chat the user has started, and what they find comes back to the main chat. Every chat of a project gets
-# these tools, though only the main one can use them: with other tools the AI service couldn't find in its cache what
-# all of them have in common, and a new chat would cost several times as much.
+# these tools, though only the main one can use the first two: with other tools the AI service couldn't find in its cache
+# what all of them have in common, and a new chat would cost several times as much.
 START_TOOL, TELL_TOOL, READ_TOOL = "start_chats", "message_chat", "read_chat"
 MOST_CHATS = 5             # that one answer can start
 TEAM_TOOLS = [
@@ -315,7 +315,7 @@ TEAM_TOOLS = [
          "title": {"type": "string", "description": "what it does, 2 to 6 words in the user's language"},
          "task": {"type": "string", "description": "all it needs, in the user's language: what to find out or write, the facts "
                   "and wishes from this chat that matter, which files, what to hand back. It knows the project's "
-                  "instructions and files, but nothing that was said here"}},
+                  "instructions and files, but nothing that was said here. The user reads it, too, so no names of tools"}},
          "required": ["title", "task"]}}},
          "required": ["chats"]}},
     {"name": TELL_TOOL,
@@ -323,11 +323,12 @@ TEAM_TOOLS = [
                     "correction, or more on the same subject. It goes on from there and reports back.",
      "parameters": {"type": "object", "properties": {
          "id": {"type": "string", "description": "its id, as listed"},
-         "text": {"type": "string", "description": "the message, complete in itself"}},
+         "text": {"type": "string", "description": "the message, complete in itself. The user reads it, too"}},
          "required": ["id", "text"]}},
     {"name": READ_TOOL,
-     "description": "Only for the main chat: read the last answer of another chat of the project in full. Without an id it "
-                    "lists them and says where they stand.",
+     "description": "Read the last answer of another chat of the project in full. Without an id it lists them and says "
+                    "where they stand: the quick way to see how far the project is. Only for the main chat, and for one "
+                    f"that has {CHATS_TOOL} as well.",
      "parameters": {"type": "object", "properties": {
          "id": {"type": "string", "description": "optional: its id, as listed"},
          "part": {"type": "integer", "description": "optional: which part of a long answer, 1 = start"}}}},
