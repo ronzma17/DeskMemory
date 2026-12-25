@@ -8075,10 +8075,10 @@ async function stopAnswer() {
   paintSend(); paintLine();
 }
 // keep a question in view, the newest one unless told otherwise: at the top once its answer is longer than the screen
-function follow(k) {
+function follow(k, behavior) {
   const sc = $("chatScroll"), asked = sc && [...sc.querySelectorAll(".me:not(.more), .pjsum")]; if (!sc) return;
   const me = asked.at(k === undefined ? -1 : thread.slice(0, k).filter(x => !x.from).length);
-  sc.scrollTop = me ? me.offsetTop - 8 : sc.scrollHeight;           // .chat is position: relative
+  sc.scrollTo({ top: me ? me.offsetTop - 8 : sc.scrollHeight, behavior });           // .chat is position: relative
 }
 const inView = el => {
   const a = el.getBoundingClientRect(), b = $("chatScroll").getBoundingClientRect();
@@ -8103,6 +8103,7 @@ function typeOut(k) {
       el.innerHTML = answerHtml(x);
       el.querySelectorAll("a").forEach(a => a.onclick = () => openViewer(+a.dataset.id));
       after.forEach(a => { a.style.display = ""; a.classList.add("fadein"); });
+      follow(k, "smooth");
     }
   }, 16);
 }
