@@ -383,14 +383,18 @@ def on_reopen(show) -> None:
     tells the first one. With the window closed that is the menu bar icon, and nothing happened."""
     global _delegate
     import AppKit
+    app = AppKit.NSApplication.sharedApplication()
 
     class DeskMemoryReopen(AppKit.NSObject):
-        def applicationShouldHandleReopen_hasVisibleWindows_(self, app, visible):
+        def applicationShouldHandleReopen_hasVisibleWindows_(self, _, visible):
+            # 12-25: the double-click also makes a normal app of the menu bar icon, with a second brain in
+            # the Dock, and macOS doesn't let that one bring our window to the front any more
+            app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
             show()
             return False          # nothing left for macOS to do
 
     _delegate = DeskMemoryReopen.alloc().init()
-    AppKit.NSApplication.sharedApplication().setDelegate_(_delegate)
+    app.setDelegate_(_delegate)
 
 
 def mini_bounds(area, height, frame=None):
