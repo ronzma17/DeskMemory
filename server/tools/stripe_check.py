@@ -158,7 +158,11 @@ class Member:
 
     def renew(self):
         """The server hears that the newest invoice is paid. What it cost."""
-        bill = self.bill()
+        for wait in (1, 2, 4, 8, 0):                     # Stripe may need a moment
+            bill = self.bill()
+            if bill["status"] == "paid":
+                break
+            time.sleep(wait)
         self.tell("invoice.paid", bill)
         return bill["amount_paid"]
 
