@@ -832,7 +832,7 @@ def _note_stop(leases, name):
     return bool(mine)
 
 
-def _lease_change(active, ticket, reservation, read, diary=None, member_only=False, web=False, name=""):
+def _lease_change(active, ticket, reservation, read, diary=None, member_only=False, web=False, name="", team=0):
     # Leases expire if a worker dies. Never store prompts or AI responses here.
     now = time.time()
     live = {k: v for k, v in active.items() if v["expires"] > now and k != ticket}
@@ -842,8 +842,11 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
     busy = HTTPException(503, "Another answer is in progress. Please try again shortly.")
     if member_only and limit - read(period) < cost:
         raise HTTPException(429, "Insufficient subscription points")
-    # One answer may look up several things on the web at once. They have places of their own.
-    if sum(bool(v.get("web")) == web for v in live.values()) >= (WEB_AT_ONCE if web else 2) or (member_only and live):
+    # One answer may look up several things on the web at once. They have places of their own, and so have the chats
+    # that work for the main chat of a project (team: how many at once). The user can always ask something themselves.
+    place = "web" if web else "team" if team else ""
+    taken = sum(place == ("web" if v.get("web") else "team" if v.get("team") else "") for v in live.values())
+    if taken >= (WEB_AT_ONCE + 3 * team if web else team or 2) or (member_only and live):
         raise busy
     if cost:
         balance = max(0, limit - read(period))
@@ -858,7 +861,7 @@ def _lease_change(active, ticket, reservation, read, diary=None, member_only=Fal
         if held and held + cost > balance:
             raise busy
     hold = {"expires": now + 330, "cost": cost,                      # longer than any answer may take
-            **({"web": True} if web else {}), **({"name": name} if name else {})}
+            **({place: True} if place else {}), **({"name": name} if name else {})}
     if diary:
         # Hold capacity only while the provider is running. A failed request
         # releases its own ticket, and a stopped worker's ticket expires.
@@ -1019,13 +1022,13 @@ class Usage:
         live = self.get_account(_hashed("inflight", user)) or {}
         return any(v.get("name") == name and v.get("stop") for v in live.values())
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name=""):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name="", team=0):
         key = _hashed("inflight", user)
         with self.lock, self.db:
             # Take the SQLite writer lock before reading balances.
             self.db.execute("INSERT OR IGNORE INTO accounts VALUES (?, '{}')", (key,))
             live = _lease_change(self.get_account(key), ticket, reservation, lambda k: self.used(user, k), diary, member_only,
-                                 web, name)
+                                 web, name, team)
             if live:
                 self.db.execute("UPDATE accounts SET data=? WHERE user=?", (json.dumps(live), key))
             else:
@@ -1382,7 +1385,7 @@ class FirestoreUsage:
         live = (self._ref(user, "inflight").get().to_dict() or {}).get("leases", {})
         return any(v.get("name") == name and v.get("stop") for v in live.values())
 
-    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name=""):
+    def lease(self, user, ticket, reservation=None, *, diary=None, member_only=False, web=False, name="", team=0):
         from google.cloud import firestore
         ref = self._ref(user, "inflight")
 
@@ -1394,7 +1397,7 @@ class FirestoreUsage:
                     return sum(_live_rewards(data.get("lots", {})).values())
                 return data.get("n", 0)
             active = (ref.get(transaction=tx).to_dict() or {}).get("leases", {})
-            live = _lease_change(active, ticket, reservation, read, diary, member_only, web, name)
+            live = _lease_change(active, ticket, reservation, read, diary, member_only, web, name, team)
             tx.set(ref, {"user": user, "day": "inflight", "leases": live})
             return live.get(ticket, {}).get("max_output")
         return change(self.db.transaction())
@@ -5242,7 +5245,7 @@ EMPTY_SEARCHES_DAILY = 30     # searches without an answer are nearly free to th
 CLAUDE_SEARCH_USD = 0.01      # per search, on top of tokens (platform.claude.com, 2026-12)
 WEB_PAGE_POINTS = 5           # opening a page costs us only tokens. A long PDF costs more, and is charged as such
 WEB_LOOKUPS = {"max": 10}     # searches for one question, and as many pages. The other plans: 5
-WEB_AT_ONCE = 6
+WEB_AT_ONCE = 6                # and three more for each chat of a project that may work at the same time
 
 
 def _assistant_on():
@@ -5260,11 +5263,15 @@ def _features(plan):
     live: the app hears what the AI is doing and what it has written so far (_kept_alive). RELAY_LIVE=0 ends that.
     memory: facts the user added go along with questions. auto_memory: the AI may also note them itself.
     choices: it may end an answer with a few options for the user to choose from.
+    projects: a chat may bring the instructions of its project and say how long the AI thinks. RELAY_PROJECTS=0 turns
+    that off. team: the main chat of a project may give work to others. RELAY_TEAM=0 turns only that off.
     past_chats: it may search the earlier chats."""
     if not plan["models"] or not _assistant_on():
         return []
+    projects = env("RELAY_PROJECTS", "1") != "0"
     return (["assistant", "stop"] + (["live"] if env("RELAY_LIVE", "1") != "0" else [])
             + (["auto_web"] if _claude_search() else []) + ["memory", "choices"]
+            + (["projects"] if projects else []) + (["team"] if projects and env("RELAY_TEAM", "1") != "0" else [])
             + (["auto_memory", "past_chats"] if plan["name"] == "max" else []))
 
 
@@ -5273,7 +5280,13 @@ def _assistant_tools(features):
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
             + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS
-            + (scope.ASK_TOOLS if "choices" in features else []))
+            + (scope.ASK_TOOLS if "choices" in features else [])
+            + (scope.PROJECT_TOOLS if "projects" in features else []) + (scope.TEAM_TOOLS if "team" in features else []))
+
+
+def _team(plan):
+    """How many chats of a project may work for its main chat at once."""
+    return {"max": 5, "pro": 3}.get(plan["name"], 2) if "team" in _features(plan) else 0
 
 
 def _web_lookups(plan):
@@ -5282,14 +5295,16 @@ def _web_lookups(plan):
 
 def _assistant_offer(plan, choices):
     """What /v1/me tells the apps that can use it: the names of the newer models, who answers when the
-    choice is left to us, how much of a chat to send along, and how much one question may look up online."""
+    choice is left to us, how much of a chat to send along, how much one question may look up online, and how many
+    chats of a project may work at once."""
     if "assistant" not in _features(plan):
         return {}
     chat, web = chat_tokens(plan), _web_lookups(plan)
     return {"newer_models": {old: new for old, new in NEWER.items() if old in allowed_models()},
             "assistant_model": listed(m := assistant_model(plan, {}, choices), choices) or m,
             **({"chat": chat} if chat else {}),
-            **({"web": {"searches": web, "pages": web}} if web else {})}
+            **({"web": {"searches": web, "pages": web}} if web else {}),
+            **({"team": {"at_once": team}} if (team := _team(plan)) else {})}
 
 
 def _web_queries(grounding):
@@ -5357,9 +5372,12 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz, features=(), lookups=0):
-    """Build Ask/Chat instructions and function definitions here, including for old clients."""
+def _memory_request(upstream, tz, features=(), lookups=0, project=None):
+    """Build Ask/Chat instructions and function definitions here, including for old clients.
+    project: what the user wrote for the project this chat is in."""
     assistant = "assistant" in features
+    if isinstance(project, dict) and project.get("role") and "team" not in features:
+        project = {**project, "role": ""}      # turned off: the main chat is one like the others
     contents = upstream.get("contents", [])
     if not isinstance(contents, list) or any(
         not isinstance(row, dict) or row.get("role") not in ("user", "model")
@@ -5394,7 +5412,7 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS + scope.ASK_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.ASK_TOOLS + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5404,11 +5422,15 @@ def _memory_request(upstream, tz, features=(), lookups=0):
                 if not isinstance(declaration, dict) or str(declaration.get("name")) not in known_names:
                     raise HTTPException(400, "Unknown memory tool")
                 names.add(declaration["name"])
-        # What the plan no longer includes is left out: a subscription can end between two questions.
-        names &= {t["name"] for t in scope.TOOLS + _assistant_tools(features)}
         if not names:
             raise HTTPException(400, "Missing memory tools")
-        upstream["tools"] = [{"functionDeclarations": [t for t in known if t["name"] in names]}]
+        # What the plan no longer includes is left out: a subscription can end between two questions.
+        names &= {t["name"] for t in scope.TOOLS + _assistant_tools(features)} - (scope.TEAM_NAMES if project is None else set())
+        tools = [{"functionDeclarations": [t for t in known if t["name"] in names]}] if names else []
+        if tools:
+            upstream["tools"] = tools
+        else:                                  # the AI service refuses an empty list
+            del upstream["tools"]
     today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
     system = (scope.SYSTEM.format(today=today) if tools or turn.searched
               else scope.NO_TOOLS + f"\nToday is {today}.")
@@ -5416,18 +5438,28 @@ def _memory_request(upstream, tz, features=(), lookups=0):
         # The last round has no tools, but may have to answer from web results or memories.
         web = (lookups if scope.WEB_TOOL in names else 0) if tools else None
         memory = turn.remembers or (bool(names & scope.MEMORY_NAMES) if tools else None)
-        system = scope.assistant_system(today, records=bool(tools or turn.searched), web=web, memory=memory,
+        records = bool(names & scope.TOOL_NAMES) if tools else turn.searched
+        if isinstance(project, dict) and project.get("records") is False:
+            records = False                    # turned off for this chat. It may have searched the web
+        system = scope.assistant_system(today, records=records, web=web, memory=memory,
                                         pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
                                         long=bool(tools) and scope.THIS_CHAT_TOOL in names,
                                         choices=bool(tools) and scope.ASK_TOOL in names)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
+    if project is not None:
+        if "projects" not in features:
+            raise HTTPException(400, "Projects are turned off")       # never an answer that ignores the instructions
+        try:
+            upstream["systemInstruction"]["parts"] += [{"text": text} for text in scope.project_parts(project)]
+        except ValueError:
+            raise HTTPException(400, "Invalid project") from None
     return turn
 
 
-def _fit_chat(model, upstream, lengths):
+def _fit_chat(model, upstream, lengths, effort=None):
     """Take the length of the chat that suits this model. Returns what the app needs to know about it, and
-    the chat as it came for a stand-in."""
+    the chat as it came for a stand-in. effort: how long the AI is to think, if the user has set that."""
     contents = upstream["contents"]
     try:
         lengths = scope.chat_lengths(contents, [{}] if lengths is None else lengths)
@@ -5443,7 +5475,7 @@ def _fit_chat(model, upstream, lengths):
                                     "cacheHourTokenCount": tokens if keep > 300 else 0})[1]
     i = scope.which_length(model, contents, lengths, named, extra)
     upstream["contents"] = scope.shortened(contents, lengths[i])
-    upstream["options"] = {"effort": thinking(model), "keep": keep, "wait": ANSWER_WAIT}
+    upstream["options"] = {"effort": effort if effort in scope.EFFORTS else thinking(model), "keep": keep, "wait": ANSWER_WAIT}
     read = (lengths[i].get("warm") or {}).get(model)
     return {"contents": contents, "lengths": lengths, "sent": {"length": i, "keep": keep, "as": named},
             "cached": claude and read is not None and read.get("as") == named and scope.still_there(read)}
@@ -5738,7 +5770,8 @@ async def step(request: Request, authorization: str | None = Header(None),
             "Include the full ID#tag if supplied. Never substitute a peak or current rank for rank at match time. "
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
-        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan))
+        turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan),
+                               body.get("project") if assistant else None)
     if turn:
         notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
                                  assistant=turn.assistant)
@@ -5769,7 +5802,7 @@ async def step(request: Request, authorization: str | None = Header(None),
     if get_usage().used(user, "seen-" + day) == 0:          # active today (counts, not content)
         get_usage().charge(user, 1, "seen-" + day)
     output = _output_limit(upstream, ASSISTANT_OUTPUT if assistant else 8192)
-    chat = _fit_chat(model, upstream, body.get("lengths")) if assistant else None
+    chat = _fit_chat(model, upstream, body.get("lengths"), body.get("effort")) if assistant else None
     text = json.dumps(upstream, ensure_ascii=False)
     prompt = len(text.encode("utf-8", "replace")) + 256
     if assistant:
@@ -5793,7 +5826,8 @@ async def step(request: Request, authorization: str | None = Header(None),
     words = live and (turn is None if diary else left >= 0 or left + usage.used(user, "lesson-left") + credits_left(user) >= 0)
     alive = live or assistant and body.get("keep_alive") is True
     name = _name(body) if alive and assistant else ""
-    allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote, name=name)
+    allowed = usage.lease(user, ticket, (period, plan["points"], reserve), diary=quote, name=name,
+                          team=_team(plan) if alive and assistant and body.get("team") is True else 0)
     if diary_hold:
         upstream["generationConfig"]["maxOutputTokens"] = allowed
 
@@ -5854,7 +5888,7 @@ def _look_online(user, plan, words, url, tz, name, cut):
     if free and free_cap_usd() > 0 and usage.used("_free_usd", "usd-" + day) >= free_cap_usd() * 1e6:
         raise HTTPException(503, "DeskMemory's free AI is very busy today. Try again tomorrow, or go Pro.")
     ticket = os.urandom(16).hex()
-    usage.lease(user, ticket, (period, plan["points"], price), web=True, name=name)
+    usage.lease(user, ticket, (period, plan["points"], price), web=True, name=name, team=_team(plan))
     try:
         today = datetime.fromtimestamp(time.time() + tz, timezone.utc).strftime("%Y-%m-%d %A")
         key, ai = env("ANTHROPIC_API_KEY"), _anthropic()
