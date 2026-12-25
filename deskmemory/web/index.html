@@ -13963,6 +13963,15 @@ function thingName(a) {
   const system = systemWindow(a), program = programOf(a), names = FOUND_APP[CHAT_WINDOWS[program]];
   return system ? t(system) : names && [...names, program].some(n => n.toLowerCase() === a.name.toLowerCase()) ? localPrice(...names) : a.name;
 }
+// The name of a web page can be a whole line of text. In a sentence its start is enough: 20 Chinese
+// characters or 40 letters, never half a word.
+function shortName(name, room = 40) {
+  let at = 0;
+  for (const c of name) { room -= c > "\u2e7f" ? 2 : 1; if (room < 0) break; at += c.length; }
+  if (at >= name.length) return name;
+  const start = name.slice(0, at), space = start.lastIndexOf(" "), inWord = /[^\s\u2e80-\uffff]{2}/.test(name.slice(at - 1, at + 1));
+  return (inWord && space > at / 2 ? start.slice(0, space) : start).replace(/[\s\-–—|_:：,，、。.;；(（「“【《]+$/, "") + "…";
+}
 async function showDay(d, at) {
   stopPicking();
   const r = await api(`/api/day${d ? "?d=" + d : ""}`);
@@ -14084,7 +14093,7 @@ function planBadge() {
 function localSummary(f) {
   const en = LANG === "en";
   const top = f.activities.filter(a => a.seconds >= 30 && !systemWindow(a)).slice(0, 3)      // less than that reads "0 min"
-    .map(a => tlQuote(thingName(a)) + (en ? ` (${mins(a.seconds)})` : `（${mins(a.seconds)}）`));
+    .map(a => tlQuote(shortName(thingName(a))) + (en ? ` (${mins(a.seconds)})` : `（${mins(a.seconds)}）`));
   return esc(t(f.day === iso(new Date()) ? "localSum" : "localSumDay", mins(f.active_s))
     + (top.length ? t("localTop", top.join(en ? ", " : "、")) : "")
     + (f.files || f.sites ? t("localFiles", f.files || 0, f.sites || 0) : ""));
