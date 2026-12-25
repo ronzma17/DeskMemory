@@ -1,15 +1,19 @@
 """12-24: a power cut or a crash leaves the last screenshot with its name and size on the disk, but
 only zeros inside. One such file stopped cloud backup from being turned on, for good: "ValueError:
-not a DeskMemory encrypted file". It has to lose its picture only, never hold up all the others."""
+not a DeskMemory encrypted file". It has to lose its picture only, never hold up all the others.
+It stopped every automatic clean-up as well: see the second half."""
 import io
 import zipfile
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
-from deskmemory import cloud, delta, drive, merge, packs, restore, uploads
+from deskmemory import cloud, delta, drive, favs, merge, packs, restore, retention, uploads
+from deskmemory.config import Config
 from deskmemory.crypto import decrypt_bytes, load_key, open_image, write_encrypted
 from deskmemory.privacy import Settings, load_settings, save_settings
 from deskmemory.store import Store
@@ -282,3 +286,155 @@ def test_a_file_damaged_later_never_replaces_its_good_copy_in_drive(tmp_path, fa
     new = tmp_path / "new"
     assert cloud.restore(new, "tok", "url", Settings())["screenshots"] == 2
     assert decrypt_bytes(key, (new / rels[0]).read_bytes()) == picture()
+
+
+# ---- clean-up ----------------------------------------------------------------------------------
+NOON = (datetime.now().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=12)).timestamp()
+
+
+@pytest.fixture
+def pc(tmp_path):
+    with closing(Store(tmp_path / "screenmemory.db", load_key(tmp_path), threads=True)) as s:
+        yield SimpleNamespace(store=s, root=tmp_path, key=s.key)
+
+
+def one_window(pc, ts, names, text):
+    """The same screen every 5 seconds: one of these pictures is worth keeping."""
+    rels = [f"shots/day/{name}.jpg.enc" for name in names]
+    for n, rel in enumerate(rels):
+        shot(pc.root, pc.key, pc.store, ts + 5 * n, rel, text)
+    return rels
+
+
+def clean_up(pc, now=None, **rules):
+    return retention.run(pc.store, pc.root, Settings(**rules), now=now)
+
+
+def now_at(pc):
+    return list(paths(pc.store).values())
+
+
+def kept(pc, rel):
+    """A key screenshot that opens."""
+    with open_image(pc.key, pc.root / rel) as img:
+        return ".thumb." in rel and img.width > 0
+
+
+@pytest.mark.parametrize("bad", [1, 2, 3])
+@DAMAGE
+def test_clean_up_keeps_another_picture_instead_of_a_damaged_one(pc, damage, bad):
+    letter = one_window(pc, NOON, "abc", "Letter LT-1 sent")
+    one_window(pc, NOON + 3600, "de", "Order OR-2 paid")
+    left = {}
+    for rel in letter[:bad]:
+        damage(pc.root / rel)
+        left[rel] = (pc.root / rel).read_bytes()
+    for _ in range(2):                                            # and again the next time
+        clean_up(pc)
+        *first, d, e = now_at(pc)
+        assert first[:bad] == letter[:bad] and all((pc.root / rel).read_bytes() == b for rel, b in left.items())
+        assert all(kept(pc, rel) for rel in first[bad:bad + 1]) and not any(first[bad + 1:])
+        assert kept(pc, d) and e == ""
+    assert [hit.frames for words in ("LT-1", "OR-2") for hit in pc.store.search(words)] == [3, 2]
+
+
+@pytest.mark.parametrize("lost", ["edit", "base"])
+@DAMAGE
+def test_clean_up_goes_on_past_a_damaged_change(pc, damage, lost):
+    """One is kept as what changed since the other: without either file there is no picture."""
+    rels = an_edit(pc.root, pc.key, pc.store, NOON)
+    one_window(pc, NOON + 3600, "de", "Order OR-2 paid")
+    damage(pc.root / rels[lost == "edit"])
+    left = [(pc.root / rel).read_bytes() for rel in rels]
+    for _ in range(2):
+        clean_up(pc)
+        *both, d, e = now_at(pc)
+        assert both == list(rels) and [(pc.root / rel).read_bytes() for rel in rels] == left
+        assert kept(pc, d) and e == ""
+
+
+@pytest.mark.parametrize("worth", ["keep", "drop"])
+@pytest.mark.parametrize("lost", ["edit", "base"])
+@DAMAGE
+def test_clean_up_leaves_what_a_damaged_favorite_needs(pc, damage, lost, worth):
+    """The favorite stays, whatever happens: so does the screenshot it was kept as a change of."""
+    if worth == "drop":                                           # the same was on the screen 5 seconds before
+        write_encrypted(pc.key, pc.root / "shots/day/a.jpg.enc", picture(80, 50))
+        pc.store.add(ts=NOON + 55, image_path="shots/day/a.jpg.enc", dhash="0", app="Calc",
+                     window_title="Orders", size=(80, 50), text="Orders sheet 0")
+    rels = an_edit(pc.root, pc.key, pc.store, NOON + 60)
+    one_window(pc, NOON + 3600, "de", "Order OR-2 paid")
+    base, edit = (pc.store.conn.execute("SELECT id FROM captures WHERE image_path=?", (rel,)).fetchone()[0]
+                  for rel in rels)
+    favs.set_fav(pc.store, edit, True)
+    plan = retention.make_plan(pc.store, pc.root, Settings())
+    assert (base, rels[0]) in (plan.to_keyframe if worth == "keep" else plan.to_drop)
+    damage(pc.root / rels[lost == "edit"])
+    left = [(pc.root / rel).read_bytes() for rel in rels]
+    for _ in range(2):
+        clean_up(pc)
+        *before, now_base, now_edit, d, e = now_at(pc)
+        assert (now_base, now_edit) == rels and [(pc.root / rel).read_bytes() for rel in rels] == left
+        assert all(kept(pc, rel) for rel in (*before, d)) and e == ""
+
+
+@pytest.mark.parametrize("days", [0, 7])
+@DAMAGE
+def test_old_text_goes_although_a_damaged_favorite_needs_a_screenshot_of_that_time(pc, damage, days):
+    rels = an_edit(pc.root, pc.key, pc.store, NOON)
+    one_window(pc, NOON + 3600, "de", "Order OR-2 paid")
+    favs.set_fav(pc.store, 2, True)
+    damage(pc.root / rels[1])
+    for deleted in (2, 0):
+        r = clean_up(pc, keep_screenshots_days=days, keep_text_days=10)
+        assert r["captures_deleted"] == deleted and now_at(pc) == list(rels)
+    assert not pc.store.search("OR-2") and not (pc.root / "shots/day").exists()
+
+
+@DAMAGE
+def test_nothing_goes_because_of_a_damaged_picture_that_isnt_old_enough_yet(pc, damage):
+    """A day is looked at as a whole: the morning may go if the afternoon shows the same and more."""
+    a = NOON + 600
+    shot(pc.root, pc.key, pc.store, a, "shots/day/a.jpg.enc", "Order OR-2")
+    shot(pc.root, pc.key, pc.store, a + 5, "shots/day/b.jpg.enc", "Order OR-2\nPayment approved")
+    damage(pc.root / "shots/day/b.jpg.enc")
+    clean_up(pc, now=a + 2 + 7 * DAY)
+    first, second = now_at(pc)
+    assert kept(pc, first) and second == "shots/day/b.jpg.enc"
+
+
+@DAMAGE
+def test_free_up_space_goes_on_past_damaged_pictures(pc, damage):
+    """Settings > Storage, by hand."""
+    a, *_ = one_window(pc, NOON, "abc", "Letter LT-1 sent")
+    rels = an_edit(pc.root, pc.key, pc.store, NOON + 1800)
+    one_window(pc, NOON + 3600, "de", "Order OR-2 paid")
+    damage(pc.root / a)
+    damage(pc.root / rels[1])
+    api = Api(pc.store, pc.root)
+    choice = next(x for x in api.storage_plan()["choices"] if x["keep"] == 7)
+    r = api.storage_clean({**choice, "smart_storage": True})
+    assert not r.get("error") and r["freed"] and not api.clean_status().get("error")
+    first, b, c, *both, d, e = now_at(pc)
+    assert first == a and both == list(rels)
+    assert kept(pc, b) and kept(pc, d) and c == e == ""
+
+
+@DAMAGE
+def test_the_cleanup_command_goes_on_past_a_damaged_picture(pc, damage):
+    from deskmemory import __main__ as cli
+    a, *_ = one_window(pc, NOON, "abc", "Letter LT-1 sent")
+    damage(pc.root / a)
+    assert cli.cleanup_cmd(Config(pc.root), pc.store, SimpleNamespace(yes=True)) == 0
+    first, b, c = now_at(pc)
+    assert first == a and kept(pc, b) and c == ""
+
+
+def test_a_file_that_is_only_busy_still_stops_the_clean_up(pc, monkeypatch):
+    rels = one_window(pc, NOON, "abc", "Letter LT-1 sent")
+    read = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda p: (_ for _ in ()).throw(PermissionError("in use"))
+                        if p.name == "a.jpg.enc" else read(p))
+    with pytest.raises(PermissionError):
+        clean_up(pc)
+    assert now_at(pc) == rels and all((pc.root / rel).exists() for rel in rels)

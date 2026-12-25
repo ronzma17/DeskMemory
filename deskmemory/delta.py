@@ -62,6 +62,23 @@ def check_base(data, base_data):
         raise ValueError("Unexpected patch anchor")
 
 
+def damaged(key, path):
+    """Whether a picture can't be read any more: its file, or the one it is a patch on, isn't what was
+    saved. False if there is no file at all, which makes it text only."""
+    try:
+        blob = path.read_bytes()
+    except FileNotFoundError:
+        return False
+    try:
+        data = crypto.decrypt_bytes(key, blob)
+        name = base_name(data)
+        if name:
+            check_base(data, crypto.decrypt_bytes(key, path.with_name(name).read_bytes()))
+    except DAMAGED:
+        return True
+    return False
+
+
 def _webp(data, size=None):
     if len(data) > _MAX_BYTES or data[12:16] != b"VP8L":
         raise ValueError("Expected lossless WebP")
