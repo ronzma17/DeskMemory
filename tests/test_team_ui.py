@@ -145,6 +145,31 @@ def test_the_work_goes_out_and_the_results_come_back(browser, tmp_path, monkeypa
         expect(page.locator(".chatlist .chi.on")).to_contain_text("Booth builders")
 
 
+def test_a_report_that_takes_a_moment(browser, tmp_path, monkeypatch):  # noqa: F811
+    """The page may look just when an answer is done and nobody has told the main chat yet. It looks again soon."""
+    with _fair(browser, tmp_path, monkeypatch) as app:
+        team, looked, waits, look, chats = app.api.team, threading.Event(), threading.Event(), app.api.team._look, app.api.chat_list
+
+        def seen(**how):
+            out = chats(**how)
+            if how and any(c["title"] == PLAN[0]["title"] and c["state"] == "new" for c in out["chats"]):
+                looked.set()
+            return out
+
+        def later(job):
+            if job["state"] == "run" and job["chat"] not in app.api.answering():
+                looked.wait(10)
+            look(job)
+        app.api.chat_list, team._look = seen, later
+        app.ai.says("Compare the offers", waits, "Go with Muster & Holz.")
+        _give(app, PLAN[:1])
+        expect(app.page.locator(".pjteam .foundKind")).to_have_text("Working")
+        app.page.wait_for_timeout(300)
+        waits.set()
+        expect(app.page.locator(".pjreport")).to_contain_text("Go with Muster & Holz.")
+        assert looked.is_set()
+
+
 def test_nothing_begins_before_the_user_agrees(browser, tmp_path, monkeypatch):  # noqa: F811
     with _fair(browser, tmp_path, monkeypatch, ask_first=True) as app:
         page = app.page

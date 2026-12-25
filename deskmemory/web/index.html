@@ -8789,7 +8789,7 @@ async function watchTeam() {
   if (!chatList.length && chats.length) chatList = (await api("/api/chats").catch(() => null))?.chats || [];
   while (typing) await later(200);                         // an answer is just coming out word by word
   if (seq !== teamSeq) return;
-  const works = chats.some(c => PJ_GROUP[c.state] === "busy");
+  const works = l?.works || chats.some(c => PJ_GROUP[c.state] === "busy");
   teamTimer = !l || chats.length || l.tasks ? setTimeout(() => watchTeam().catch(showErr), works ? 2500 : 15000) : 0;
   if (page === "chats" && pj && projTab === "tasks" && pj.tasks.some(x => x.next && x.next * 1000 < Date.now())) await projAgain();
   if (!l || !chatList.length || seq !== teamSeq) return;

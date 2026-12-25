@@ -232,6 +232,7 @@ class Team:
         self.go = lambda work: threading.Thread(target=work, name="ask", daemon=True).start()
         self._wake, self._guard = threading.Event(), threading.Lock()
         self._thread, self._closed = None, False
+        self._moving = False               # the thread is at it
         self._credits_at = 0.0             # when to look at the Credits again
         self._notices: list[tuple[str, str, str]] = []       # (project, words, more) that wait to be shown
         self._news: list[dict] = []        # what the page says itself, because the user has it in front of them
@@ -277,6 +278,7 @@ class Team:
                 from . import crash
                 crash.record(self.api.data_dir, e, "web")
                 later = LOOK
+            self._moving = False
 
     def _rest(self, seconds: float | None) -> None:
         """Until something happens, or for so long by the clock on the wall: the other one stands still while the
@@ -284,6 +286,7 @@ class Team:
         end = time.time() + (seconds or 0)
         while not self._wake.wait(None if seconds is None else min(TICK, max(0, end - time.time()))) and time.time() < end:
             pass
+        self._moving = True
         self._wake.clear()
 
     def round(self) -> float | None:
@@ -301,6 +304,10 @@ class Team:
 
     def _ours(self) -> list[dict]:
         return [x for x in self.jobs() if self.all or x["id"] in self.given]
+
+    def works(self) -> bool:
+        """Is something about to change? An answer was given a moment ago, for one, and the main chat hasn't heard of it."""
+        return self._wake.is_set() or self._moving or any(x["state"] == "run" for x in self._ours())
 
     def _add(self, project: str, chat: str, **more) -> None:
         now, id = time.time(), projects.new_id()

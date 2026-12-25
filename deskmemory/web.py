@@ -5827,7 +5827,8 @@ def make_handler(api: Api, token: str, port: int):
                     if "p" in qs:                           # what the projects are doing. w: the page is in front of the user
                         if "w" in qs:
                             api._looked = time.monotonic()
-                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else [],
+                        works = api.team.works()            # asked first: what comes of it in between is in the list then
+                        return self._json({**api.chat_list(inside=True), "news": api.team.news() if "w" in qs else [], "works": works,
                                            "tasks": bool(projects.items(api.store, kind="task"))})     # so it is worth another look
                     return self._json({**api.chat_list(), "naming": api.memory.listed()})
                 if url.path == "/api/projects":

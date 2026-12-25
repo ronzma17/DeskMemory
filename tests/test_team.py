@@ -1,5 +1,6 @@
 """The main chat of a project gives work to other chats: who works when, what comes back, and whatever comes in between."""
 import json
+import threading
 import time
 from types import SimpleNamespace
 
@@ -600,6 +601,32 @@ def test_notices(app, notify, seen):
 
 
 # ---- the beginning of a result
+def test_the_page_knows_when_to_look_again(app):
+    """As long as the thread is at it."""
+    worker, begun, go = app.team, threading.Event(), threading.Event()
+    assert not worker.works()
+    worker.round = lambda: begun.set() or go.wait(5) and None
+    del worker.wake
+    worker.wake()
+    assert begun.wait(5) and worker.works()
+    go.set()
+    for _ in range(500):
+        if not worker.works():
+            break
+        time.sleep(.01)
+    assert not worker.works()
+
+
+def test_the_page_looks_again_until_the_main_chat_has_heard_of_an_answer(app):
+    chat, = give(app, chats=PLAN[:1])["team"]
+    job, = app.team.jobs(chat=chat)
+    assert not app.team.works()
+    app.team._go(job)
+    assert states(app) == {PLAN[0]["title"]: "new"} and app.team.works()
+    settle(app)
+    assert not app.team.works() and turns(app, app.main)[-1]["from"]["chat"] == chat
+
+
 def test_the_beginning_of_a_result():
     assert team.lead("## 结论\n\n选木石展示。\n\n## 细节\n\n" + "很长。" * 400) == "## 结论\n\n选木石展示。"
     assert team.lead("选木石展示。\n\n```py\nx = 1\n```") == "选木石展示。"
