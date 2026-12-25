@@ -36,14 +36,16 @@ SEARCHES, READS = 6, 10      # for one question
 RESULTS = 10                 # of one search, from all connections together
 LONGEST = 60_000             # characters of a mail that the AI can read, in parts (past_chats.PAGE)
 SHOWN = 20_000               # ... and that the page shows
-_ONE = threading.RLock()     # one change of the file at a time
+_ONE = threading.RLock()     # one at the file at a time: Windows doesn't replace one that is being read
 
 
 # ---- what is connected -----------------------------------------------------------------------
 def _load(data_dir) -> dict:
     path = Path(data_dir) / FILE
     try:
-        rows = json.loads(_unprotect(path.read_bytes())) if path.is_file() else {}
+        with _ONE:
+            kept = path.read_bytes() if path.is_file() else b""
+        rows = json.loads(_unprotect(kept)) if kept else {}
     except Exception:                                      # noqa: BLE001 (Windows has an error of its own for a file from another computer)
         return {}
     return {id: x for id, x in rows.items() if isinstance(x, dict) and x.get("source") in SOURCES} if isinstance(rows, dict) else {}
@@ -156,7 +158,8 @@ def disconnect(data_dir, id: str) -> None:
 
 
 def forget_all(data_dir) -> None:
-    (Path(data_dir) / FILE).unlink(missing_ok=True)
+    with _ONE:
+        _save(data_dir, {})
 
 
 # ---- looking there ---------------------------------------------------------------------------

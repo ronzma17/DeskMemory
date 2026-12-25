@@ -3,6 +3,7 @@ import json
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -451,6 +452,41 @@ def test_what_the_page_asks_for(api, mails, pages, monkeypatch):
     assert out["connected"] == [] and not (api.data_dir / connect.FILE).exists()
     with pytest.raises(ValueError):
         api.connect({"action": "send"})
+
+
+def test_the_page_looks_while_a_sign_in_is_being_kept(tmp_path, monkeypatch):
+    """On Windows, a file that somebody is reading can't be replaced or deleted."""
+    in_use, over = threading.Lock(), threading.Event()
+    real = {name: getattr(Path, name) for name in ("read_bytes", "replace", "unlink")}
+
+    def read(self):
+        with in_use:
+            time.sleep(.001)
+            return real["read_bytes"](self)
+
+    def change(name):
+        def work(self, *args, **more):
+            if not in_use.acquire(blocking=False):
+                raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+            try:
+                return real[name](self, *args, **more)
+            finally:
+                in_use.release()
+        return work
+    for name in real:
+        monkeypatch.setattr(Path, name, read if name == "read_bytes" else change(name))
+    with connect._ONE:
+        connect._save(tmp_path, {"a1": {"source": "gmail", "name": "mia@example.com", "since": 1.0, "state": "ok", "login": {}}})
+    page = threading.Thread(target=lambda: [connect.connected(tmp_path) for _ in iter(over.is_set, True)])
+    page.start()
+    try:
+        for n in range(40):
+            assert connect._change(tmp_path, "a1", name=f"mia{n}@example.com")
+        connect.forget_all(tmp_path)
+    finally:
+        over.set()
+        page.join()
+    assert connect.connected(tmp_path) == []
 
 
 def test_closing_the_window_ends_the_sign_in(api, pages, monkeypatch):
