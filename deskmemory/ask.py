@@ -663,7 +663,7 @@ def _activity(tool, args, result):
         args = {"query": result.get("chat", "")}
     if tool == scope.PROJECT_TOOL and not args.get("query"):
         args = {"query": result.get("file", "")}
-    for k in ("query", "from", "since", "until", "id", "number"):
+    for k in ("query", "from", "since", "until", "spam", "people", "id", "number"):
         if k in args:
             entry[k] = redact_for_ai(str(args[k]))[:64]
     if "error" in result:
@@ -968,7 +968,7 @@ class Asker:
                 args = {"query": str(result.get("title") or "")}
                 step["query"] = self.addresses.real(args["query"])[:80]
             self._ended(ans, step, {"error": True} if missed else {k: result[k] for k in ("results", "total") if k in result},
-                        "stopped" if result is INTERRUPTED else None)
+                        "stopped" if result is INTERRUPTED else "enough" if result is self.apps.ENOUGH else None)
             if tool == scope.ITEM_TOOL:
                 opened = {"id": result.get("id"), "title": args["query"][:80]}
                 if "text" in result and opened not in ans.memory.get("opened", []):

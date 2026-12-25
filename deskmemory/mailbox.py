@@ -42,10 +42,12 @@ LATEST = 400           # mails of the inbox whose sender and subject we read our
 TEXTS = 100            # ... and whose text, where the server can't search it
 FOLDERS = 10           # that we go through like this
 DAYS = 14              # what "the latest mails" are when nothing else is asked for
+OVERVIEW = 1000        # mails that a list of people goes through at Gmail
 BEGINNING = 16_000     # bytes of a mail that say how it begins
 WHOLE = 600_000        # ... and that are read of one. The text comes first, the attachments after it
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-_NOT_THERE = re.compile(r"(?i)trash|deleted|junk|spam|drafts?\b|已删除|已刪除|垃圾|草稿|病毒|广告|廣告")
+_SPAM = re.compile(r"(?i)junk|spam|垃圾|广告|廣告")
+_NOT_THERE = re.compile(r"(?i)trash|deleted|drafts?\b|已删除|已刪除|草稿|病毒|" + _SPAM.pattern[4:])
 _SENT = re.compile(r"(?i)\bsent\b|已发送|已傳送|寄件")
 _LATER = re.compile(r"(?i)\[(?:unavailable|limit|inuse|serverbug)\]|too many|try again")      # not the password's fault
 
@@ -315,49 +317,58 @@ class Mailbox:
             self.at = (folder, valid)
         return self.at[1]
 
-    def _folders(self) -> list[tuple[str, bool]]:
-        """(folder, is it for sent mail), the inbox first. Neither the bin nor junk or drafts."""
+    def _folders(self, spam: bool = False) -> list[tuple[str, bool]]:
+        """(folder, is it for sent mail), the inbox first. Neither the bin nor spam or drafts. spam: only the folders for that."""
         found = []
         for row in self._call("LIST", b"", b"*"):
             if len(row) < 5 or row[1].upper() != b"LIST" or not isinstance(row[2], list) or not isinstance(row[4], bytes):
                 continue
             flags = {f.decode("ascii", "replace").lower() for f in row[2] if isinstance(f, bytes)}
             folder = row[4].decode("utf-8", "replace")
+            name = _folder_name(folder)
+            if spam:
+                if "\\junk" in flags or _SPAM.search(name) and "\\noselect" not in flags:
+                    found.append((folder, False))
+                continue
             if "\\all" in flags and self.source == "gmail":
                 return [(folder, False)]
-            name = _folder_name(folder)
             if flags & {"\\noselect", "\\nonexistent", "\\trash", "\\junk", "\\drafts", "\\flagged", "\\important", "\\all"} or _NOT_THERE.search(name):
                 continue
             found.append((folder, "\\sent" in flags or bool(_SENT.search(name))))
         found.sort(key=lambda x: 0 if x[0].upper() == "INBOX" else 1 if x[1] else 2)
-        return found or [("INBOX", False)]
+        return found or ([] if spam else [("INBOX", False)])
 
     # ---- a search
     def search(self, words: str = "", sender: str = "", since: float | None = None, until: float | None = None,
-               unread: bool = False) -> dict:
+               unread: bool = False, spam: bool = False, people: bool = False) -> dict:
         """The mails that fit best, the newest first: {"found": how many, "items": [...], and when not all of them could be
         searched "latest": how many were, by sender and subject, "texts": how many by their text}.
-        sender: words of a name or an address, "me" for the user's own mails."""
-        if not (words or sender or since or until or unread):
+        sender: words of a name or an address, "me" for the user's own mails. spam: in the folder for it, and nowhere else.
+        people: instead of the mails, who wrote them or whom the user wrote to (_in_touch)."""
+        if not (words or sender or since or until or unread or spam or people):
             since = time.time() - DAYS * 86400
-        ask = (words.split(), sender.strip(), since, until, unread)
+        ask = (words.split(), sender.strip(), since, until, unread, spam, people)
         return self._do(lambda: self._gmail(*ask) if self.source == "gmail" else self._look(*ask))
 
-    def _gmail(self, words, sender, since, until, unread) -> dict:
-        folder = self._folders()[0][0]
+    def _gmail(self, words, sender, since, until, unread, spam, people) -> dict:
+        folders = self._folders(spam)
+        if not folders:
+            return self._found([], 0, people)
+        folder = folders[0][0]
         valid = self._examine(folder)
         limits = [*([f"after:{int(since)}"] if since else []), *([f"before:{int(until)}"] if until else []),
-                  *(["is:unread in:inbox"] if unread else []), *([f"from:({sender})"] if sender else []),
-                  *(["-in:sent"] if not words and not sender else [])]
+                  *(["is:unread"] if unread else []), *(["in:inbox"] if unread and not spam else []),
+                  *([f"from:({sender})"] if sender else []), *(["-in:sent"] if not words and not sender and not spam else [])]
         plain = len(words) > 1 and not any(re.search(r'[:"(){}]|^(?:OR|AND)$|^-', w) for w in words)
         for asked in (" ".join(words), *(["{" + " ".join(words) + "}"] if plain else [])):
             uids = self._numbers("UID SEARCH CHARSET UTF-8 X-GM-RAW", " ".join([*filter(None, [asked]), *limits]).encode())
             if uids:
                 break
-        rows = self._heads(folder, valid, uids[-SHOWN:])
-        return self._found(rows, len(uids))
+        rows = self._heads(folder, valid, uids[-(OVERVIEW if people else SHOWN):])
+        out = self._found(rows, len(uids), people)
+        return {**out, "latest": len(rows), "texts": 0} if people and len(rows) < len(uids) else out
 
-    def _look(self, words, sender, since, until, unread) -> dict:
+    def _look(self, words, sender, since, until, unread, spam, people) -> dict:
         """Not Gmail: the latest mails of each folder, and what the server finds beyond them."""
         mine = sender.lower() in ("me", self.address.lower())
         names = [] if mine else sender.split()
@@ -376,7 +387,7 @@ class Mailbox:
             if fits(row) and (row["fit"] or not words):
                 rows[row["ref"]] = row
 
-        folders = [f for f in self._folders() if (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
+        folders = [f for f in self._folders(spam) if spam or (not mine or f[1]) and (not unread or f[0].upper() == "INBOX")
                    and (words or sender or not f[1])]
         cut = len(folders) > FOLDERS                       # is there more than we look at?
         for folder, sent in folders[:FOLDERS]:
@@ -415,7 +426,7 @@ class Mailbox:
                 texts += len(batch)
             cut |= texts < len(latest)
         found = sorted(rows.values(), key=lambda r: (r["fit"], r["ts"]), reverse=True)
-        out = self._found(found[:SHOWN], len(found) + (more or 0))
+        out = self._found(found if people else found[:SHOWN], len(found) + (more or 0), people)
         return {**out, "latest": len(known), "texts": texts} if cut and (more is None or not (words or names)) else out
 
     def _late(self) -> bool:
@@ -504,9 +515,9 @@ class Mailbox:
             head = _heading(item.get("BODY[HEADER") or b"")
             flags = item.get("FLAGS")
             out.append({"ref": f"{valid}.{item['UID'].decode()}.{folder}", "from": head["from"], "to": head["to"], "title": head["subject"],
-                        "ts": head["ts"] or _internal(item.get("INTERNALDATE")),
+                        "ts": head["ts"] or _internal(item.get("INTERNALDATE")), "senders": head["senders"], "receivers": head["receivers"],
                         "unread": isinstance(flags, list) and b"\\seen" not in [f.lower() for f in flags if isinstance(f, bytes)],
-                        **self._link(item)})
+                        **self._link(item, folder)})
         return sorted(out, key=lambda r: r["ts"], reverse=True)
 
     def _fetch(self, numbers, what: str, by_place: bool = False) -> list[dict]:
@@ -524,8 +535,10 @@ class Mailbox:
                         out.append(item)
         return out
 
-    def _found(self, rows: list[dict], count: int) -> dict:
+    def _found(self, rows: list[dict], count: int, people: bool = False) -> dict:
         """With how each of these mails begins."""
+        if people:
+            return {"found": count, "people": _in_touch(rows, self.address)}
         self._begin(rows)
         return {"found": count, "items": [{**r, "text": self.begins.get(r["ref"], "")[:400]} for r in rows]}
 
@@ -570,15 +583,31 @@ class Mailbox:
             head = _heading(raw)
             return {"title": head["subject"], "from": head["from"], "to": head["to"], "ts": head["ts"], "text": text_of(raw),
                     "files": _files(item.get("BODYSTRUCTURE")), "cut": bool(part) and len(raw) >= WHOLE and _cut(raw, item.get("BODYSTRUCTURE")),
-                    **self._link(item)}
+                    **self._link(item, folder)}
         return self._do(work)
 
-    def _link(self, item: dict) -> dict:
+    def _link(self, item: dict, folder: str) -> dict:
         """The page of a mail at Gmail. The others have no address for one."""
         thread = item.get("X-GM-THRID")
         if not isinstance(thread, bytes) or not thread.isdigit():
             return {}
-        return {"url": f"https://mail.google.com/mail/?authuser={quote(self.address)}#all/{int(thread):x}"}
+        where = "spam" if _SPAM.search(_folder_name(folder)) else "all"
+        return {"url": f"https://mail.google.com/mail/?authuser={quote(self.address)}#{where}/{int(thread):x}"}
+
+
+def _in_touch(rows: list[dict], me: str) -> list[dict]:
+    """Who wrote these mails, and whom the user wrote to: {"name", "address", "sent": did the user write?, "mails": how many,
+    and of the latest one "ts", "title" and "ref"}. Whom the user wrote to most comes first, otherwise the latest."""
+    found, me = {}, me.lower()
+    for row in sorted(rows, key=lambda r: r["ts"], reverse=True):
+        sent = any(address.lower() == me for _, address in row["senders"])
+        others = [x for x in row["receivers"] if x[1].lower() != me] or row["receivers"] if sent else row["senders"]
+        for address, name in {address.lower(): name for name, address in others if address}.items():
+            x = found.setdefault((sent, address), {"name": "", "address": address, "sent": sent, "mails": 0,
+                                                   **{k: row[k] for k in ("ts", "title", "ref")}})
+            x["mails"] += 1
+            x["name"] = x["name"] or name
+    return sorted(found.values(), key=lambda x: (x["sent"], x["mails"] if x["sent"] else 0, x["ts"]), reverse=True)
 
 
 def _set(numbers) -> str:
@@ -648,13 +677,16 @@ def _plain(value) -> str:
     return " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", out).split())
 
 
-def _people(value) -> str:
+def _people(value) -> list[tuple[str, str]]:
+    """(name, address) of each one in a header. Hundreds may be in there."""
+    text = re.sub(r"\r?\n\s+", " ", str(value or ""))
+    return [(_plain(name), address) for name, address in email.utils.getaddresses([text])[:30]]
+
+
+def _said(value) -> str:
     """"林清 <linqing@example.com>, …" as it should be read. A long list only as its beginning."""
-    text, out = re.sub(r"\r?\n\s+", " ", str(value or "")), []
-    for name, address in email.utils.getaddresses([text])[:4]:
-        name = _plain(name)
-        out.append(f"{name} <{address}>" if name and address and name != address else name or address)
-    return ", ".join(filter(None, out)) or _plain(text)[:200]
+    out = (f"{name} <{address}>" if name and address and name != address else name or address for name, address in _people(value)[:4])
+    return (", ".join(filter(None, out)) or _plain(value))[:200]
 
 
 def _heading(raw: bytes) -> dict:
@@ -666,8 +698,8 @@ def _heading(raw: bytes) -> dict:
         ts = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
     except (TypeError, ValueError, OverflowError, IndexError):
         ts = 0.0
-    return {"from": _people(head.get("from"))[:200], "to": _people(head.get("to"))[:200],
-            "subject": _plain(head.get("subject"))[:300], "ts": ts}
+    return {"from": _said(head.get("from")), "to": _said(head.get("to")), "subject": _plain(head.get("subject"))[:300], "ts": ts,
+            "senders": _people(head.get("from")), "receivers": _people(head.get("to"))}
 
 
 def _parts(structure) -> list[tuple[str, str, bool]]:

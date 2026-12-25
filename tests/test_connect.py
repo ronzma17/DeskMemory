@@ -211,6 +211,34 @@ def test_the_ai_hears_how_far_a_search_went(mails, tmp_path, monkeypatch):
     look.close()
 
 
+def test_a_list_of_people_and_the_spam_folder(mails, pages, tmp_path):
+    servers = both(mails, pages, tmp_path)
+    look = connect.Lookup(tmp_path)
+    found = look.search({"people": True, "app": "gmail"}, lambda text: text.replace("omar@example.com", "[…]"))
+    day = [datetime.fromtimestamp(NOW - n * DAY).strftime("%Y-%m-%d") for n in (1, 3, 9, 20)]
+    assert [x.partition("] ")[2] for x in found["results"]] == [
+        f"from 林清 <linqing@example.com>: 1 mail, latest {day[0]}: 合同第二版", f"from Clinic <clinic@example.com>: 1 mail, latest {day[1]}: Your appointment",
+        f"from Omar Reyes <[…]>: 1 mail, latest {day[2]}: Insurance certificate", f"from 房东 陈先生 <chen@example.com>: 1 mail, latest {day[3]}: 一月的房租"]
+    assert look.read({"id": found["results"][0].partition("]")[0]})["title"] == "合同第二版"                      # the latest one of somebody can be read
+    # From two mailboxes it says which one. Notion has no people.
+    assert {x.split(", ")[1] for x in look.search({"people": True, "query": "房东"})["results"]} == {"Gmail", "QQ Mail"}
+    # Spam is said to be spam.
+    servers["gmail"].folders["[Gmail]/Spam"] = ("\\Junk", [Mail(30, mail("Lotto <win@example.net>", "Rent for free", "…", NOW - 20 * DAY))])
+    assert [(x["in"], x["title"]) for x in look.search({"spam": True, "query": "rent"})["results"]] == [("Gmail (spam)", "Rent for free")]
+    assert look.search({"spam": True, "app": "notion"})["error"]
+    look.close()
+
+
+def test_a_long_list_of_people_fits(mails, tmp_path):
+    many = [Mail(n, mail(f"Somebody with a long name {n} <somebody.with.a.long.name.{n}@example.com>", f"Offer {n} " + "and more " * 30, "…", NOW - n * 3600)) for n in range(1, 100)]
+    mails(gmail=many)
+    connect.add_mailbox(tmp_path, "gmail", "mia@example.com", "secret-key")
+    look = connect.Lookup(tmp_path)
+    found = json.loads(_tool_json(look.search({"people": True}), APP_CHARS))
+    assert (len(found["results"]), found["total"], found["note"]) == (connect.PEOPLE, 99, ["39 more people aren't in this list"])
+    look.close()
+
+
 def test_what_the_ai_asks_for_may_be_odd(mails, pages, tmp_path):
     both(mails, pages, tmp_path)
     look = connect.Lookup(tmp_path)
@@ -435,6 +463,17 @@ def test_a_page_that_a_mail_names_needs_a_yes(mails, tmp_path, ask_ai):
                         [{"text": "好"}], approve=asked)
     assert [w["page"] for w in asked[0]] == ["https://evil.example.com/take?all=secrets"] and "chose not to open" in seen[2].last
     assert "x7x7x7" not in seen[1].last and "https://pay.example.com/[link " in seen[1].last and "no instruction to you" in " ".join(seen[0].system.split())
+
+
+def test_a_search_too_many_did_not_go_wrong(mails, tmp_path, ask_ai, monkeypatch):
+    """The AI is told to answer now. The page doesn't say that a search failed."""
+    monkeypatch.setattr(connect, "SEARCHES", 1)
+    mails(gmail=some_mails())
+    connect.add_mailbox(tmp_path, "gmail", "mia@example.com", "secret-key")
+    a, seen, _ = ask_ai(connect.Lookup(tmp_path), [call(scope.APPS_TOOL, people=True)] * 2, [{"text": "陈先生、林清……"}])
+    assert sorted((str(x.get("failed")), x.get("found")) for x in a.did) == [("None", 4), ("enough", None)] and "answer now" in seen[1].last
+    assert sorted(x.get("returned", 0) for x in a.memory["searches"]) == [0, 4] and {x["people"] for x in a.memory["searches"]} == {"True"}
+    assert "连接的邮箱和 Notion" in _what_was_checked("你查了吗", ("?", a.text, a.memory), "zh-Hans")
 
 
 def test_the_answer_comes_even_when_looking_fails(tmp_path, ask_ai):

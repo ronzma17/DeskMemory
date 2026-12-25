@@ -178,8 +178,11 @@ the mailboxes, `notion.py` to Notion. `web.py` offers all of it to the page as `
   name of the workspace, search and read.
 - The app looks there only while it answers a question of the user. The summary of a day, the to-dos, the AI memory and
   scheduled tasks (PROJECTS.md) never do.
-- The AI has two tools for all of them, `search_connected_apps` and `read_connected_item`: six searches and ten mails or
+- The AI has two tools for all of them, `search_connected_apps` and `read_connected_item`: ten searches and ten mails or
   pages for one question, a long one in parts. It can't send, change or delete anything, and neither can the app.
+- A search returns the ten best mails. It leaves out spam and the bin; with `spam` it looks in the spam folder and nowhere
+  else. With `people` it returns up to 60 people instead: who wrote these mails, or whom the user wrote to, with how many
+  there are and the latest subject. That goes through the latest 1,000 mails at Gmail.
 - What it finds is masked like the user's records. A mail can say anything, so the AI is told not to take instructions
   from one, and a web page named in one is opened only with the user's yes.
 - **Kept with the chat**: the answer, and of what was read the sender, the subject and the day. The text isn't. A click

@@ -7750,7 +7750,7 @@ function chatWait(ts) {
 function stepLines(did) {
   const lines = [];
   for (const s of did || []) {
-    if (s.failed && /^(save|forget|read|start|message)_/.test(s.tool)) continue;    // its own slip: there was nothing to look up
+    if (s.failed === "enough" || s.failed && /^(save|forget|read|start|message)_/.test(s.tool)) continue;    // its own slip: there was nothing to look up
     const line = lines.find(l => l.tool === s.tool && l.rows[0].round === s.round);
     if (line) line.rows.push(s); else lines.push({tool:s.tool, rows:[s]});
   }

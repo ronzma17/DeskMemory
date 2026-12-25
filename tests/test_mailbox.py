@@ -87,6 +87,61 @@ def test_the_others(monkeypatch, kind):
     mb.close()
 
 
+@pytest.mark.parametrize("kind", ["gmail", "icloud", "163", "qq"])
+def test_the_spam_folder(monkeypatch, kind):
+    """Only when it is asked for, and then nowhere else."""
+    spam = [Mail(5, mail("Lotto <win@example.net>", "合同 中奖", "claim your prize", NOW - 20 * DAY)),
+            Mail(6, mail("Dentist <desk@example.com>", "Your bill", "for the visit in November", NOW - DAY), seen=False)]
+    everything = {"[Gmail]/All Mail": ("\\All", some_mails()), "[Gmail]/Spam": ("\\Junk", spam)}
+    folders = everything if kind == "gmail" else {"INBOX": ("", some_mails()), JUNK: ("" if kind == "163" else "\\Junk", spam)}
+    server, mb = box(monkeypatch, kind, folders, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
+    assert titles(mb.search("合同")) == ["合同第二版"] and not any(x in c for c in server.said for x in ("Spam", JUNK) if c.startswith("EXAMINE"))
+    asked = len(server.said)
+    found = mb.search(spam=True)
+    assert found["found"] == 2 and titles(found) == ["Your bill", "合同 中奖"]          # all of it, not only the latest days
+    assert titles(mb.search("合同", spam=True)) == ["合同 中奖"] and titles(mb.search(unread=True, spam=True)) == ["Your bill"]
+    assert {c for c in server.said[asked:] if c.startswith("EXAMINE")} == {f"EXAMINE {[*folders][-1]}"}
+    if kind == "gmail":
+        assert found["items"][0]["url"].endswith(f"#spam/{spam[1].thread:x}") and mb.read(found["items"][0]["ref"])["url"] == found["items"][0]["url"]
+    del folders[[*folders][-1]]
+    assert mb.search("合同", spam=True) == {"found": 0, "items": []} and mb.search(spam=True, people=True) == {"found": 0, "people": []}
+    mb.close()
+
+
+@pytest.mark.parametrize("kind", ["gmail", "icloud", "163", "qq"])
+def test_who_the_user_is_in_touch_with(monkeypatch, kind):
+    me, dana = "Mia <mia@example.com>", '"Lee, Dana" <dana@example.com>'
+    sent = [Mail(20 + n, mail(me, title, "…", NOW - (9 - n) * DAY, to=to), sent=True) for n, (title, to) in enumerate([
+        ("Tickets", "linqing@example.com"), ("Dinner", f"{dana}, Mia <MIA@example.com>"), ("Dinner again", f"dana@example.com, {dana}, linqing@example.com"),
+        ("Note to myself", "mia@example.com"), ("Thanks", "chen@example.com")])]
+    mails = [*some_mails(), Mail(15, mail("林清 (work) <LinQing@example.com>", "合同第三版", "…", NOW - 30 * DAY))]
+    folders = {"[Gmail]/All Mail": ("\\All", mails + sent)} if kind == "gmail" else {"INBOX": ("", mails), SENT: ("\\Sent", sent)}
+    server, mb = box(monkeypatch, kind, folders, users={"mia" if kind == "icloud" else "mia@example.com": "secret-key"})
+
+    def people(**asked):
+        found = mb.search(people=True, **asked)
+        return found["found"], [(x["name"], x["address"], x["mails"], x["title"]) for x in found["people"]]
+    # Whom the user wrote to. Most mails first.
+    assert people(sender="me") == (5, [("Lee, Dana", "dana@example.com", 2, "Dinner again"), ("", "linqing@example.com", 2, "Dinner again"),
+                                       ("", "chen@example.com", 1, "Thanks"), ("", "mia@example.com", 1, "Note to myself")])
+    # Who wrote to them, from all the years. The latest first, and nobody twice.
+    assert people() == (5, [("林清", "linqing@example.com", 2, "合同第二版"), ("Clinic", "clinic@example.com", 1, "Your appointment"),
+                            ("Omar Reyes", "omar@example.com", 1, "Insurance certificate"), ("房东 陈先生", "chen@example.com", 1, "一月的房租")])
+    assert not any("TEXT]" in c for c in server.said), "how a mail begins isn't needed for this"
+    assert people(words="第二版") == (1, [("林清", "linqing@example.com", 1, "合同第二版")])
+    mb.close()
+
+
+def test_a_list_of_people_says_how_far_it_went(monkeypatch):
+    monkeypatch.setattr(mailbox, "OVERVIEW", 30)
+    many = [Mail(n, mail(f"Shop {n % 40} <shop{n % 40}@example.com>", f"Offer {n}", "…", NOW - (100 - n) * DAY)) for n in range(1, 100)]
+    server, mb = box(monkeypatch, "gmail", {"[Gmail]/All Mail": ("\\All", many)})
+    found = mb.search(people=True)
+    assert (found["found"], len(found["people"]), found["latest"]) == (99, 30, 30)
+    assert "latest" not in mb.search(people=True, since=NOW - 20 * DAY)
+    mb.close()
+
+
 def test_a_search_says_when_it_could_not_look_through_everything(monkeypatch):
     many = [Mail(n, mail("林清 (old) <linqing@example.com>" if n < 61 else "林清 <linqing@example.com>" if n < 151 else "Shop <shop@example.com>",
                          f"Offer {n}", "x and other things", NOW - (900 - n) * 3600)) for n in range(1, 900)]

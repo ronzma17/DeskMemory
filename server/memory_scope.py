@@ -265,6 +265,9 @@ APP_TOOLS = [
          "since": {"type": "string", "description": "optional, only for mail: first day, YYYY-MM-DD"},
          "until": {"type": "string", "description": "optional, only for mail: last day (inclusive), YYYY-MM-DD"},
          "unread": {"type": "boolean", "description": "optional: only unread mails of the inbox"},
+         "spam": {"type": "boolean", "description": "optional: only the spam folder. Without this, spam is left out"},
+         "people": {"type": "boolean", "description": "optional: instead of mails, up to 60 people who wrote them (with from \"me\": "
+                    "whom the user wrote to), with how many and the latest subject. For who the user is in touch with, or an overview"},
          "app": {"type": "string", "description": "optional: only this one, e.g. gmail or notion"}}}},
     {"name": ITEM_TOOL,
      "description": "Read one mail or Notion page by the id that a search gave it.",
