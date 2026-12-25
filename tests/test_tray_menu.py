@@ -158,7 +158,6 @@ SAME_WORDS = {
     "not capturing": "dfuT",
     "not capturing: high CPU usage": "pcT_paused",
     "not capturing: the disk is almost full": "dfuT",
-    "not capturing: a game is in front": "pcN_pace_fullscreen",
     "not capturing: something is full screen": "pcS_pace_fullscreen_m1",
     "not capturing: storage cleanup": "spCleaning",
     "not capturing: " + recorder.SCREEN_ACCESS_HINT: "macScrT",

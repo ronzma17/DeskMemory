@@ -145,9 +145,6 @@ def test_on_battery_every_10_seconds(tmp_path, monkeypatch):
 def test_a_full_screen_game_every_15_seconds_and_switches_wait(tmp_path, monkeypatch):
     def script(t):                                   # the game's own windows flicker titles
         return ("game.exe", f"Level {int(t) // 3}", int(t))
-    s = load_settings(tmp_path)
-    s.pace_fullscreen = 15                           # chosen: on Windows the default is none at all
-    save_settings(tmp_path, s)
     grabs = run(tmp_path, monkeypatch, 5, script, 62, sensors=lambda t: (10.0, None, True))
     assert [t for t, _ in grabs] == [0, 15, 30, 45, 60]
 
@@ -256,7 +253,12 @@ def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
     assert ran == []                                                     # 12-11: not in the first 10 minutes
 
 
-def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("choice, during", [(None, [20, 35, 50]), (-1, [])])
+def test_a_game_every_15_seconds_or_not_at_all_and_at_once_after_it(tmp_path, monkeypatch, choice, during):
+    if choice is not None:
+        s = load_settings(tmp_path)
+        s.pace_fullscreen = choice
+        save_settings(tmp_path, s)
     real = recorder.Pace
     now = []
 
@@ -265,15 +267,16 @@ def test_no_screenshot_during_a_game_and_at_once_after_it(tmp_path, monkeypatch)
         return ("tower.exe", "Tower", int(t)) if 10 <= t < 60 else ("EXCEL.EXE", "Book1", int(t))
     monkeypatch.setattr(recorder, "Pace", lambda *sensors: real(*sensors[:3], game=lambda: 10 <= now[0] < 60))
     times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
-    assert not [t for t in times if 10 <= t < 60]
+    assert [t for t in times if 10 <= t < 60] == during
     assert 60 in times and [t for t in times if t > 60]
 
 
 @pytest.mark.parametrize("choice, game, works, new_way, usual_way", [
     (0, True, True, True, False),               # no adjustment: as often as ever, but the game doesn't feel it
     (0, True, False, True, True),               # ... if this PC can. If not, the usual way
-    (15, True, True, False, False),             # any other choice pauses it for a game
+    (15, True, True, True, False),              # what everybody has, unless they chose something else
     (15, False, True, True, False),             # a film
+    (-1, True, True, False, False),             # none at all
 ])
 def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys, choice, game, works, new_way, usual_way):
     from deskmemory import busy
