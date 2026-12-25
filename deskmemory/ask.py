@@ -42,6 +42,7 @@ from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 from . import choices
 from .addresses import Addresses
 from .crypto import _protect, _unprotect
+from .draft import Draft, tidy
 from .live import Cut, Live
 from .notebook import without_numbers
 from .redact import redact_data, redact_for_ai, redact_snippet
@@ -457,39 +458,6 @@ HISTORY_CHARS = 1500
 LAST_TURN_CHARS = 8000   # the assistant sees the last exchange whole: "make the ending shorter"
 ACTIVITY_NOTE = "[DeskMemory activity for this past turn]"
 HistoryTurn = tuple[str, str] | tuple[str, str, dict]
-
-
-class Draft:
-    """What the AI has written so far, for the user who is waiting for it. Each round has its own, so a request
-    that was cut, and may go on for a moment, can't write into the next one."""
-
-    def __init__(self, clean, on_stage=lambda stage: None, stage: str = ""):
-        """clean(the words): what the page gets of them. stage: what the AI does before it writes."""
-        self.words, self.title, self.writing, self.over = [], "", False, False
-        self._clean, self._on_stage, self._stage = clean, on_stage, stage
-        self._cleaned = "", clean("")
-
-    def hear(self, event: dict) -> None:
-        """How far the AI is, as the server says it (_teller in server/relay.py)."""
-        if self.over:
-            return
-        if "text" in event:
-            self.words.append(event["text"])
-        elif "title" in event:                     # what it is thinking about
-            self.title = self._clean(event["title"])
-        elif event.get("now") == "writing":
-            self.writing = True
-            self._on_stage("writing")
-        elif event.get("again"):                   # what came before was not the answer
-            if self.writing:
-                self._on_stage(self._stage)
-            self.words, self.title, self.writing = [], "", False
-
-    def so_far(self):
-        written = "".join(self.words)
-        if written != self._cleaned[0]:
-            self._cleaned = written, self._clean(written)
-        return self._cleaned[1]
 
 
 def activity_note(info: dict) -> str:
@@ -1397,8 +1365,8 @@ class Asker:
 
         def clean(text):
             text = (text if general else redact_for_ai(text)).partition(ACTIVITY_NOTE)[0]
-            text = without_numbers(_HALF_MARK.sub("", text)) if self.notebook else _HALF_MARK.sub("", text)
-            return self.addresses.real(_known_citations(text, known)).strip()
+            text = without_numbers(text) if self.notebook else text
+            return tidy(self.addresses.real(_known_citations(text, known))).strip()
         self.draft = Draft(clean, self.on_stage, stage)
         if isinstance(self.provider, RelayProvider):
             self.provider.on_live = self.draft.hear
@@ -1469,10 +1437,6 @@ class Asker:
 def _whole_marks(text: str) -> str:
     """An answer that ends in the middle, without half a citation or half a list of memories."""
     return re.sub(r"\s*\[(?:#|mem)[^\]\n]*\Z", "", text).rstrip()
-
-
-# A citation, a link or the number of a memory that isn't written to its end. Until it is, it looks like a mistake.
-_HALF_MARK = re.compile(r"\s*(?:\[[^\]\n]{0,80}(?:\]\([^)\s]*)?|[【(（][^】)）\n]{0,12})\Z")
 
 
 def _screen_ids(contents: list) -> set:
