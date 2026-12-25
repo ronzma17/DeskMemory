@@ -22,13 +22,15 @@ python -m pytest -q server/tests/test_billing.py server/tests/test_plan_transiti
 4. 另建仅首笔减 8 美元的固定金额 Coupon，限定 Pro 月付。用 RELAY_INTRO_COUPON 填 coupon ID，RELAY_PRO_PRICE_ID 填月付 16.99 的 price ID。首月 8.99 只对该账号首次订阅 Pro 月付开放，之后是订阅时的月付价。已订阅过、年付、Max 及已选手动码的购买不叠加。未配置时首月专用入口不会启用。设好 RELAY_CHECKOUT_SUCCESS 和 RELAY_PORTAL_RETURN。
 5. 将测试通知发往预发布服务的 /v1/stripe/webhook。订阅 checkout.session.completed、checkout.session.async_payment_succeeded、checkout.session.async_payment_failed、invoice.paid、invoice.payment_failed、invoice.payment_action_required、invoice.voided、customer.subscription.pending_update_expired、customer.subscription.updated、customer.subscription.deleted、charge.refunded、charge.dispute.created、charge.dispute.closed。注意部署前已结算的订单没有新的去重记录。先核对历史订单，禁止把历史成功单整批重放到正式环境。
 
-6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
+6. 在默认门户和邮件登录入口关闭跨套餐切换。给 RELAY_MANAGE_PORTAL_CONFIG 指定仅允许查发票、改卡及到期取消的门户。RELAY_PRO_PORTAL_CONFIG 和 RELAY_MAX_PORTAL_CONFIG 各自只开放本套餐的月付、年付价格，下一步的脚本会让它们在月付改年付时从当天起算一整年。未填配置 ID 时会使用 Stripe 默认门户，需检查它开放了哪些操作。
 7. 现在卖的价格用脚本建，不用在网页上点。在 Cloud Shell 的仓库根目录运行 `python3 -m server.tools.stripe_plans beta`，它会列出缺什么，不改动任何东西。加上 `--make` 才建：
    - Pro 月付 20、年付 204，Max 月付 200、500，年付 2136、5340，点数包 5、20、50、100 美元（2,000、8,000、20,000、40,000 点）。各一个价格和一个 Payment Link，付款页的设置照抄原来同类的链接。Max 更大的两档不收优惠码，否则给便宜套餐做的优惠码也能用在它们上面。
    - 首月减 11.01 美元的 Coupon，以及 Pro、Max 200、Max 500 各自的门户。两套 Pro 价格不能放进同一个门户。
+   - 这三个门户和原来的两个，`billing_cycle_anchor` 都设成 `now`。不设的话，较新的订阅在月付改年付时会保留原来的续费日，只收到那天为止的钱。原来两个门户的其他设置不动。
 
    脚本读 Beta 服务现有的密钥和设置，不会打印密钥。可以反复运行，已有的不再建，在 Stripe 里被改动过时会停下说明原因。最后打印一个变量 RELAY_STRIPE_SETUP，整段贴进 Cloud Run 后才开始卖。它里面的设置也可以用自己的名字单独加，单独加的优先。
-8. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
+8. 在 App 里试之前，先在同一个目录装好 `server/requirements.txt` 和 `httpx`，运行 `python3 -m server.tools.stripe_check`。它在沙盒里补齐第 7 步要建的东西，在 Cloud Shell 里启动这份代码的服务器（用 Beta 的设置和一个空的数据库），再用 Stripe 的测试卡把首月、升级、降档、月付改年付、一个月后的续费、自动加购、扣款失败、退款和删号走一遍。不动 Beta 服务，不发邮件，不调用 AI，只接受测试密钥。最后删掉它建的测试客户，有一项不对就以 1 退出。
+9. 先部署 Beta 服务端，再连接新版测试客户端。只有 App 内的“升级”和“降级”会走这个流程。逐一检查官网、旧客户端、旧付款链接和门户，避免已订阅用户绕开确认页重复下单。点数包的公开付款链接仍可能被直接访问。
 
 ### 新人礼包（购买订阅前）
 
@@ -69,6 +71,7 @@ test-free 只创建一个独立结账页检查金额。它没有替代原链接�
 | 验证与拒付 | 触发额外验证，测试付款失败、验证过期、网络超时和重复点击 | 未付保留原 Pro 到期日和权益，继续付款使用同一账单。验证过期可重试。付款成功后重放旧发票不得回退套餐 |
 | Max 降 Pro | 同样覆盖四种周期，预约后再撤销一次，并模拟撤销失败 | 当下保留 Max 且无新扣款。撤销成功才清除预约。到原 Max 实际期末，首张 Pro 发票付清才开通 Pro。不能把续费宽限期加到切换日 |
 | Max 换档 | 分别从 Pro、Max 100 升到 200 和 500，再从 500 预约降到 200、100 和 Pro。降到 200 生效后，再预约降到 Pro。200 或 500 月付改年付 | 升档立即生效，本月已用点数带过去。降档到期才换，新的一期点数从零开始。月付改年付也沿用本月已用点数。发票金额、`max_size` 和点数上限一致 |
+| 月付改年付 | Pro、Max 100、200、500 各试一次，在确认页付款 | 当天扣一整年的钱，减去这个月没用完的部分。下次续费是一年后的同一天，会员页和 Stripe 一致 |
 | 老价格的 Pro | 用映射为 pro 和 pro_year 的原价链接各订一个，再从 App 里月付改年付、升 Max、从 Max 降回 Pro | 会员页和收据显示 16.99 或 179.88，改年付仍是 179.88。升到 Max 后再降回 Pro，按 20 或 204 |
 | 停止续费 | 确认后立即刷新，再从门户恢复 | 状态与 Stripe 一致，已付费时长不变 |
 | 余额与退款 | 订阅到期后用加购余额提问。模拟重复下单并让退款第一次失败 | 余额仍可用于基础模型，不解锁订阅权益。退款未确认时显示处理中。核对 Stripe 重试、告警和账单，确认只退一次 |
