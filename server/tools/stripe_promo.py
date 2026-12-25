@@ -51,7 +51,7 @@ def call(method: str, path: str, form: dict | None = None, *, missing_ok: bool =
         if missing_ok and e.code == 404:
             return {}
         err = json.loads(e.read() or b"{}").get("error", {})
-        sys.exit(f"Stripe said {e.code}: {err.get('message', '')}")
+        sys.exit(f"Stripe said {e.code} to {method} {path}: {err.get('message', '')}")
 
 
 def coupon(args) -> str:

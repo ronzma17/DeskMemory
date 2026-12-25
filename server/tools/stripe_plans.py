@@ -9,7 +9,8 @@ pages for the former prices too. Run it in Cloud Shell, from the root of the rep
 It reads the Stripe key and the links sold so far from the Cloud Run service. A new link copies the settings of the one
 that sells the same kind of thing now. At the end it says how this account bills and what it tells the server, and prints
 RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here is on sale. It can run again at any
-time: it finds what it made and adds only what is missing.
+time: it finds what it made and adds only what is missing. What Stripe refuses doesn't stop the rest, so one run shows
+all of it.
 """
 from __future__ import annotations
 
@@ -36,6 +37,11 @@ PACKS = {2000: 500, 8000: 2000, 20000: 5000, 40000: 10000}         # Credits -> 
 INTRO_OFF = 1101                                                   # cents off the first month, as in relay.INTRO_OFF
 NAMES = {"pro20": "DeskMemory Pro", "max200": "DeskMemory Max 10×", "max500": "DeskMemory Max 25×"}
 OURS = "deskmemory"                                                # marks what was made here
+# What a Payment Link does anyway. A copy doesn't name it: Stripe refuses even promotions = none until the account has
+# agreed to its terms for that.
+USUAL = {"billing_address_collection": "auto", "payment_method_collection": "always", "customer_creation": "if_required",
+         "consent_collection[promotions]": "none", "consent_collection[terms_of_service]": "none",
+         "consent_collection[payment_method_reuse_agreement][position]": "auto"}
 OPENED = {"pro": "RELAY_CHECKOUT_URL", "pro_year": "RELAY_PRO_YEAR_URL", "max": "RELAY_MAX_URL",
           "max_year": "RELAY_MAX_YEAR_URL"}
 # What Stripe has to tell the server, as in docs/BETA.md
@@ -110,17 +116,21 @@ class Setup:
         self.settings, self.mode, self.make = settings, mode, make
         self.missing = 0
 
-    def have(self, label, found, make=None):
-        """What is there already, or else a new one."""
+    def have(self, label, found, make):
+        """What is there already, or else a new one. make: None if something it needs isn't there either."""
         if found:
             print("  there    " + label)
-        elif self.make:
-            found = make()
-            print("  made     " + label)
+            return found
+        if self.make and make:
+            try:
+                made = make()
+                print("  made     " + label)
+                return made
+            except SystemExit as refused:
+                print(f"  REFUSED  {label}. {refused}")
         else:
-            self.missing += 1
             print("  missing  " + label)
-        return found
+        self.missing += 1
 
     def former(self):
         """The Payment Links sold so far: every id and what it sells, and the one to copy for each kind of thing."""
@@ -186,9 +196,12 @@ class Setup:
                      + ("." if codes else " and take no promotion codes."))
         form = {"line_items[0][price]": price, "line_items[0][quantity]": 1, f"metadata[{OURS}]": name,
                 "allow_promotion_codes": str(bool(codes and like.get("allow_promotion_codes"))).lower()}
-        for field in ("after_completion", "billing_address_collection", "consent_collection", "name_collection",
-                      "payment_method_types", "payment_method_collection" if every else "customer_creation"):
-            form.update(flat(field, like.get(field)))
+        for field in ("after_completion", "billing_address_collection", "consent_collection", "payment_method_types",
+                      "payment_method_collection" if every else "customer_creation"):
+            form.update((key, value) for key, value in flat(field, like.get(field)).items() if USUAL.get(key) != value)
+        for kind, asks in (like.get("name_collection") or {}).items():
+            if (asks or {}).get("enabled"):
+                form.update(flat(f"name_collection[{kind}]", asks))
         for field in ("automatic_tax", "managed_payments", "phone_number_collection", "tax_id_collection",
                       *(() if every else ("invoice_creation",))):
             if (like.get(field) or {}).get("enabled"):
@@ -199,7 +212,7 @@ class Setup:
                 look.append(text["message"])
             else:
                 form.update(flat(f"custom_text[{field}]", text))
-        made = self.have("link     " + label, found, lambda: call("POST", "payment_links", form))
+        made = self.have("link     " + label, found, price and (lambda: call("POST", "payment_links", form)))
         for text in look if not found else ():
             print("  look at  this text isn't on the new payment page, since it names a price: " + text)
         return made
@@ -238,7 +251,8 @@ class Setup:
                                     "products": [{"product": product, "prices": prices}]}})
         form.update({f"metadata[{OURS}]": name, **flat("business_profile", like.get("business_profile")),
                      **flat("default_return_url", like.get("default_return_url"))})
-        return self.have("portal   " + NAMES[name], found, lambda: call("POST", "billing_portal/configurations", form))
+        return self.have("portal   " + NAMES[name], found, all(prices) and (
+            lambda: call("POST", "billing_portal/configurations", form)))
 
     def whole_year(self, label, row):
         """Stripe keeps the renewal date of newer subscriptions when they change to yearly, and charges only for the rest
@@ -276,7 +290,8 @@ class Setup:
             name, label = f"credits_{points}", f"DeskMemory {points:,} Credits"
             product = self.product(name, label, self.model["pack"][1]["product"])
             _, url = sell(f"credits:{points}", name, f"{label}, {dollars(cents)}", product, cents, None, "pack")
-            packs.append({"points": points, "price": dollars(cents), "url": url})
+            if url:
+                packs.append({"points": points, "price": dollars(cents), "url": url})
         out["RELAY_PRO20_INTRO_COUPON"] = (self.coupon(products["pro"]) or {}).get("id")
         for name, former in (("pro20", "PRO"), ("max200", "MAX"), ("max500", "MAX")):
             like = by_id.get(self.settings.get(f"RELAY_{former}_PORTAL_CONFIG"), usual)
@@ -334,6 +349,9 @@ def main(argv=None):
     setup.facts()
     if own := [n for n in out if n in settings and n != "RELAY_STRIPE_LINKS"]:
         print("Also set under their own names in Cloud Run, and those go first: " + ", ".join(own))
+    if setup.missing and args.make:
+        print()
+        stop(f"{setup.missing} missing. Stripe's reasons are above. Once they are settled, run this again.")
     if setup.missing:
         print(f"\n{setup.missing} missing, nothing was changed. Add --make to make them.")
         return

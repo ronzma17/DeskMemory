@@ -33,7 +33,9 @@ class Stripe:
                 "id": "plink_" + slug, "active": True, "url": "https://buy.stripe.com/test_" + slug, "price": "price_" + slug,
                 "metadata": {}, "allow_promotion_codes": bool(every), "automatic_tax": {"enabled": True, "liability": {"type": "self"}},
                 "after_completion": {"type": "redirect", "redirect": {"url": "https://example.com/thanks"}},
-                "billing_address_collection": "auto", "consent_collection": None, "payment_method_types": ["card", "link"],
+                "billing_address_collection": "auto", "payment_method_types": ["card", "link"], "consent_collection": {
+                    "payment_method_reuse_agreement": None, "promotions": "none", "terms_of_service": "none"},
+                "name_collection": {"business": {"enabled": False, "optional": False}, "individual": None},
                 "phone_number_collection": {"enabled": False}, "tax_id_collection": {"enabled": False, "required": "never"},
                 "customer_creation": "if_required" if every else "always", "invoice_creation": {"enabled": not every},
                 "payment_method_collection": "if_required" if every else "always", "custom_text": text}
@@ -100,6 +102,8 @@ class Stripe:
             sells = self.rows["prices"][row["line_items"]["0"]["price"]]
             assert ("payment_method_collection" in row) <= bool(sells["recurring"])            # Stripe takes each of
             assert ("customer_creation" in row or "invoice_creation" in row) <= (not sells["recurring"])       # them for one kind
+            if "promotions" in row.get("consent_collection", {}):                              # "none" too
+                sys.exit("Stripe said 400 to POST payment_links: To set `consent_collection.promotions`, please visit …")
             row = {"id": f"plink_n{n}", "active": True, "url": f"https://buy.stripe.com/test_n{n}", "price": sells["id"], **row}
         else:
             offers = [{"product": p["product"], "prices": list(p["prices"].values())}
@@ -176,16 +180,23 @@ def test_makes_what_is_missing_once(run):
 
 
 def test_new_links_copy_the_settings_of_the_former_ones(run):
-    run.stripe.rows["payment_links"]["plink_max"]["custom_text"] = {"submit": {"message": "Renews at $100 a month"}}
+    run.stripe.rows["payment_links"]["plink_max"].update(
+        custom_text={"submit": {"message": "Renews at $100 a month"}}, billing_address_collection="required", consent_collection={
+            "payment_method_reuse_agreement": {"position": "auto"}, "promotions": "none", "terms_of_service": "required"},
+        name_collection={"business": {"enabled": False, "optional": False}, "individual": {"enabled": True, "optional": False}})
     said, _ = run("beta", "--make")
     links = {row["metadata"]["deskmemory"]: row for path, row in run.stripe.made if path == "payment_links"}
     for name, row in links.items():
+        bigger = name in ("max200", "max500")                                           # the ones that copy that link
+        assert row.get("billing_address_collection") == ("required" if bigger else None)
+        assert row.get("consent_collection") == ({"terms_of_service": "required"} if bigger else None)
+        assert row.get("name_collection") == ({"individual": {"enabled": True, "optional": False}} if bigger else None)
         assert row["after_completion"] == {"type": "redirect", "redirect": {"url": "https://example.com/thanks"}}
         assert row["automatic_tax"] == {"enabled": True} and "phone_number_collection" not in row
         assert row["allow_promotion_codes"] == name.startswith("pro20")
         if name.startswith("credits"):
             assert row["customer_creation"] == "always" and row["invoice_creation"] == {"enabled": True}
-        assert (row.get("custom_text") is None) == (name in ("max200", "max500"))       # it named the price of another one
+        assert (row.get("custom_text") is None) == bigger                               # it named the price of another one
     assert said.count("this text isn't on the new payment page, since it names a price: Renews at $100 a month") == 2
     prices = {row["lookup_key"]: row for path, row in run.stripe.made if path == "prices"}
     assert prices["deskmemory_pro20"]["product"] == prices["deskmemory_pro20_year"]["product"] == "prod_pro"
@@ -200,6 +211,27 @@ def test_new_links_copy_the_settings_of_the_former_ones(run):
             assert features["subscription_cancel"]["mode"] == "at_period_end" and features["customer_update"] == {"enabled": False}
             assert features["subscription_update"]["proration_behavior"] == "create_prorations"
             assert features["subscription_update"]["schedule_at_period_end"] == {"conditions": {"0": {"type": "shortening_interval"}}}
+
+
+def test_goes_on_after_a_refusal(run, monkeypatch, capsys):
+    known = run.stripe.call
+
+    def call(method, path, form=None, **more):
+        if method == "POST" and path == "prices" and form["lookup_key"] == "deskmemory_max500_year":
+            sys.exit("Stripe said 400 to POST prices: not today")
+        return known(method, path, form, **more)
+
+    monkeypatch.setattr(tool, "call", call)
+    with pytest.raises(SystemExit, match="^STOP   3 missing. Stripe's reasons are above"):
+        run("beta", "--make")
+    said = capsys.readouterr().out
+    assert "  REFUSED  price    DeskMemory Max 25×, $5,340 a year. Stripe said 400 to POST prices: not today\n" in said
+    assert "  missing  link     DeskMemory Max 25×, $5,340 a year\n" in said           # what needs that price isn't tried
+    assert "  missing  portal   DeskMemory Max 25×\n" in said
+    assert said.count("  made     ") == 29 and "RELAY_STRIPE_SETUP" not in said
+    monkeypatch.setattr(tool, "call", known)
+    said, value = run("beta", "--make")
+    assert said.count("  made     ") == 3 and value
 
 
 def test_a_change_to_yearly_starts_a_whole_year(run):
