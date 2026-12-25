@@ -7320,7 +7320,7 @@ function renderChat(typed, still) {
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
-  else revealMain();
+  else { clearTimeout(loadTimer); revealMain(); }
   const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop;
   if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
   if (fresh) sc.innerHTML = turns;

@@ -144,6 +144,17 @@ def test_the_buttons_under_a_new_answer_come_into_view(browser, tmp_path):
         playwright.expect(steps).to_be_in_viewport(ratio=1)
 
 
+def test_a_chat_that_is_open_stays_when_you_click_chats(browser, tmp_path):
+    with _desktop(browser, tmp_path) as (page, _):
+        page.evaluate("() => { thread = [{q:'hotpot', answer:'Found', model:'demo', s:25, points:1}]; renderChat(); }")
+        page.click("#nChats")
+        page.wait_for_timeout(600)                                       # a page that takes longer shows that it is loading
+        assert page.locator("#chatScroll .answer").inner_text() == "Found"
+        page.evaluate("() => { setPage('notes'); $('nChats').click(); }")
+        page.wait_for_timeout(600)
+        assert page.locator("#chatScroll .answer").inner_text() == "Found"
+
+
 def test_chat_reopens_with_both_records_after_model_switch(browser, tmp_path, monkeypatch):
     calls = []
 
