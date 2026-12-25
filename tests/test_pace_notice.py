@@ -136,7 +136,7 @@ for (LANG of ["en", "zh-Hans", "zh-Hant"]) {
     assert.equal(title.includes("CPU"), reason === "busy" || reason === "paused");
     assert.deepEqual(action[1](), ["general","pcCard"]);
   }
-  for (const [reason, seconds] of [["fullscreen",15], ["battery",10]]) {
+  for (const [reason, seconds] of [["fullscreen",15], ["game",15], ["battery",10]]) {
     assert(message(reason,String(seconds)).includes(String(seconds)));
     assert(message(reason,"30").includes("30"));
     assert(!message(reason,"30").includes(String(seconds)));

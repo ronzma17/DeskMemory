@@ -254,7 +254,7 @@ def test_no_clean_up_while_the_app_is_starting(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("choice, during", [(None, [20, 35, 50]), (-1, [])])
-def test_a_game_every_15_seconds_or_not_at_all_and_at_once_after_it(tmp_path, monkeypatch, choice, during):
+def test_a_game_every_15_seconds_or_not_at_all_and_at_once_after_it(tmp_path, monkeypatch, capsys, choice, during):
     if choice is not None:
         s = load_settings(tmp_path)
         s.pace_fullscreen = choice
@@ -269,6 +269,8 @@ def test_a_game_every_15_seconds_or_not_at_all_and_at_once_after_it(tmp_path, mo
     times = [t for t, _ in run(tmp_path, monkeypatch, 5, script, 75)]
     assert [t for t in times if 10 <= t < 60] == during
     assert 60 in times and [t for t in times if t > 60]
+    said = capsys.readouterr().out
+    assert "a game is in front" in said and "full screen" not in said      # it was in a window
 
 
 @pytest.mark.parametrize("choice, game, works, new_way, usual_way", [
