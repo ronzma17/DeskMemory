@@ -8801,6 +8801,7 @@ async function watchTeam() {
   const more = mine && !asking[chatId] && chatMark(mine) !== threadAt && await newTurns(mine);
   if ((more || changed) && page === "chats" && pj) renderChat(false, true);
   if (more && atEnd) $("chatScroll").scrollTop = $("chatScroll").scrollHeight;
+  if (more && seq === teamSeq) { clearTimeout(teamTimer); teamTimer = setTimeout(() => watchTeam().catch(showErr), 300); }    // the list is a moment older than what has come
 }
 // Something may have come into the open chat that this page hasn't asked for: a report, a task, the answer to one.
 async function newTurns(c) {
