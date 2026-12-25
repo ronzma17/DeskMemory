@@ -10,6 +10,8 @@ from deskmemory import ask, memories, projects, team, web
 from server import memory_scope as scope
 from test_memory_web import app as memory_app, say  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
+
 PLAN = [{"title": "搭建商比价", "task": "比较三家搭建商的报价，选出最合适的一家。"},
         {"title": "场地和物流", "task": "算一下场地费、物流费和人员费用。"},
         {"title": "邀请名单", "task": "列出 20 家可以邀请的经销商。"}]

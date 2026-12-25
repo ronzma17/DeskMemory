@@ -9,6 +9,8 @@ from server import memory_scope as scope
 from test_memory_web import app as memory_app, say  # noqa: F401
 from test_team import PLAN, WHICH, app as team_app, says, sent, settle, states, turns  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
+
 TEXT = "把这周做完的事整理成一页，列出还没定的。"
 
 

@@ -10,6 +10,8 @@ from deskmemory.ask import Asker
 from server import memory_scope as scope
 from test_memory_web import app as memory_app, noted, say  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
+
 
 @pytest.fixture
 def app(memory_app):  # noqa: F811

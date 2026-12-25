@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 import webbrowser
 
 import pytest
@@ -19,6 +20,14 @@ def no_waiting_for_the_disk():
     Store.__init__ = quick
     yield
     Store.__init__ = real
+
+
+@pytest.fixture
+def fine_clock(monkeypatch):
+    """The clock of Windows moves in steps of 16 ms. A stand-in for the AI has answered before the next step,
+    which no real one does, and then nothing says what came first."""
+    begin, since = time.time(), time.perf_counter()
+    monkeypatch.setattr(time, "time", lambda: begin + time.perf_counter() - since)
 
 
 @pytest.fixture(autouse=True)

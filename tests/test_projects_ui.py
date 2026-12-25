@@ -13,6 +13,7 @@ from deskmemory.ask import Asker
 from test_chat_ui_memory import _desktop
 from test_phone_ui import browser, playwright  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
 FEATURES = ["assistant", "auto_web", "memory", "projects"]
 expect = playwright.expect
 
@@ -139,6 +140,7 @@ def test_what_is_set_for_one_chat(browser, tmp_path, monkeypatch):
         sent = ai.seen[-1]
         assert "Only compare prices." not in sent.system and (sent.model, sent.effort, sent.web) == ("", "", "auto") and "search_screen" in sent.tools
         page.click(".chatlist .chi:not(.pjmain) .cht")
+        expect(page.locator(".pjtags i")).to_have_count(5)
         page.click("#pjChatSet")
         page.click("#pjReset")
         expect(page.locator("#pjReset")).to_be_disabled()
@@ -264,6 +266,7 @@ def test_chats_move_in_and_out(browser, tmp_path, monkeypatch):
     with _app(browser, tmp_path, monkeypatch) as (page, api, ai):
         _make(page)
         page.click("#nChats")
+        expect(page.locator(".pjname")).to_have_count(0)
         _ask(page, "Which lamps are bright?")
 
         def menu(k):

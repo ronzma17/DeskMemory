@@ -6,11 +6,14 @@ from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 
+import pytest
+
 from deskmemory import ask, privacy, projects
 from server import memory_scope as scope
 from test_chat_ui_memory import _desktop
 from test_phone_ui import browser, playwright  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
 expect = playwright.expect
 PLAN = [{"title": "Booth builders", "task": "Compare the offers of three booth builders."},
         {"title": "Hall and transport", "task": "Add up the hall, transport and staff."},
@@ -86,6 +89,14 @@ def _give(app, chats=PLAN, question="What do we need for the fair?", answer="I g
     app.ai.says(question, (scope.START_TOOL, {"chats": chats}), answer)
     _send(app.page, question)
     expect(app.page.locator(".pjteam button[data-open]")).to_have_count(len(chats))
+
+
+def _until(there):
+    """The page shows it before the app has it."""
+    end = time.monotonic() + 10
+    while not there():
+        assert time.monotonic() < end
+        time.sleep(.02)
 
 
 def _row(page, title):
@@ -166,7 +177,7 @@ def test_a_report_that_takes_a_moment(browser, tmp_path, monkeypatch):  # noqa: 
         expect(app.page.locator(".pjteam .foundKind")).to_have_text("Working")
         app.page.wait_for_timeout(300)
         waits.set()
-        expect(app.page.locator(".pjreport")).to_contain_text("Go with Muster & Holz.")
+        expect(app.page.locator(".pjreport")).to_contain_text("Go with Muster & Holz.", timeout=10_000)      # two looks, 2.5 s apart
         assert looked.is_set()
 
 
@@ -203,12 +214,15 @@ def test_words_for_work_that_waits_go_along_with_it(browser, tmp_path, monkeypat
         page = app.page
         _give(app, PLAN[:1])
         page.click(".pjteam button")
+        expect(page.locator(".pjwait")).to_be_visible()
         app.ai.says("No glass", threading.Event(), "Then it is Fangyuan.")
         _send(page, "No glass, please.")
         me = page.locator("#chatScroll .me")
         expect(me).to_have_text(["From the main chatCompare the offers of three booth builders.", "No glass, please."])
         expect(page.locator("#chatScroll .chatWait")).to_be_visible()
-        turn, = app.api.chat_get(page.evaluate("chatId"))["turns"]
+        chat = page.evaluate("chatId")
+        _until(lambda: app.api.live(chat))
+        turn, = app.api.chat_get(chat)["turns"]
         assert turn["pending"] and turn["q"] == PLAN[0]["task"] + "\n\nNo glass, please."
 
 
@@ -223,6 +237,8 @@ def test_what_the_user_adds_and_reads_there(browser, tmp_path, monkeypatch):  # 
         _send(page, "No glass, please.")                       # it waits until the AI has a moment
         expect(page.locator("#chatScroll .me.queued")).to_have_text("No glass, please.")
         app.ai.says("No glass", waits[1], "Then it is Fangyuan.")
+        chat = page.evaluate("chatId")
+        _until(lambda: app.api.live(chat).added)
         waits[0].set()
         waits[1].set()
         expect(page.locator("#chatScroll .answer").last).to_have_text("Then it is Fangyuan.")
@@ -400,10 +416,7 @@ def test_a_scheduled_task_runs_by_itself(browser, tmp_path, monkeypatch):  # noq
         page.evaluate("pj.tasks[0].next = 1; renderChat()")
         expect(page.locator(".pjwhen")).to_contain_text("Next: 1970-01-01")
         api.team.wake()
-        end = time.monotonic() + 10
-        while "Two things" not in str(api.chat_get(app.main)):
-            assert time.monotonic() < end
-            time.sleep(.02)
+        _until(lambda: "Two things" in str(api.chat_get(app.main)))
         page.evaluate("watchTeam()")
         expect(page.locator(".pjwhen")).not_to_contain_text("1970")
         expect(page.locator("#nProjects")).to_have_class(re.compile("hasans"))

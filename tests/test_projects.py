@@ -9,6 +9,8 @@ from deskmemory import memories, merge, projects, uploads
 from deskmemory.store import Store
 from server import memory_scope as scope
 
+pytestmark = pytest.mark.usefixtures("fine_clock")
+
 
 @pytest.fixture
 def store(tmp_path):
