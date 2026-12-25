@@ -5622,6 +5622,7 @@ const PROJECT_TEXT = {
     pjTasksNote: "DeskMemory has to be running, in the tray is enough. If it isn’t, the task runs once the next time you open it. Each run uses Credits like a question.",
     pjAddTask: "New scheduled task",
     pjEditTask: "Scheduled task",
+    pjTaskRun: "Run now",
     pjTaskWhat: "What should it do?",
     pjTaskPh: "e.g. Put what got done this week on one page, and list what is still open.",
     pjTaskWhen: "When?",
@@ -5771,6 +5772,7 @@ const PROJECT_TEXT = {
     pjTasksNote: "到点时 DeskMemory 要开着，在托盘里也行。没开的话，下次打开会补做一次。每次像提问一样扣点。",
     pjAddTask: "新建定时任务",
     pjEditTask: "定时任务",
+    pjTaskRun: "现在做一次",
     pjTaskWhat: "要做什么",
     pjTaskPh: "比如：把这周做完的事整理成一页，列出还没定的。",
     pjTaskWhen: "什么时候",
@@ -5920,6 +5922,7 @@ const PROJECT_TEXT = {
     pjTasksNote: "到點時 DeskMemory 要開著，在系統匣裡也行。沒開的話，下次開啟會補做一次。每次像提問一樣扣點。",
     pjAddTask: "新增排程",
     pjEditTask: "排程",
+    pjTaskRun: "現在做一次",
     pjTaskWhat: "要做什麼",
     pjTaskPh: "例如：把這週做完的事整理成一頁，列出還沒定的。",
     pjTaskWhen: "什麼時候",
@@ -7787,7 +7790,8 @@ async function resumeTurn(x) {
 }
 // "q" is all you said in a turn. "added" are the parts that came while the AI was working on it: a bubble each.
 const firstAsked = x => x.q.slice(0, x.q.length - (x.added || []).reduce((n, y) => n + y.q.length + 2, 0));
-const myWords = (x, more = "") => `<div class="me${more}">${x.by === "main" ? `<small class="by">${t("pjByMain")}</small>` : ""}${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
+const PJ_BY = { main: "pjByMain", task: "pjEditTask" };          // who has asked, when it wasn't you
+const myWords = (x, more = "") => `<div class="me${more}">${PJ_BY[x.by] ? `<small class="by">${t(PJ_BY[x.by])}</small>` : ""}${esc(x.q)}${x.att ? `<span class="att">${esc(t("attached", x.att))}</span>` : ""}</div>`;
 // What the AI hasn't got yet waits below the line that says what it is doing. "taken": how many of "added" it has.
 const inHand = x => (x.added || []).slice(0, x.taken || 0).map(y => myWords(y, " more")).join("");
 function inLine(x) {
@@ -8786,8 +8790,9 @@ async function watchTeam() {
   while (typing) await later(200);                         // an answer is just coming out word by word
   if (seq !== teamSeq) return;
   const works = chats.some(c => PJ_GROUP[c.state] === "busy");
-  teamTimer = !l || chats.length ? setTimeout(() => watchTeam().catch(showErr), works ? 2500 : 15000) : 0;
-  if (!l || !chatList.length) return;
+  teamTimer = !l || chats.length || l.tasks ? setTimeout(() => watchTeam().catch(showErr), works ? 2500 : 15000) : 0;
+  if (page === "chats" && pj && projTab === "tasks" && pj.tasks.some(x => x.next && x.next * 1000 < Date.now())) await projAgain();
+  if (!l || !chatList.length || seq !== teamSeq) return;
   const was = new Map(chatList.map(c => [c.id, c])), now = new Map(chats.map(c => [c.id, c])), mine = now.get(chatId);
   const here = page === "chats" && pj && projTab === "chats";
   if (here && !asking[chatId] && document.hasFocus()) projSeen(mine);
@@ -8814,6 +8819,13 @@ async function newTurns(c) {
   if (turns.length === thread.length && turns.every((x, i) => x === thread[i])) return false;
   thread = turns;
   return true;
+}
+// A scheduled task has run: when does it run next?
+async function projAgain() {
+  const id = projId(), r = await api(`/api/project?id=${encodeURIComponent(id)}`).catch(() => null);
+  if (!r?.project || id !== projId()) return;
+  pj = r;
+  if (page === "chats") renderChat();
 }
 // What the corner of the screen would say if the app weren't in front of you.
 function teamSays(news) {
@@ -8867,7 +8879,7 @@ const taskWhen = x => (x.every === "week" ? localPrice("Every {0}", "每周{0}",
 function projTasks() {
   const row = x => `<div class="pjrow${x.on ? "" : " off"}" data-id="${x.id}"><label class="opt" aria-label="${esc(x.text)}"><input type="checkbox" ${x.on ? "checked" : ""}></label>
       <div class="pjtext"><b class="ellip">${esc(x.text)}</b><small class="pjwhen">${taskWhen(x)} · ${t(x.chat ? "pjTaskMain" : "pjTaskNew")} · ${x.on ? t("pjNext", fmt(x.next)) : t("pjTaskOff")}</small></div>
-      <div class="row"><button type="button" class="btn sm" data-act="edit">${t("pjEdit")}</button><button type="button" class="ic" data-act="drop" title="${t("del")}" aria-label="${t("del")}">${cxIcon("🗑")}</button></div></div>`;
+      <div class="row"><button type="button" class="btn sm" data-act="run">${t("pjTaskRun")}</button><button type="button" class="btn sm" data-act="edit">${t("pjEdit")}</button><button type="button" class="ic" data-act="drop" title="${t("del")}" aria-label="${t("del")}">${cxIcon("🗑")}</button></div></div>`;
   return `<div class="pjtop"><div class="meta">${t("pjTasksNote")}</div><button type="button" class="btn sm dark" id="pjAddTask">+ ${t("pjAddTask")}</button></div>
     ${pj.tasks.map(row).join("") || `<div class="empty">${statusArt(26)}${t("pjNoTasks")}</div>`}`;
 }
@@ -8878,6 +8890,7 @@ function wireProjTasks(box) {
   box.onclick = async e => {
     const b = e.target.closest("[data-act]"), x = b && of(b); if (!x) return;
     if (b.dataset.act === "edit") return projTask(x);
+    if (b.dataset.act === "run") { b.disabled = true; const r = await projSend("run", { item: x.id }); return r?.made ? openProject(projId(), r.made) : b.disabled = false; }
     if (await projSend("drop", { item: x.id })) { renderChat(); toastLink(t("tdDeleted"), t("tdUndo"), async () => { if (await projSend("task", { set: x })) renderChat(); }); }
   };
 }
@@ -19648,7 +19661,7 @@ async function chatText(id) {
   const title = c.title || (chatList.find(x => x.id === id) || {}).title || "DeskMemory";
   const other = x => x.from && t(x.from.failed ? "pjNotDone" : x.from.asks ? "pjAsks" : "pjReported", x.from.title);
   return { title, text: `# ${title}\n\n` + (c.turns || []).filter(x => !x.pending && !x.waits).map(x =>
-    `${other(x) || x.sum ? "" : `**${t(x.by === "main" ? "pjByMain" : "chYou")}:** ${x.q}\n\n`}**${other(x) || "DeskMemory"}:** ${plainAnswer(x.stopped ? [x.answer, chatStopped()].filter(Boolean).join("\n\n") : x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
+    `${other(x) || x.sum ? "" : `**${t(PJ_BY[x.by] || "chYou")}:** ${x.q}\n\n`}**${other(x) || "DeskMemory"}:** ${plainAnswer(x.stopped ? [x.answer, chatStopped()].filter(Boolean).join("\n\n") : x.answer || (x.paused ? localPrice("Paused", "已暂停", "已暫停") : askFailure(x.error)[1]))}`).join("\n\n---\n\n") + "\n" };
 }
 function chatMenu(btn) {
   closeChatMenu();

@@ -1,7 +1,9 @@
 """The main chat of a project hands out work in a real page: what the user sees of it, and what they can do. The AI is a stand-in."""
 import re
 import threading
+import time
 from contextlib import contextmanager
+from datetime import datetime
 from types import SimpleNamespace
 
 from deskmemory import ask, privacy, projects
@@ -327,3 +329,60 @@ def test_a_project_that_is_paused(browser, tmp_path, monkeypatch):  # noqa: F811
         page.click("#pjGoOn")
         expect(page.locator("#chatScroll .answer")).to_have_text("Go with Muster & Holz.")
         expect(page.locator(".pjstop")).to_have_count(0)
+
+
+# ---- scheduled tasks
+def _schedule(page, words, **pick):
+    page.click('#pjTabs [data-v="tasks"]')
+    page.click("#pjAddTask")
+    page.fill("#pjtText", words)
+    for seg, v in pick.items():
+        page.click(f'.pjbox [data-seg="{seg}"] [data-v="{v}"]')
+    page.click("#pjGo")
+    expect(page.locator(".pjrow")).to_have_count(1)
+
+
+def test_a_scheduled_task_is_tried_at_once(browser, tmp_path, monkeypatch):  # noqa: F811
+    with _fair(browser, tmp_path, monkeypatch) as app:
+        page, gate = app.page, threading.Event()
+        app.ai.says("Sum up the week", gate, "Two things are done.")
+        _schedule(page, "Sum up the week")
+        page.get_by_role("button", name="Run now").click()
+        expect(page.locator("#chatScroll .me")).to_have_text("Scheduled taskSum up the week")               # it opens the chat
+        expect(page.locator(".pjbar b")).to_have_text(f"{datetime.now():%m-%d} Sum up the week")
+        expect(_row(page, "Sum up the week")).to_contain_text("Answering")
+        gate.set()
+        expect(page.locator("#chatScroll .answer")).to_have_text("Two things are done.")
+        assert scope.TIMED in app.ai.seen[-1] and "asks it every Monday at 09:00." in app.ai.seen[-1]
+        # It is a chat like any other.
+        _send(page, "Which two?")
+        expect(page.locator("#chatScroll .answer")).to_have_count(2)
+        assert scope.TIMED not in app.ai.seen[-1]
+
+
+def test_a_scheduled_task_runs_by_itself(browser, tmp_path, monkeypatch):  # noqa: F811
+    """In a project where nobody has asked anything yet."""
+    with _fair(browser, tmp_path, monkeypatch) as app:
+        page, api = app.page, app.api
+        app.ai.says("Sum up the week", "Two things are done.")
+        api.team.all = True                                                                                   # like the one in the tray
+        _schedule(page, "Sum up the week", every="day", chat="main")
+        expect(page.locator(".pjwhen")).to_contain_text("Every day 09:00 · In the main chat · Next: ")
+        page.wait_for_timeout(300)
+        assert page.evaluate("teamTimer !== 0") and app.ai.seen == []                                      # the page looks again now and then
+        task, = projects.items(api.store, kind="task")
+        projects.update(api.store, task["id"], last=time.time() - 2 * 86400)
+        page.evaluate("pj.tasks[0].next = 1; renderChat()")
+        expect(page.locator(".pjwhen")).to_contain_text("Next: 1970-01-01")
+        api.team.wake()
+        end = time.monotonic() + 10
+        while "Two things" not in str(api.chat_get(app.main)):
+            assert time.monotonic() < end
+            time.sleep(.02)
+        page.evaluate("watchTeam()")
+        expect(page.locator(".pjwhen")).not_to_contain_text("1970")
+        expect(page.locator("#nProjects")).to_have_class(re.compile("hasans"))
+        page.click('#pjTabs [data-v="chats"]')
+        expect(page.locator("#chatScroll .me .by")).to_have_text("Scheduled task")
+        expect(page.locator("#chatScroll .answer")).to_have_text("Two things are done.")
+        expect(page.locator("#nProjects")).not_to_have_class(re.compile("hasans"))
