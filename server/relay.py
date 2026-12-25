@@ -1843,6 +1843,15 @@ def _invited(email: str) -> None:
         raise HTTPException(403, f"{email} isn't invited yet")
 
 
+# A request that waits for the mail server or for Stripe (up to 20 seconds) waits in one of these threads. On the
+# loop it held up everybody else's requests, and in the common threads many of them could.
+_slow_threads = anyio.CapacityLimiter(20)
+
+
+async def _aside(work, *args):
+    return await anyio.to_thread.run_sync(work, *args, limiter=_slow_threads)
+
+
 async def _body(request: Request) -> dict:
     try:
         b = await request.json()
@@ -1869,8 +1878,8 @@ async def auth_email_code(request: Request):
         return notice
     if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
         _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
-    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
-                                                    str(b.get("lang", "en"))[:20]))
+    return await _aside(_auth_call, lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
+                                                                  str(b.get("lang", "en"))[:20]))
 
 
 CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
@@ -1886,7 +1895,7 @@ async def pin_code(request: Request, authorization: str | None = Header(None)):
     except HTTPException:
         b = {}
     purpose = "delete" if b.get("for") == "delete" else "pin"
-    return _auth_call(lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
+    return await _aside(_auth_call, lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
 
 
 @app.post("/v1/pin/check")
@@ -3443,7 +3452,7 @@ async def promo_check(request: Request, authorization: str | None = Header(None)
         return notice
     user_of(authorization)                                  # signed in: codes are for accounts
     body = await _body(request)
-    return promo_info(str(body.get("code", "")))
+    return await _aside(promo_info, str(body.get("code", "")))
 
 
 class _PlanProblem(HTTPException):
@@ -4004,9 +4013,9 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
         sub = (get_usage().get_account(user) or {}).get("stripe_sub")
         if sub:
             try:
-                stripe_get("subscriptions/" + urllib.parse.quote(sub, safe=""))
+                await _aside(stripe_get, "subscriptions/" + urllib.parse.quote(sub, safe=""))
             except StripeGone:
-                _forget_stripe(user)
+                await _aside(_forget_stripe, user)
                 return {"gone": True}
         raise HTTPException(409, "Verify the subscription before trying again")
     except HTTPException as exc:
@@ -4403,8 +4412,11 @@ def _first_invoice(u, invoice, customer, sub, now):
 
 @app.post("/v1/stripe/webhook")
 async def stripe_webhook(request: Request):
-    raw = await request.body()
-    ev = stripe_event(raw, request.headers.get("stripe-signature", ""), env("STRIPE_WEBHOOK_SECRET"))
+    return await _aside(_stripe_notice, await request.body(), request.headers.get("stripe-signature", ""))
+
+
+def _stripe_notice(raw, signature):
+    ev = stripe_event(raw, signature, env("STRIPE_WEBHOOK_SECRET"))
     kind, obj, now = ev.get("type", ""), (ev.get("data") or {}).get("object") or {}, time.time()
     u = get_usage()
     customer = _stripe_id(obj.get("customer"))
@@ -4991,12 +5003,12 @@ async def delete_account(request: Request, authorization: str | None = Header(No
     if acct.get("dup_refund_jobs") or acct.get("pending_upgrade"):
         raise HTTPException(409, "Wait until the pending payment or refund has been resolved")
     _cancel_feedback(body)  # Validate before any billing or account changes.
-    refunded = _end_membership(user, acct, now, body)
+    refunded = await _aside(_end_membership, user, acct, now, body)
     u.set_account(gone_key(user), {"at": time.time(), "ever_subscribed": not intro_eligible(acct)})
     get_vault().delete(user)
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
         get_vault().delete(_key_name(user, dev))
-    u.delete_user(user)
+    await run_in_threadpool(u.delete_user, user)            # one by one: a second or more for a long history
     u.delete_account(_device_key(user))
     if acct.get("stripe_customer"):
         u.delete_account("stripe:" + acct["stripe_customer"])
