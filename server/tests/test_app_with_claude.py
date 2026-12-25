@@ -17,6 +17,7 @@ from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
 from server.tests.claude_stream import Connection, events, lines, streamed
+from server.tests.test_answer_live import pieces
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
 
@@ -486,6 +487,29 @@ def test_the_page_sees_the_answer_while_claude_writes_it(served, paused):
     assert now["title"] == "Looking for the invoice" and now["stage"] == "request" and "text" not in now
     out = finish(go_on=True)
     assert "error" not in out and out["answer"].startswith("回答：") and not served.chat_progress("c")
+
+
+def test_the_page_sees_a_summary_while_gemini_writes_it(served, monkeypatch):
+    day, others, line = datetime.fromtimestamp(served.clock.now).strftime("%Y-%m-%d"), urllib.request.urlopen, Connection()
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=20: line if "googleapis" in req.full_url else others(req, timeout))
+    for n in range(12):
+        served.store.add(ts=served.clock.now + n * 60, image_path="", dhash=str(n), app="WINWORD.EXE", window_title="方案.docx - Word",
+                         size=(1, 1), text=f"第{n}稿")
+    written = json.dumps({"day": day, "summary": "上午在改春季活动方案，下午核对了报价。", "activities": [], "open_loops": []}, ensure_ascii=False)
+    half = written.index("下午")
+    out = {}
+    thread = threading.Thread(target=lambda: out.update(served.today_summary(day)), daemon=True)
+    thread.start()
+    line.give(*pieces(written[:20], written[20:half])[:2])
+    for _ in range(1000):
+        if (now := served.summary_progress("day", day)).get("summary"):
+            break
+        threading.Event().wait(.01)
+    assert now == {"summary": "上午在改春季活动方案，", "ended": False}
+    line.give(*pieces(written[half:]))
+    line.rest.put(b"")                         # that was all
+    thread.join(20)
+    assert out["summary"]["summary"] == "上午在改春季活动方案，下午核对了报价。" and served.summary_progress("day", day) == {}
 
 
 def test_stopping_an_answer_that_is_on_the_page(served, paused):
