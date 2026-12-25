@@ -62,7 +62,7 @@ def structure(part) -> str:
     if part.is_multipart():
         return "(" + "".join(structure(p) for p in part.get_payload()) + f' "{part.get_content_subtype().upper()}")'
     name = part.get_filename()
-    about = f'("ATTACHMENT" ("FILENAME" "{Header(name, "utf-8").encode()}"))' if name else "NIL"
+    about = f'("{(part.get_content_disposition() or "attachment").upper()}" ("FILENAME" "{Header(name, "utf-8").encode()}"))' if name else "NIL"
     return (f'("{part.get_content_maintype().upper()}" "{part.get_content_subtype().upper()}" ("CHARSET" "UTF-8") NIL NIL "BASE64" '
             f"{len(part.get_payload())} NIL {about} NIL)")
 

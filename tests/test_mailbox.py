@@ -3,6 +3,8 @@ import socket
 import threading
 import time
 from datetime import datetime
+from email.message import EmailMessage
+from email.mime.text import MIMEText
 
 import pytest
 
@@ -137,6 +139,28 @@ def test_reading_a_mail(monkeypatch):
     mb.imap.sock.shutdown(socket.SHUT_RDWR)
     server.hang_up_after = 0
     assert mb.read(by_title["合同第二版"])["title"] == "合同第二版" and server.logins == 2
+    mb.close()
+
+
+def test_it_says_when_a_part_of_the_text_is_missing(monkeypatch):
+    """Only the beginning of a big mail is read. Mostly that is all of its text, and a part of an attachment."""
+    monkeypatch.setattr(mailbox, "WHOLE", 20_000)
+    big = {"plan.pdf": b"%PDF" * 9000}
+    around = EmailMessage()
+    around.set_content("Before the picture")
+    around.add_attachment(b"x" * 30_000, maintype="image", subtype="png", filename="a.png", disposition="inline")
+    around.attach(MIMEText("After the picture"))
+    around["Date"] = "Tue, 22 Dec 2026 12:00:00 +0000"
+    mails = [Mail(1, mail("A <a@example.com>", "Plan", "It is attached.", NOW, files=big)),
+             Mail(2, mail("A <a@example.com>", "Plan twice", "It is attached.", NOW, html="<p>It is attached.</p>", files=big)),
+             Mail(3, mail("A <a@example.com>", "Long", "word " * 9000, NOW)),
+             Mail(4, b"Subject: Picture\r\n" + around.as_bytes().replace(b"\n", b"\r\n")),
+             Mail(5, mail("A <a@example.com>", "Short", "Hello", NOW))]
+    server, mb = box(monkeypatch, "icloud", {"INBOX": ("", mails)}, users={"mia": "secret-key"})
+    read = [mb.read(f"7.{n}.INBOX") for n in range(1, 6)]
+    assert [m["cut"] for m in read] == [False, False, True, True, False]
+    assert [m["text"][:15] for m in read] == ["It is attached.", "It is attached.", "word word word ", "Before the pict", "Hello"]
+    assert [m["files"] for m in read] == [["plan.pdf"], ["plan.pdf"], [], [], []]
     mb.close()
 
 

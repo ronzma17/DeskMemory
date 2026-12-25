@@ -244,6 +244,18 @@ def test_reading_a_long_mail_in_parts_and_again_in_the_next_question(mails, tmp_
     assert connect.open_item(tmp_path, row["c"], "7.99.[Gmail]/All Mail") == {} == connect.open_item(tmp_path, "nothing", "7.20.INBOX")
 
 
+def test_the_ai_hears_that_it_can_not_read_all_of_a_very_long_mail(mails, tmp_path, monkeypatch):
+    monkeypatch.setattr(connect, "LONGEST", 9000)
+    mails(gmail=[Mail(1, mail("Omar <omar@example.com>", "Minutes", "word " * 1799, NOW)), Mail(2, mail("Omar <omar@example.com>", "All minutes", "word " * 1900, NOW))])
+    connect.add_mailbox(tmp_path, "gmail", "mia@example.com", "secret-key")
+    look = connect.Lookup(tmp_path)
+    found = {x["title"]: x["id"] for x in look.search({"query": "minutes"})["results"]}
+    whole, longer = look.read({"id": found["Minutes"], "part": 9}), look.read({"id": found["All minutes"], "part": 9})
+    assert whole["part"] == whole["of_parts"] > 1 and "missing" not in whole
+    assert longer["part"] == longer["of_parts"] and "more text" in longer["missing"] and "missing" not in look.read({"id": found["All minutes"]})
+    look.close()
+
+
 def test_reading_has_an_end(mails, tmp_path):
     mails(gmail=[Mail(n, mail("Omar <omar@example.com>", f"Note {n}", "Hello Mia", NOW - (13 - n) * DAY)) for n in range(1, 13)])
     connect.add_mailbox(tmp_path, "gmail", "mia@example.com", "secret-key")

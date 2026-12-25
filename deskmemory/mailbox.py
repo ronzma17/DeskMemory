@@ -25,7 +25,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote_to_bytes, urlsplit
 
 from . import __version__
 
@@ -485,7 +485,7 @@ class Mailbox:
 
     # ---- one mail
     def read(self, ref: str) -> dict:
-        """{"title", "from", "to", "ts", "text", "files": names of the attachments, "cut": there is more of it, "url"}"""
+        """{"title", "from", "to", "ts", "text", "files": names of the attachments, "cut": there is more text, "url"}"""
         valid, uid, folder = (ref.split(".", 2) + ["", ""])[:3]
         if not (uid.isdigit() and folder):
             raise Gone
@@ -507,7 +507,8 @@ class Mailbox:
             raw = item["BODY[]"]
             head = _heading(raw)
             return {"title": head["subject"], "from": head["from"], "to": head["to"], "ts": head["ts"], "text": text_of(raw),
-                    "files": _files(item.get("BODYSTRUCTURE")), "cut": len(raw) >= WHOLE, **self._link(item)}
+                    "files": _files(item.get("BODYSTRUCTURE")), "cut": bool(part) and len(raw) >= WHOLE and _cut(raw, item.get("BODYSTRUCTURE")),
+                    **self._link(item)}
         return self._do(work)
 
     def _link(self, item: dict) -> dict:
@@ -607,9 +608,8 @@ def _heading(raw: bytes) -> dict:
             "subject": _plain(head.get("subject"))[:300], "ts": ts}
 
 
-def _files(structure) -> list[str]:
-    """The names of the attachments, from how the server describes the parts of a mail (BODYSTRUCTURE).
-    Pictures that belong to the text (logos, signatures) are none."""
+def _parts(structure) -> list[tuple[str, str, bool]]:
+    """(type, name, is it an attachment) of each part of a mail, from how the server describes it (BODYSTRUCTURE)."""
     out = []
 
     def names(node):
@@ -630,17 +630,31 @@ def _files(structure) -> list[str]:
             for x in node:
                 walk(x)
             return
-        kind = node[0].lower()
-        name = next(names(node), None)
-        if name and (attached(node) or kind not in (b"text", b"image")):
-            text = name.decode("utf-8", "surrogateescape")
-            if m := re.fullmatch(r"([\w-]*)'[\w-]*'(.*)", text):       # RFC 2231: utf-8''%E5%90%88
-                from urllib.parse import unquote_to_bytes
-                text = _decode(unquote_to_bytes(m[2]), m[1])
-            out.append(_plain(text)[:120])
+        kind = b"/".join(x for x in node[:2] if isinstance(x, bytes)).decode("ascii", "replace").lower()
+        name = next(names(node), b"").decode("utf-8", "surrogateescape")
+        if m := re.fullmatch(r"([\w-]*)'[\w-]*'(.*)", name):               # RFC 2231: utf-8''%E5%90%88
+            name = _decode(unquote_to_bytes(m[2]), m[1])
+        out.append((kind, _plain(name)[:120], attached(node)))
 
     walk(structure)
-    return list(dict.fromkeys(filter(None, out)))[:20]
+    return out
+
+
+def _files(structure) -> list[str]:
+    """The names of the attachments. Pictures that belong to the text (logos, signatures) are none."""
+    return list(dict.fromkeys(name for kind, name, attached in _parts(structure)
+                              if name and (attached or not kind.startswith(("text/", "image/")))))[:20]
+
+
+def _is_text(part) -> bool:
+    return part.get_content_type() in ("text/plain", "text/html") and part.get_content_disposition() != "attachment"
+
+
+def _cut(raw: bytes, structure) -> bool:
+    """Is some of the text missing in this beginning of a mail? Usually it only ends in the middle of an attachment."""
+    parts = [p for p in email.message_from_bytes(raw).walk() if not p.is_multipart()]
+    there = sum(kind in ("text/plain", "text/html") and not attached for kind, _, attached in _parts(structure))
+    return not parts or _is_text(parts[-1]) or sum(map(_is_text, parts)) < there
 
 
 def text_of(raw: bytes) -> str:
@@ -648,15 +662,14 @@ def text_of(raw: bytes) -> str:
     unless it is only there to say that the mail can't be shown."""
     plain, page = [], []
     for part in email.message_from_bytes(raw).walk():
-        kind = part.get_content_type()
-        if part.is_multipart() or kind not in ("text/plain", "text/html") or part.get_content_disposition() == "attachment":
+        if part.is_multipart() or not _is_text(part):
             continue
         try:
             data = part.get_payload(decode=True) or b""
         except (ValueError, LookupError):
             continue
         text = _decode(data, part.get_content_charset())
-        (plain if kind == "text/plain" else page).append(text)
+        (plain if part.get_content_type() == "text/plain" else page).append(text)
     plain, page = _tidy("\n\n".join(plain)), _tidy("\n\n".join(map(from_html, page)))
     return page if len(page) > 2.5 * len(plain) else plain
 

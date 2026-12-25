@@ -373,7 +373,9 @@ class Lookup:
         return {"id": name, "in": called, **{k: mask(x[k]) for k in ("from", "to") if x[k]}, "title": mask(x["title"]),
                 ("edited" if row["source"] == "notion" else "time"): _clock(x["ts"]),
                 **({"attachments": [mask(f) for f in x["files"]], "note": "attachments can't be read, only their names"} if x["files"] else {}),
-                **({"part": part, "of_parts": len(parts)} if len(parts) > 1 else {}), "text": parts[part - 1] or "(no text)"}
+                **({"part": part, "of_parts": len(parts)} if len(parts) > 1 else {}), "text": parts[part - 1] or "(no text)",
+                **({"missing": "there is more text after this, but it can't be read here"} if part == len(parts) and (
+                    x["cut"] or len(x["text"]) > LONGEST) else {})}
 
 
 def open_item(data_dir, id: str, ref: str) -> dict:
