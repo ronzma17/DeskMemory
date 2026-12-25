@@ -3120,6 +3120,13 @@ def _ref_user(ref: str | None) -> str:
         return ""
 
 
+def _prorated(row) -> bool:
+    """A line for what is left of a period, not for a whole one."""
+    parent = row.get("parent") or {}
+    detail = parent.get("subscription_item_details") or parent.get("invoice_item_details") or {}
+    return bool(row.get("proration") or detail.get("proration"))
+
+
 def _price_of(row, *, verified=None):
     """Read the recurring list price, never the net amount after an unused-time credit."""
     from decimal import Decimal, InvalidOperation
@@ -3129,7 +3136,7 @@ def _price_of(row, *, verified=None):
     pid = _stripe_id(price)
     price = price if isinstance(price, dict) else {}
     raw = price.get("unit_amount", price.get("unit_amount_decimal"))
-    if raw is None:
+    if raw is None and not _prorated(row):                  # there it is what the rest of the period costs
         raw = pricing.get("unit_amount_decimal", details.get("unit_amount"))
     if row.get("currency", "usd") != "usd" or price.get("currency", "usd") != "usd":
         return None
@@ -3174,7 +3181,7 @@ def _term_line(obj, *, verified=None):
         sub = _stripe_id(detail.get("subscription") or row.get("subscription"))
         if (row.get("amount") or 0) < 0 or (sub and _subscription_id(obj) and sub != _subscription_id(obj)):
             continue
-        prorated = bool(row.get("proration") or detail.get("proration"))
+        prorated = _prorated(row)
         if (row.get("type") == "invoiceitem" or parent.get("type") == "invoice_item_details") and not prorated:
             continue
         cents = _price_of(row, verified=verified)
@@ -3189,6 +3196,17 @@ def _term_line(obj, *, verified=None):
     if len(rows) == 1 and set(rows[0]) == {"period"}:
         return rows[0], None
     return {}, None
+
+
+def _priced(invoice):
+    """Stripe keeps the renewal date of some subscriptions when they change from monthly to yearly, and charges for the
+    rest of that year. Such a line only names its price. Look the price up, or a year that is paid would be missed."""
+    if not _term_line(invoice)[0]:
+        for row in (invoice.get("lines") or {}).get("data") or []:
+            pid = _price_id(row)
+            if (row.get("amount") or 0) > 0 and _prorated(row) and pid and not isinstance(row.get("price"), dict):
+                row["price"] = stripe_get("prices/" + urllib.parse.quote(pid, safe=""))
+    return invoice
 
 
 def _period_end(obj: dict) -> float | None:
@@ -3332,6 +3350,13 @@ def _year_end(now):
     import calendar
     start = datetime.fromtimestamp(now, timezone.utc)
     return start.replace(year=start.year+1, day=min(start.day, calendar.monthrange(start.year+1, start.month)[1])).timestamp()
+
+
+def _year_start(start, end):
+    """When the year that ends then began. A year that kept its renewal date when it was monthly before is only paid
+    from the day of the change."""
+    began = _credit_month(end, -12, datetime.fromtimestamp(end, timezone.utc).day)
+    return began if start > began + 86400 else start
 
 
 def _terms(cents):
@@ -3861,6 +3886,7 @@ def _annual_upgrade_credit(snapshot, item, invoice, now):
     end = item.get("current_period_end") or snapshot.get("current_period_end")
     line, cents = _term_line(invoice)
     period = line.get("period") or {}
+    paid_from = period.get("start")
     source = (line.get("parent") or {}).get("subscription_item_details") or {}
     price = item.get("price")
     product = _stripe_id(price.get("product")) if isinstance(price, dict) else ""
@@ -3870,9 +3896,9 @@ def _annual_upgrade_credit(snapshot, item, invoice, now):
             or (invoice.get("lines") or {}).get("has_more") or invoice.get("pre_payment_credit_notes_amount")
             or invoice.get("post_payment_credit_notes_amount")
             or not _price_id(item) or _price_id(line) != _price_id(item) or cents != _price_of(item)
-            or line.get("quantity", 1) != 1 or line.get("proration") or source.get("proration")
+            or line.get("quantity", 1) != 1 or type(paid_from) is not int or not start <= paid_from <= now
             or _stripe_id(source.get("subscription_item") or line.get("subscription_item")) not in ("", item["id"])
-            or period.get("start") != start or period.get("end") != end
+            or (paid_from != start and not _prorated(line)) or period.get("end") != end
             or type(amount) is not int or not 0 <= amount <= cents):
         raise error
     # Discounts are allocated per line. A prior invoice balance, taxes and
@@ -3896,12 +3922,14 @@ def _annual_upgrade_credit(snapshot, item, invoice, now):
         if type(net) is not int or net < 0:
             raise error
         amount = min(amount, net)
+    start = int(_year_start(start, end))
     try:
         months = _unused_months(start, end, now, include_boundary=False)
     except HTTPException:
         raise error from None
-    return {"start": start, "end": end, "credit_product": product,
-            "unused_months": months, "pro_credit": amount * months // 12}
+    # What was paid may be for the rest of the year only.
+    return {"start": start, "end": end, "credit_product": product, "unused_months": months,
+            "pro_credit": min(amount, amount * months * (end - start) // (12 * (end - paid_from)))}
 
 
 def _upgrade_terms(credit, *, preview):
@@ -4058,7 +4086,7 @@ def _subscription_with_invoice(acct):
     invoice = snapshot.get("latest_invoice") or {}
     if isinstance(invoice, str):
         invoice = stripe_get("invoices/" + urllib.parse.quote(invoice, safe=""))
-    return snapshot, item, invoice
+    return snapshot, item, _priced(invoice)
 
 
 def _release_paid_downgrade(user, acct, *, quoted_item=None):
@@ -4103,7 +4131,7 @@ def _upgrade(user, acct, to, confirmation):
     # When an authentication challenge expires, the void invoice can remain
     # latest even though the original period is still active and paid.
     if last.get("status") == "void" and acct.get("paid_invoice") and not snapshot.get("schedule"):
-        previous = stripe_get("invoices/" + urllib.parse.quote(acct["paid_invoice"], safe=""))
+        previous = _priced(stripe_get("invoices/" + urllib.parse.quote(acct["paid_invoice"], safe="")))
         previous_row, _ = _term_line(previous)
         previous_period = previous_row.get("period") or {}
         end = item.get("current_period_end") or snapshot.get("current_period_end")
@@ -4530,7 +4558,7 @@ def _paid_receipt(user, invoice, now, *, expected=None):
 
 def _billing_event(user, sub, customer, obj, kind, created, now):
     if kind == "invoice.paid":
-        if not _paid_receipt(user, obj, now):
+        if not _paid_receipt(user, _priced(obj), now):
             return {"ok": True, "note": "unmatched or stale subscription invoice"}
         return {"ok": True}
 
@@ -5484,7 +5512,7 @@ def _annual_refund(sub, now):
         raise problem
     if end <= now:
         return {}
-    months = _unused_months(start, end, now)
+    months = _unused_months(_year_start(start, end), end, now)
     if not months:
         return {}
     invoice = _stripe_id(sub.get("latest_invoice"))
