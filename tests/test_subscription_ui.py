@@ -773,6 +773,8 @@ for (const [lang, desktop, rate, caps, pack] of [
   ['zhs','zh-Hans',/20 点.*40 点/,/最多 2 次.*最多 6 次.*最多 12、24 或 48 次/,'一次性加购'],
   ['zht','zh-Hant',/20 點.*40 點/,/最多 2 次.*最多 6 次.*最多 12、24 或 48 次/,'一次性加購'],
 ]) {
+  LANG = desktop;                      // "This is a Pro feature" names the model that the table names
+  assert.ok(t('upL4').includes(DeskPlans.html(lang, false).match(/Claude Sonnet [\d.]+/)[0]));
   for (const year of [false,true]) {
     const web = DeskPlans.html(lang, year);
     const app = DeskPlans.html(desktop, year, {intro:true,actions:{}});
