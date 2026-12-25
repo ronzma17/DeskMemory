@@ -44,6 +44,14 @@ doing right now. Once the answer is there, the lines are behind a button under i
 encrypted chat, and don't go to the AI again. `Asker._began` and `_ended` write them down, `/api/chat/progress` hands
 them to the page as `did`. A new tool needs both of these, and a label in `chatWaitText` and in `stepLine`.
 
+With a server that says how far the AI is, the line at the bottom also shows what the AI is thinking about, in its own
+words, unless they are in another language than the question (`title` in `/api/chat/progress`). When it writes its
+answer, the words take the bubble's place as they come (`text`). A short text waits, because the AI may only be saying
+what it looks up next, and if it does look something up after all, the bubble comes back. The words arrive in lumps, and
+the page lets them out evenly (`watchChatWait`). It draws all it has and shows the beginning of that (`upTo`), so what
+is there never changes. What `/api/ask` returns is the answer: the page goes on from the words that are there and takes
+2.5 seconds at most for the rest. The page follows the answer until the user scrolls, then it leaves the view alone.
+
 After sending, the Send button is a Stop button. With something typed below it is Send again.
 
 - **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.
