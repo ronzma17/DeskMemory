@@ -374,6 +374,14 @@ SIGNIN_OVER = {
 }
 
 
+# The corner notice when settings.json was damaged and nothing was left of it (stT, stBody on the page).
+SETTINGS_LOST = {
+    "en": ("Your settings file was damaged", "Recording is paused. Open DeskMemory to check your settings and resume."),
+    "zh-Hans": ("设置文件损坏，已恢复默认设置", "录制已暂停。请打开 DeskMemory，检查设置后再继续录制。"),
+    "zh-Hant": ("設定檔損壞，已恢復預設設定", "錄製已暫停。請開啟 DeskMemory，檢查設定後再繼續錄製。"),
+}
+
+
 class Api:
     """The logic, without any HTTP: easy to test."""
 
@@ -391,7 +399,7 @@ class Api:
         self._update_guard = threading.RLock()
         self._queued_update: tuple[dict, bool] | None = None  # release and whether the user requested it
         self._switched = False
-        self._over_untold = False                       # the sign-in ended, and the corner notice is still to come
+        self._corners: dict[str, tuple[str, str]] = {}  # what the corner of the screen still has to say (_corner)
         self._gift_seen = None
         self._gift_unsaved = 0.0
         from .applock import AppLock
@@ -447,6 +455,7 @@ class Api:
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
+        self.settings_mended()
         # Off by default. Only an explicit local opt-in creates this file.
         if (Path(data_dir) / "phone-sync-v1.dpapi").is_file():
             threading.Thread(target=self.phone, name="phone-resume", daemon=True).start()
@@ -469,6 +478,39 @@ class Api:
             elif forget:
                 (Path(self.data_dir) / "phone-sync-v1.dpapi").unlink(missing_ok=True)
 
+    # ---- something stopped, and the user has to know (12-25) ---------------------------------
+    def _corner(self, kind: str = "", title: str = "", message: str = "") -> None:
+        """A notice in the corner of the screen. Not now (a talk, a game)? Then WebUI._sessions tries again."""
+        if kind:
+            self._corners[kind] = (title, message)
+        show = getattr(self.recorder, "notify", None)
+        for kind, (title, message) in list(self._corners.items()):
+            if show and not show(message, title):
+                return
+            self._corners.pop(kind, None)
+
+    def settings_mended(self) -> None:
+        """settings.json was damaged and privacy.py put it right: say so, once. When nothing was left of it, recording
+        waits until the user has answered: what they never want recorded is gone, too."""
+        from . import privacy
+        how = privacy.take_mended(self.data_dir)
+        if not how:
+            return
+        capture = consent.choice(self.data_dir)
+        if capture is not self._capture:
+            self._capture = capture
+            if self._sync_clips:
+                self._sync_clips()
+        if how == "defaults" and capture is None:
+            with self.store.lock:
+                self.store.set_meta("settings:lost", "1")
+            self._corner("settings", *(SETTINGS_LOST.get(self._settings().ui_lang) or SETTINGS_LOST["en"]))
+        self.notice_op({"op": "add", "kind": "settings", "args": [how]})
+
+    def _settings_lost(self) -> bool:
+        with self.store.lock:
+            return self._capture is None and self.store.get_meta("settings:lost") == "1"
+
     # ---- account and settings (12-03) -------------------------------------------------------
     def _settings(self):
         from .privacy import load_settings
@@ -484,6 +526,10 @@ class Api:
         with self._settings_lock:
             consent.configure(self.data_dir, enabled)
             self._capture = enabled
+            with self.store.lock:
+                if self.store.get_meta("settings:lost"):
+                    self.store.set_meta("settings:lost", "")
+            self._corners.pop("settings", None)
             if self.recorder:
                 self.recorder.consent_changed()
             if self._sync_clips:
@@ -742,6 +788,7 @@ class Api:
         s = self._settings()
         return {"offer_mac_login": self._capture is None and bool(self.recorder) and offer_mac_login(),
                 "capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
+                "settings_lost": self._settings_lost(),
                 "clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
@@ -1183,14 +1230,13 @@ class Api:
         self._me = None
         backup = s.cloud_mode == "convenient"
         with self.store.lock:
-            if self.store.get_meta("signin:over") != mine:
+            told = self.store.get_meta("signin:over") == mine
+            if not told:
                 self.store.set_meta("signin:over", mine)
                 self.notice_op({"op": "add", "kind": "expired", "args": ["backup"] if backup else []})
-                self._over_untold = True
-        show = getattr(self.recorder, "notify", None)
-        if self._over_untold and show:              # not now (a talk, a game): at the next look, in half a minute
+        if not told:
             title, *body = SIGNIN_OVER.get(s.ui_lang) or SIGNIN_OVER["en"]
-            self._over_untold = not show(body[0] if backup else body[1], title)
+            self._corner("expired", title, body[0] if backup else body[1])
 
     def _signin_settled(self) -> None:
         """Signed in again, or out on purpose: the note goes, and the backup needn't sit out its hour."""
@@ -1200,7 +1246,7 @@ class Api:
                 self.store.set_meta("signin:over", "")
                 self.store.set_meta(cloud.RETRY_AT, "")
                 self.store.set_meta("notices", json.dumps([x for x in self._notices_raw() if x["kind"] != "expired"]))
-        self._over_untold = False
+        self._corners.pop("expired", None)
 
     @staticmethod
     def _version_of(account: dict, model: str) -> str:
@@ -4376,7 +4422,7 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired")
+                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired", "settings")
     NOTICE_KEEP = 50
     # "bring" (12-25): the window that offers a new user to import what they have goes on in the speaker once it is
     # closed, until they say "Not now" there or import something. A week later it comes back once, and that's it.
@@ -6127,6 +6173,8 @@ class WebUI:
                 with self.api._session_guard:
                     if self.sessions_stop.is_set():
                         return
+                    self.api.settings_mended()
+                    self.api._corner()
                     self.api.account_beat(background=True)
             except Exception as exc:
                 print("[session] check deferred:", type(exc).__name__)

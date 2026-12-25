@@ -31,15 +31,18 @@ GitHub). Change them with `python -m deskmemory exclude ...` / `folders ...`.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageStat
 
+from . import consent
 from .selfscreen import own_window
 
 SETTINGS_VERSION = 2
@@ -154,6 +157,14 @@ def settings_path(data_dir: Path) -> Path:
     return Path(data_dir) / "settings.json"
 
 
+# 12-25: a power cut can damage the file, and then the app closed at every start. What was saved is kept twice.
+COPY = "settings.copy.json"
+DAMAGED = "settings.damaged.json"      # what was found then, if there was anything to read in it
+MENDED = "settings.mended"             # "copy" or "defaults", until the app has told the user (web.py)
+UNREADABLE = (23, 1392)                # Windows: the disk gives an error for it, it is corrupted
+_mending = threading.Lock()
+
+
 class SettingsBusy(OSError):
     """The previous settings remain in place after a Windows sharing conflict."""
 
@@ -161,18 +172,32 @@ class SettingsBusy(OSError):
 def save_settings(data_dir: Path, s: Settings) -> None:
     path = settings_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+    raw = _written(s)
+    try:
+        _put(path.with_name(COPY), raw)      # first, so it is never the older one
+    except OSError:
+        pass
+    _put(path, raw)
+
+
+def _written(s: Settings) -> bytes:
     data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, "pace_v": 3,
             "shortcuts_v": 2, **asdict(s),
             "ai_opt_in": s.ai_enabled is True}
     for key in STORAGE_PREFS:
         data.pop(key, None)
+    return json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+
+
+def _put(path: Path, raw: bytes) -> None:
     # Separate staging files even when the tray and the UI run in different processes.
-    stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp",
-                                         mode="w", encoding="utf-8", delete=False)
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, prefix=".settings-", suffix=".tmp", delete=False)
     tmp = Path(stream.name)
     try:
         with stream:
-            json.dump(data, stream, indent=2, ensure_ascii=False)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())        # on the disk before it gets the name: else a power cut leaves zeros
         # Windows readers can briefly deny rename. Never truncate or delete the live file.
         delays = (0.02, 0.04, 0.08, 0.16, 0.32, 0.48)
         for attempt in range(len(delays) + 1):
@@ -206,15 +231,94 @@ def _look(work):
     return work()
 
 
+def _load(path: Path) -> dict | None:
+    """What a settings file says. None: damaged. A power cut can leave zeros, nothing at all or the first half."""
+    try:
+        data = json.loads(_look(lambda: path.read_text(encoding="utf-8-sig")))
+    except ValueError:
+        return None
+    except OSError as exc:
+        if getattr(exc, "winerror", None) not in UNREADABLE:
+            raise
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _first() -> Settings:
+    from .config import installer_language, windows_language
+    return Settings(ui_lang=installer_language() or windows_language())
+
+
+def _mend(data_dir: Path) -> dict:
+    """settings.json is damaged, or gone: the copy takes its place. If that one is no good either, start over. What the
+    user never wants recorded is lost then, so nothing is recorded until they have been asked."""
+    path = settings_path(data_dir)
+    copy = path.with_name(COPY)
+    with _mending:
+        data = _load(path) if _look(path.exists) else None
+        if data is not None:                             # done by another thread, or the other program
+            return data
+        try:
+            found = path.read_bytes()
+            if found.strip(b"\0 \r\n\t"):
+                path.with_name(DAMAGED).write_bytes(found)
+        except OSError:
+            pass
+        kept = _load(copy) if _look(copy.exists) else None
+        if kept is not None and kept.get("version") == SETTINGS_VERSION:
+            how, raw = "copy", copy.read_bytes()
+        else:
+            how, new = "defaults", _first()
+            if (Path(data_dir) / "ai_relay_token.dpapi").exists():       # still signed in
+                from .config import DEFAULT_RELAY
+                new.ai_provider, new.ai_relay_url = "relay", DEFAULT_RELAY
+            raw = _written(new)
+            if consent.choice(data_dir):
+                consent.ask_again(data_dir)
+        print(f"[settings] settings.json was damaged, now it is as in {'the copy' if how == 'copy' else 'a new one'}")
+        try:
+            _put(copy, raw)
+            _put(path, raw)
+            path.with_name(MENDED).write_text(how, encoding="utf-8")
+        except OSError as exc:                           # the app starts anyway
+            print("[settings] not saved:", type(exc).__name__)
+        return json.loads(raw)
+
+
+def take_mended(data_dir: Path) -> str:
+    """Once: "copy" or "defaults" after settings.json was damaged, else ""."""
+    note = Path(data_dir) / MENDED
+    try:
+        how = note.read_text(encoding="utf-8")
+        note.unlink()
+        return how
+    except (OSError, ValueError):
+        return ""
+
+
+def look_after(data_dir: Path) -> None:
+    """At every start: a damaged file is put right, and a good one has its copy (older versions made none)."""
+    path = settings_path(data_dir)
+    copy = path.with_name(COPY)
+    if not path.exists() and not copy.exists():          # the first start
+        return
+    load_settings(data_dir)
+    raw = path.read_bytes()
+    if not copy.exists() or copy.read_bytes() != raw:
+        _put(copy, raw)
+
+
 def load_settings(data_dir: Path) -> Settings:
     """Read settings.json; create it (all lists empty) if it doesn't exist yet."""
     path = settings_path(data_dir)
-    if not _look(path.exists):
-        from .config import installer_language, windows_language
-        s = Settings(ui_lang=installer_language() or windows_language())
+    there = _look(path.exists)
+    if not there and not path.with_name(COPY).exists():
+        s = _first()
         save_settings(data_dir, s)
         return s
-    data = json.loads(_look(lambda: path.read_text(encoding="utf-8")))
+    data = _load(path) if there else None
+    if data is None:
+        data = _mend(data_dir)
     if data.get("version") != SETTINGS_VERSION:
         # A file from the first version of week 3 was full of MY default guesses.
         # Keep a copy, start from empty lists (the user decides now).

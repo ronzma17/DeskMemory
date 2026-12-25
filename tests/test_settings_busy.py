@@ -23,6 +23,8 @@ def test_shortcut_retry(tmp_path, monkeypatch, code):
     calls = []
 
     def flaky(src, dest):
+        if dest != privacy.settings_path(tmp_path):      # the copy
+            return replace(src, dest)
         calls.append(src)
         if len(calls) <= 3:
             raise blocked(code)
@@ -79,6 +81,8 @@ def test_simultaneous_settings_writers(tmp_path, monkeypatch, force_retry):
     lock = Lock()
 
     def overlap(src, dest):
+        if dest != privacy.settings_path(tmp_path):      # the copy
+            return replace(src, dest)
         with lock:
             attempts[src] = attempts.get(src, 0) + 1
             first = attempts[src] == 1

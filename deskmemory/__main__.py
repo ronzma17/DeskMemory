@@ -199,6 +199,11 @@ def _run(cfg: Config, args: argparse.Namespace) -> int:
             print(f"[cloud] cleaned up after an unfinished backup or restore: {', '.join(gone)}")
     except Exception as e:                     # never stops the app from starting
         print(f"[cloud] clean-up skipped: {e}")
+    try:
+        from .privacy import look_after
+        look_after(cfg.data_dir)               # 12-25: the settings have a copy, in case the file gets damaged
+    except Exception as e:
+        print(f"[settings] no copy this time: {type(e).__name__}")
 
     if args.cmd == "login":
         return 0 if google_login(cfg, args.url) else 1

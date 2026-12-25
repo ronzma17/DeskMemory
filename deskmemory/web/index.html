@@ -5972,7 +5972,7 @@ const PROJECT_TEXT = {
   },
 };
 for (const [lang, words] of Object.entries(PROJECT_TEXT)) Object.assign(I18N[lang], words);
-// 12-25: something stopped, and the user has to know (the sign-in: also SIGNIN_OVER in web.py)
+// 12-25: something stopped, and the user has to know (also SIGNIN_OVER and SETTINGS_LOST in web.py)
 const TROUBLE_TEXT = {
   en: {
     exT: "Your sign-in has expired",
@@ -5981,6 +5981,13 @@ const TROUBLE_TEXT = {
     exBackup: "Your sign-in has expired, so nothing new is uploaded. Sign in again and the backups carry on.",
     exGo: "Sign in again",
     scPaused: "Paused",
+    stT: "Your settings file was damaged",
+    stBody: "Your records are all here, but your settings couldn’t be recovered, including what you never want recorded. Recording is paused. Check Privacy first, then resume. If you used automatic AI summaries or cloud backup, turn them on again, too.",
+    stNew: "Your records are all here, but your settings couldn’t be recovered. In Privacy, add what you never want recorded again. If you used automatic AI summaries or cloud backup, turn them on again, too.",
+    stCheck: "Check now",
+    stPaused: "Recording is paused. Add what you never want recorded, then resume.",
+    stCopyT: "Your settings file was damaged and has been repaired",
+    stCopy: "Your last saved settings are back. There’s nothing to set up again.",
   },
   "zh-Hans": {
     exT: "登录已过期",
@@ -5989,6 +5996,13 @@ const TROUBLE_TEXT = {
     exBackup: "登录已过期，新的记录没有上传。重新登录后会自动继续备份。",
     exGo: "重新登录",
     scPaused: "已暂停",
+    stT: "设置文件损坏，已恢复默认设置",
+    stBody: "你的记录都在，但设置没能找回，包括不录制哪些内容。录制已暂停，请先到「隐私」里检查，再继续录制。如果用过 AI 自动整理和云备份，也需要重新开启。",
+    stNew: "你的记录都在，但设置没能找回。请到「隐私」里重新添加不想录制的内容。如果用过 AI 自动整理和云备份，也需要重新开启。",
+    stCheck: "去检查",
+    stPaused: "录制已暂停。请重新添加不想录制的内容，再继续录制。",
+    stCopyT: "设置文件损坏，已自动恢复",
+    stCopy: "已换回上次保存的设置，不用重新设置。",
   },
   "zh-Hant": {
     exT: "登入已過期",
@@ -5997,6 +6011,13 @@ const TROUBLE_TEXT = {
     exBackup: "登入已過期，新的記錄沒有上傳。重新登入後會自動繼續備份。",
     exGo: "重新登入",
     scPaused: "已暫停",
+    stT: "設定檔損壞，已恢復預設設定",
+    stBody: "你的記錄都在，但設定沒能找回，包括不錄製哪些內容。錄製已暫停，請先到「隱私」裡檢查，再繼續錄製。如果用過 AI 自動整理和雲端備份，也需要重新開啟。",
+    stNew: "你的記錄都在，但設定沒能找回。請到「隱私」裡重新加入不想錄製的內容。如果用過 AI 自動整理和雲端備份，也需要重新開啟。",
+    stCheck: "去檢查",
+    stPaused: "錄製已暫停。請重新加入不想錄製的內容，再繼續錄製。",
+    stCopyT: "設定檔損壞，已自動恢復",
+    stCopy: "已換回上次儲存的設定，不用重新設定。",
   },
 };
 for (const [lang, words] of Object.entries(TROUBLE_TEXT)) Object.assign(I18N[lang], words);
@@ -17651,6 +17672,8 @@ const NT = {     // icon, title, text, the button to act on it again
     [t("mmT"), () => memoryBox()]],
   bring: () => [statusArt(43,"mini"), t("imHiT"), esc(t("imHiBell", imWhat())), [t("pfGo"), () => goSetting("general", "imSet")]],
   expired: (a) => [noticeIcon("signin"), t("exT"), t(a[0] === "backup" ? "exBody" : "exBodyAI"), [t("exGo"), () => openSignIn()]],
+  settings: (a) => a[0] === "copy" ? [noticeIcon("check"), t("stCopyT"), t("stCopy")]
+    : [noticeIcon("warning"), t("stT"), t("stNew"), [t("stCheck"), () => openSettings("priv")]],
 };
 // 12-11: open Settings right at one card, scrolled into view and lit up for a moment
 async function goSetting(sec, cardId) {
@@ -19990,7 +20013,7 @@ async function previewAndSend(body) {
 async function setCapture(enabled) {
   const r = await api("/api/capture/consent", { enabled });
   if (r?.capture_enabled !== enabled) throw new Error("capture");
-  Object.assign(settings, r);
+  Object.assign(settings, r, { settings_lost: false });
   privCache = sysCache = null;
   renderAccount();
   if (page === "today" && document.querySelector(".newbie")) showToday(todayDay).catch(showErr);
@@ -20054,12 +20077,21 @@ async function askCapture() {
   await setCapture(allowed).catch(() => toast(t("saveChoiceError")));
   loadSystem();
 }
+// 12-25: the settings are gone, and what the user never wants recorded with them. Nothing is recorded until they say so.
+async function settingsLost() {
+  const answer = privacyChoice(t("stT"), t("stBody"), t("stCheck"), t("resumeRec"));
+  document.querySelector("dialog.privacyChoice [data-yes]").focus();       // Enter goes to look, too
+  const check = await answer;
+  if (check) openSettings("priv");
+  else if (check === false) await setCapture(true).catch(() => toast(t("saveChoiceError")));
+}
 async function showPrivacy(note) {
   privOpen = null;
   const P = privCache || await api("/api/privacy");
   privCache = P;
   const SHOW = 3;                                 // only what you just added (a day); the rest is in Manage
   mainFor("set:priv").innerHTML = `<div class="head"><h1>${t("pvT")}</h1></div><div class="cols"><section class="col-main">
+    ${settings.settings_lost ? `<div style="margin-bottom:14px">${callout("warn", "", t("stPaused"), `<button class="btn sm dark" id="stGo">${t("resumeRec")}</button>`)}</div>` : ""}
     <div class="card pvcard"><div class="pvhead"><h2 id="autoDiagTitle">${t("diagTitle")}</h2>
       <label class="tg"><input id="autoDiag" type="checkbox" aria-labelledby="autoDiagTitle" disabled>${TG}</label></div>
       ${diagDetails()}<div class="small err" role="alert" id="autoDiagErr"></div></div>
@@ -20080,6 +20112,7 @@ async function showPrivacy(note) {
     <div class="small" style="color:var(--muted)">${t("pvBuiltIn")}</div>
     <div class="meta" id="setMsg" style="margin-top:10px">${esc(note || "")}</div></section></div>`;
   wireDiagnostics();
+  if ($("stGo")) $("stGo").onclick = () => setCapture(true).then(() => showPrivacy(t("saved")), () => toast(t("saveChoiceError")));
   wirePrivAdd(showPrivacy);
   document.querySelectorAll(".pvseen").forEach(b => b.onclick = async () => { const n = await privAdd("app", b.dataset.a); if (n) showPrivacy(n); });
   document.querySelectorAll(".pvmanage").forEach(b => b.onclick = () => { showPrivList(b.dataset.k); toTop(); });
@@ -24969,7 +25002,7 @@ async function maybeWelcome() {
   } else if (f?.on && settings.capture_supported && settings.capture_enabled === null) {
     // Existing installations may have completed the tour before consent was tracked.
     document.body.classList.remove("boot");
-    await askCapture();
+    await (settings.settings_lost ? settingsLost() : askCapture());
   }
 }
 function endWelcome() {

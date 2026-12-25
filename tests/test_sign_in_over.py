@@ -7,6 +7,7 @@ import os
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from unittest.mock import Mock
 
 import pytest
 
@@ -89,12 +90,14 @@ def test_not_in_the_middle_of_a_talk(computer):
     answer, tray = [REFUSED], Tray()
     tray.busy = True
     api = computer(answer, tray)
-    api.account_beat(background=True)
-    api.account_beat(background=True)
+    for _ in range(3):                                           # as WebUI._sessions does every half minute
+        api._corner()
+        api.account_beat(background=True)
     assert not tray.told and _kinds(api) == ["expired"]          # the speaker has it already
     tray.busy = False
-    api.account_beat(background=True)
-    api.account_beat(background=True)
+    for _ in range(3):
+        api._corner()
+        api.account_beat(background=True)
     assert len(tray.told) == 1
 
 
@@ -191,7 +194,7 @@ def test_the_page_says_paused_until_the_user_signs_in(browser, computer, monkeyp
             raise ask.ProviderError("Relay 401: sign in again", 401)
         return {"user": "ann@example.com", "plan": "free", "models": [], "all_models": {}}
     monkeypatch.setattr(ask.RelayProvider, "me", me)
-    monkeypatch.setattr(web.Api, "_billing_real", lambda self: {})
+    monkeypatch.setattr("urllib.request.urlopen", Mock(side_effect=OSError("offline")))
     for flag in ("welcomed", "cloud_ask", "week_told"):
         api.set_flag({"name": flag, "value": "9999-01-01"})
     with ThreadingHTTPServer(("127.0.0.1", 0), None) as server:
