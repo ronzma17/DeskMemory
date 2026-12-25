@@ -12990,7 +12990,8 @@ function outOfPoints() {                 // before asking with nothing left, or 
 // ---- buy points (12-08) ----------------------------------------------
 const payRef = (e) => btoa(unescape(encodeURIComponent(e))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 let promo = null;                    // 12-09: a checked promo code, filled in at Stripe's payment page
-const payUrl = (url, code) => url + (url.includes("?") ? "&" : "?") + "client_reference_id=" + payRef(me.user) + "&prefilled_email=" + encodeURIComponent(me.user)
+// "v2-": this app shows Credits in parts of a month. The relay gives them for the whole month without it (SHOWS_PARTS there).
+const payUrl = (url, code) => url + (url.includes("?") ? "&" : "?") + "client_reference_id=v2-" + payRef(me.user) + "&prefilled_email=" + encodeURIComponent(me.user)
   + (code && hasAccountPromo() ? "&prefilled_promo_code=" + encodeURIComponent(promo.code) : "");
 // The bigger sizes of Max are sold without promo codes
 function promoLimit() {

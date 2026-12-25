@@ -177,12 +177,12 @@ def test_client_keeps_preview_and_confirmation_separate(api):
     api._me = (0, b"", {})
     api._relay_post.return_value = quote
     assert api.billing_switch({"to": "max_year", "customer": "ignored"}) == quote
-    api._relay_post.assert_called_once_with("/v1/billing/switch", {"to": "max_year"})
+    api._relay_post.assert_called_once_with("/v1/billing/switch", {"to": "max_year", "parts": True})
     assert api._me
     api._relay_post.return_value = {"upgraded": True}
     request = {"to": "max_year", "from_plan": "pro", "confirmation": quote["confirmation"]}
     assert api.billing_switch(dict(request, amount_due=0)) == {"upgraded": True}
-    api._relay_post.assert_called_with("/v1/billing/switch", request)
+    api._relay_post.assert_called_with("/v1/billing/switch", dict(request, parts=True))
     assert api._me is None
 
 
@@ -191,9 +191,9 @@ def test_the_relay_hears_which_size_the_change_starts_from(api, now):
     """Without it the relay takes the app for one from before the sizes, and "max" for the account's own."""
     api._relay_post.return_value = {"scheduled": True}
     api.billing_switch({"to": "max500_year", "from_plan": now})
-    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year", "from_plan": now})
+    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year", "from_plan": now, "parts": True})
     api.billing_switch({"to": "max500_year", "from_plan": now + "_year"})
-    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year"})
+    api._relay_post.assert_called_with("/v1/billing/switch", {"to": "max500_year", "parts": True})
 
 
 @pytest.mark.parametrize("response", [

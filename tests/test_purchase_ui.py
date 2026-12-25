@@ -152,7 +152,7 @@ for (const [server,month,year,id] of [[{...before,pro:row},row.checkout,row.chec
   for (annualPlans of [false,true]) for (promo of [null,{code:"TEST20",owner:"tester"}]) {
     me=account={...free,intro_eligible:false};
     await openCheckout("pro");
-    assert.ok(opened.startsWith((annualPlans ? year : month)+"?client_reference_id="),opened);
+    assert.ok(opened.startsWith((annualPlans ? year : month)+"?client_reference_id=v2-dGVzdGVy&"),opened);
     assert.equal(opened.includes("prefilled_promo_code=TEST20"),!!promo);
     payWaitStop();
   }
@@ -174,7 +174,7 @@ promo={code:"TEST20",owner:me.user};
 for (const size of [small,middle,big]) for (annualPlans of [false,true]) {
   maxPick=size.id;
   await openCheckout("max");
-  assert.ok(opened.startsWith((annualPlans ? size.checkout_year : size.checkout)+"?client_reference_id="),opened);
+  assert.ok(opened.startsWith((annualPlans ? size.checkout_year : size.checkout)+"?client_reference_id=v2-dGVzdGVyQGV4YW1wbGUuaW52YWxpZA&"),opened);
   assert.equal(opened.includes("prefilled_promo_code=TEST20"),size===small);
   assert.equal(payWait.size,size.id);
   payWaitStop();

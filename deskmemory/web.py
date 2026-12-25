@@ -2407,7 +2407,7 @@ class Api:
         """Forward quotes, confirmation and pending invoices without opening a second checkout."""
         if self._preview():
             return {"url": "https://example.com/deskmemory-preview-portal", "direct": True}
-        payload = {"to": str(body.get("to", ""))}
+        payload = {"to": str(body.get("to", "")), "parts": True}          # this app shows Credits in parts of a month
         if body.get("from_plan") in ("pro", "max", "max200", "max500"):
             payload["from_plan"] = body["from_plan"]
         if "confirmation" in body:
