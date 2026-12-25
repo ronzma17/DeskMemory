@@ -201,7 +201,9 @@ def test_what_counts_as_a_game():
     assert is_game(r"e:\old\tower.exe", True, True, ())                       # has the screen for itself
     lol = r"c:\riot games\league of legends"
     assert is_game(lol + r"\game\league of legends.exe", False, False, ()) and is_game(lol + r"\game\league of legends.exe", True, False, ())
-    assert not is_game(lol + r"\leagueclientux.exe", False, False, ())        # the lobby
+    epic = r"c:\program files (x86)\epic games\launcher\portal\binaries\win64\epicgameslauncher.exe"
+    for lobby in (lol + r"\leagueclientux.exe", epic):                        # also if it is big, or Windows takes it for a game
+        assert not any(is_game(lobby, big, False, listed) for big in (False, True) for listed in ((), {lobby}))
     assert not is_game(r"c:\office\powerpnt.exe", True, False, known)         # slides
     assert not is_game(r"c:\program files\google\chrome\application\chrome.exe", True, True, known)
     assert not is_game("", True, False, known)
