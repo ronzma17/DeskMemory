@@ -24,6 +24,14 @@ def in_language(page, lang, script):  # noqa: F811
         return Function("f", "return " + script)(f); }""", [lang, DAY, script])
 
 
+def test_the_days_sentence_is_in_one_language(page):  # noqa: F811
+    # The names of pages stay as they are, in quotes. What Windows shows in between is not a thing you did.
+    assert in_language(page, "zh-Hans", "localSummary(f)") == "这一天你在电脑前 28 分钟。主要花在「厨房装修预算」（11 分钟）、「微信」（2 分钟）、「#general | Study group」（1 分钟）。"
+    assert in_language(page, "zh-Hant", "localSummary(f)") == "這一天你在電腦前 28 分鐘。主要花在「厨房装修预算」（11 分鐘）、「微信」（2 分鐘）、「#general | Study group」（1 分鐘）。"
+    assert in_language(page, "en", "localSummary(f)") == "You spent 28 min at your PC. Most of it on 厨房装修预算 (11 min), WeChat (2 min), #general | Study group (1 min)."
+    assert in_language(page, "zh-Hans", "localSummary({...f, day: iso(new Date())})").startswith("今天你在电脑前 28 分钟。")
+
+
 def test_the_list_names_windows_in_your_language(page):  # noqa: F811
     rows = """(() => { const box = document.createElement("div"); todayRank = "day"; box.innerHTML = rankRows({facts: f, summary: null}).rows;
         return [...box.querySelectorAll(".act")].map(r => [r.querySelector(".nm").textContent, r.querySelector(".actmin").textContent]); })()"""
