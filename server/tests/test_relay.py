@@ -1,4 +1,6 @@
+import copy
 import json
+import threading
 import time
 
 import pytest
@@ -261,13 +263,20 @@ def test_google_verifies_signature_without_sending_token_to_google(relay, monkey
 
 
 def fake_firestore_client(monkeypatch):
-    """FirestoreUsage against a tiny stand-in for google.cloud.firestore."""
+    """FirestoreUsage against a tiny stand-in for google.cloud.firestore. As there, transactions count as if one came
+    after the other, and what was read is a copy."""
     import sys
     import types
-    store = {}
+    store, turn = {}, threading.RLock()
+
+    def transactional(f):
+        def run(tx):
+            with turn:
+                return f(tx)
+        return run
 
     class Snap:
-        def __init__(self, d): self._d = d
+        def __init__(self, d): self._d = copy.deepcopy(d)
         exists = property(lambda self: self._d is not None)
         def to_dict(self): return self._d
 
@@ -302,7 +311,7 @@ def fake_firestore_client(monkeypatch):
         def transaction(self): return Tx()
 
     fake = types.ModuleType("google.cloud.firestore")
-    fake.transactional = lambda f: f
+    fake.transactional = transactional
     fake.Client = Client
     monkeypatch.setitem(sys.modules, "google.cloud.firestore", fake)
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
