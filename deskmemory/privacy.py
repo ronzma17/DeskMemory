@@ -194,15 +194,27 @@ def save_settings(data_dir: Path, s: Settings) -> None:
             pass  # don't mask the original error if another process still holds the file
 
 
+def _look(work):
+    """What work() finds. Windows can deny it for a moment, while save_settings() puts the new file in its place."""
+    for delay in (0.02, 0.04, 0.08, 0.16, 0.32):
+        try:
+            return work()
+        except PermissionError:
+            if sys.platform != "win32":
+                raise
+            time.sleep(delay)
+    return work()
+
+
 def load_settings(data_dir: Path) -> Settings:
     """Read settings.json; create it (all lists empty) if it doesn't exist yet."""
     path = settings_path(data_dir)
-    if not path.exists():
+    if not _look(path.exists):
         from .config import installer_language, windows_language
         s = Settings(ui_lang=installer_language() or windows_language())
         save_settings(data_dir, s)
         return s
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(_look(lambda: path.read_text(encoding="utf-8")))
     if data.get("version") != SETTINGS_VERSION:
         # A file from the first version of week 3 was full of MY default guesses.
         # Keep a copy, start from empty lists (the user decides now).
