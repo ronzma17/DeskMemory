@@ -10112,6 +10112,7 @@ function drawConnect() {
   });
 }
 // A mailbox: its own page makes a password for DeskMemory, which is pasted here. `old`: one whose password stopped working.
+// "one-time-code": with "off", Chrome still fills in a password it has saved for this page, and that one would go to the mailbox.
 function connectMail(x, old) {
   const c = CN_FROM[x], bad = (words) => { $("cnErr").textContent = words; };
   const step = (n, title, note, more) => `<div class="imstep"><em>${n}</em><div><b>${esc(t(title))}</b>${note ? `<span>${esc(t(note))}</span>` : ""}${more}</div></div>`;
@@ -10120,7 +10121,7 @@ function connectMail(x, old) {
     ${step(2, c.key + "2", c.key + "2N", "")}
     <form id="cnForm" novalidate>${step(3, "cnFill", "", `<div class="cnfields">
         <div class="fld"><label for="cnAddr">${t("cnAddr")}</label><input class="inp" id="cnAddr" type="email" autocomplete="off" spellcheck="false" placeholder="name${c.takes.split(",")[0]}" value="${esc(old?.name || "")}"></div>
-        <div class="fld"><label for="cnKey">${t(c.key + "K")}</label><div class="pwf"><input class="inp" id="cnKey" type="password" autocomplete="off" spellcheck="false">
+        <div class="fld"><label for="cnKey">${t(c.key + "K")}</label><div class="pwf"><input class="inp" id="cnKey" type="password" autocomplete="one-time-code" spellcheck="false">
           <button type="button" class="pweye" tabindex="-1" id="cnEye" title="${t("scShow")}" aria-label="${t("scShow")}">${EYE}</button></div></div></div>
       <div class="small err" role="alert" id="cnErr" style="margin-top:8px"></div><span style="display:block;margin-top:8px">${t("cnSafe")}</span>`)}
     <div class="imfoot"><button type="button" class="btn" id="cnNo">${t("cancel")}</button><button class="btn dark" id="cnYes">${t("cnGo")}</button></div></form>`);

@@ -56,6 +56,7 @@ def test_a_mailbox_from_connecting_to_disconnecting(desk):
     desk.fill("#cnAddr", "mia@example.com")
     expect(desk.locator("#cnErr")).to_have_text("")
     assert desk.servers["gmail"].logins == 0 and desk.get_attribute("#cnKey", "type") == "password"
+    assert desk.get_attribute("#cnKey", "autocomplete") == "one-time-code"    # with "off", Chrome fills in a password that it has saved
     desk.press("#cnAddr", "Enter")
     expect(desk.locator("#cnErr")).to_have_text("The address or password isn’t right. Your usual password doesn’t work here.")
     desk.fill("#cnKey", "secret -key")
