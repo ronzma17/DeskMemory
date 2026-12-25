@@ -1,10 +1,12 @@
 """The import window: nothing is saved until you confirm, and pages you left don't come back."""
 import re
+import time
 from pathlib import Path
 
 import pytest
 
 from deskmemory import web
+from deskmemory.store import Store
 from test_found_ui import page  # noqa: F401
 from test_phone_ui import browser  # noqa: F401
 
@@ -487,3 +489,111 @@ def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
     page.evaluate(SETUP, "en")
     assert page.evaluate("""() => { delete PREFS.importOff; document.body.innerHTML = '<div id="x">' + importCard() + '</div>'; wireImportCard();
         $("imCard").querySelectorAll("button")[1].click(); return [document.querySelectorAll('.imcard').length, importCard(), pref('importOff', false)]; }""") == [0, "", True]
+
+
+# ---- its window is closed: the little speaker goes on with it ----
+@pytest.fixture
+def spoken(page, tmp_path):  # noqa: F811
+    """The page with the real code behind it for the speaker's notes and for importing."""
+    store = Store(tmp_path / "notes.db", bytes(range(32)), threads=True)
+    app = web.Api(store, tmp_path)
+    app.memory.close()                                                                 # nothing goes on in the background here
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.expose_function("behind", lambda path, body: app.import_data(body) if path == "/api/import" else {} if path != "/api/notices"
+                         else app.notice_op(body) if body else app.notices())
+    page.evaluate(SETUP, "zh-Hans")
+    page.evaluate("""() => { importClose(); me = {signed_in: true, user: "fixture", plan: "pro"}; renderAccount(); popReady = true;
+        api = (path, body) => behind(path, body ?? null); }""")
+    yield page
+    store.close()
+
+
+def welcome(page):  # noqa: F811
+    page.evaluate("importWelcome()")
+    page.wait_for_selector(".imhi")
+    page.wait_for_function("() => $('bellBtn').classList.contains('hasnew')")
+
+
+@pytest.mark.parametrize("lang, words", [
+    ("en", ["No need to start from scratch", "Memories from other AIs can come with you.", "Open settings", "Not now"]),
+    ("zh-Hans", ["不用从头开始", "其他 AI 的记忆都可以带过来。", "去设置", "以后再说"]),
+    ("zh-Hant", ["不用從頭開始", "其他 AI 的記憶都可以帶過來。", "去設定", "以後再說"])])
+def test_the_window_goes_on_in_the_speaker(spoken, lang, words):
+    spoken.evaluate("l => { LANG = l; }", lang)
+    welcome(spoken)
+    spoken.evaluate("loadNotices()")
+    assert spoken.locator("#wkPop").count() == 0                                       # not beside its own window
+    spoken.click("#imClose")
+    spoken.wait_for_selector("#wkPop")
+    assert [x for x in spoken.inner_text("#wkPop").split("\n") if x.strip()] == words
+    spoken.evaluate("$('wkPop').remove()")
+    spoken.evaluate("loadNotices()")
+    assert spoken.locator("#wkPop").count() == 0 and spoken.locator("#bellBtn.hasnew").count() == 1          # once, then the dot stays
+    spoken.click("#bellBtn")
+    assert [x for x in spoken.inner_text("#npanel .ni").split("\n") if x.strip()][:2] == words[:2]
+    assert spoken.locator("#npanel .ni button").all_inner_texts() == words[2:]
+
+
+@pytest.mark.parametrize("where", ["bubble", "list"])
+def test_later_in_the_speaker_and_once_more(spoken, where):
+    spoken.evaluate("() => { delete PREFS.importOff; document.querySelector('main').innerHTML = importCard(); wireImportCard(); }")
+    welcome(spoken)
+    spoken.keyboard.press("Escape")
+    spoken.wait_for_selector("#wkPop")
+    if where == "bubble":
+        spoken.click("#wkPop [data-later]")
+    else:
+        spoken.click("#bellBtn")
+        spoken.click("#npanel [data-later]")
+        assert spoken.locator("#npanel").count() == 1 and spoken.locator("#npanel .ni").count() == 0
+        spoken.evaluate("closeNotices()")
+    spoken.wait_for_function("() => !$('bellBtn').classList.contains('hasnew')")
+    assert spoken.locator("#imCard").count() == 0 and spoken.evaluate("pref('importOff', false)")            # the card says the same
+    assert spoken.locator(".say").inner_text() == "以后可在「设置 → 通用」里再打开"
+    spoken.wait_for_function("() => !$('wkPop')")
+    now = time.time()
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr(time, "time", lambda: now + 7.1 * 86400)
+        spoken.evaluate("loadNotices()")
+        spoken.wait_for_selector("#wkPop")
+        spoken.click("#wkPop [data-later]")
+        spoken.wait_for_function("() => !$('bellBtn').classList.contains('hasnew')")
+        clock.setattr(time, "time", lambda: now + 30 * 86400)
+        spoken.wait_for_function("() => !$('wkPop')")
+        spoken.evaluate("loadNotices()")
+        assert spoken.locator("#wkPop").count() == 0 and spoken.evaluate("notices.items") == []
+
+
+def test_the_bubble_waits_until_it_can_be_seen(spoken):
+    welcome(spoken)
+    spoken.evaluate("() => { document.body.classList.add('locked'); importClose(); }")
+    spoken.wait_for_timeout(200)
+    assert spoken.locator("#wkPop").count() == 0
+    spoken.evaluate("() => { document.body.classList.remove('locked'); loadNotices(); }")
+    spoken.wait_for_selector("#wkPop")
+    spoken.click("#bellBtn")                                                           # the list has it too: the bubble makes room
+    spoken.wait_for_function("() => !$('wkPop')")
+    assert spoken.locator("#npanel .ni").count() == 1
+
+
+def test_the_speaker_leads_to_the_card_in_settings(spoken):
+    spoken.evaluate("() => { window.went = []; goSetting = (...a) => went.push(a); }")
+    welcome(spoken)
+    spoken.click("#imClose")
+    spoken.click("#wkPop .btn.dark")
+    spoken.wait_for_function("() => !$('bellBtn').classList.contains('hasnew')")
+    spoken.click("#bellBtn")
+    spoken.click("#npanel .ni .btn >> nth=0")
+    assert spoken.evaluate("went") == [["general", "imSet"]] * 2
+
+
+def test_nothing_in_the_speaker_after_an_import(spoken):
+    welcome(spoken)
+    spoken.click("#imGuide")
+    spoken.click("#imBack")                                                            # the same window again, not a second note
+    spoken.click("text=ChatGPT")
+    spoken.evaluate("""() => { importPreview({items: [{text: "养猫", kind: "me", source_date: ""}], removed: 0}, "chatgpt"); }""")
+    spoken.click("#imSave")
+    spoken.wait_for_function("() => !$('bellBtn').classList.contains('hasnew')")
+    spoken.wait_for_timeout(300)
+    assert spoken.locator("#wkPop").count() == 0 and spoken.evaluate("notices.items") == []

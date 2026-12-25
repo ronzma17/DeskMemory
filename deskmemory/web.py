@@ -4305,17 +4305,22 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit", "learned")
+                    "tidyday", "diskfull", "pcfit", "learned", "bring")
     NOTICE_KEEP = 50
+    # "bring" (12-25): the window that offers a new user to import what they have goes on in the speaker once it is
+    # closed, until they say "Not now" there or import something. A week later it comes back once, and that's it.
+    BRING_AGAIN = 7 * 86400
 
     def _notices_raw(self) -> list:
         try:
             items = json.loads(self.store.get_meta("notices") or "[]")
         except ValueError:
             items = []
-        return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS
-                # Older versions suggested uploading less often. That choice is gone (12-23).
-                and not (x["kind"] == "pcfit" and "cloud_every_min" in (x.get("args") or []))]
+        items = [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS
+                 # Older versions suggested uploading less often. That choice is gone (12-23).
+                 and not (x["kind"] == "pcfit" and "cloud_every_min" in (x.get("args") or []))]
+        bring = [x for x in items if x["kind"] == "bring" and self._due(x)]
+        return [x for x in items if x not in bring[:-1]]        # the second time takes the place of the first
 
     def notices(self) -> dict:
         note = getattr(self, "_restored_note", None)
@@ -4324,15 +4329,28 @@ class Api:
             return self.notice_op({"op": "add", "kind": "restored",
                                    "args": []})
         with self.store.lock:
-            items = self._shown(self._notices_raw())
+            items = self._notices_raw()
+            bring = any(x["kind"] == "bring" for x in items)
+            if bring:
+                from . import importing
+                if importing.anything(self.store):                      # done: nothing more to say
+                    items = [x for x in items if x["kind"] != "bring"]
+                    self.store.set_meta("notices", json.dumps(items))
+            items = sorted(self._shown(items), key=lambda x: float(x.get("ts") or 0))
+        if bring and self.outside_status()["job"].get("running"):       # it's on its way
+            items = [x for x in items if x["kind"] != "bring"]
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
 
     @staticmethod
-    def _shown(items: list) -> list:
+    def _due(x: dict) -> bool:
         """12-11: a note held back ("after": a new user, see jobs.settled_at) shows from then on."""
+        return float(x.get("after") or 0) <= time.time()
+
+    @classmethod
+    def _shown(cls, items: list) -> list:
         now = time.time()
-        return [x for x in items if float(x.get("after") or 0) <= now
-                and now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400]
+        return [x for x in items if cls._due(x) and (x.get("kind") == "bring"
+                or now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400)]
 
     def notice_op(self, body: dict) -> dict:
         op = body.get("op")
@@ -4346,12 +4364,20 @@ class Api:
                 args = [str(a)[:40] for a in (body.get("args") or [])[:3]]
                 new_id = secrets.token_hex(4)
                 items.append({"id": new_id, "kind": kind, "args": args, "ts": time.time(), "read": False})
+                if kind == "bring":
+                    again = time.time() + self.BRING_AGAIN
+                    items.append({"id": secrets.token_hex(4), "kind": kind, "args": [], "ts": again, "after": again, "read": False})
                 items = items[-self.NOTICE_KEEP:]
-            elif op == "read":
+            elif op in ("read", "popped"):                    # popped: its bubble was shown, that happens once
                 ids = set(map(str, body.get("ids") or []))
                 for x in self._shown(items):                  # one still held back stays unread
                     if body.get("all") or x["id"] in ids:
-                        x["read"] = True
+                        x[op] = True
+            elif op == "later":                               # "bring" only: the second time is a week from now
+                items = [x for x in items if x["kind"] != "bring" or not self._due(x)]
+                for x in items:
+                    if x["kind"] == "bring":
+                        x["ts"] = x["after"] = time.time() + self.BRING_AGAIN
             else:
                 raise ValueError("unknown op")
             self.store.set_meta("notices", json.dumps(items))
