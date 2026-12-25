@@ -875,5 +875,81 @@ def third(part):
         say(f"   => {name}: {row}")
 
 
+RECYCLE = r'''Add-Type -AssemblyName Microsoft.VisualBasic
+foreach ($name in 'DeskMemory.before-restore-20261210-193835', 'DeskMemory.before-restore-20261221-120113') {
+    $folder = "$env:LOCALAPPDATA\$name"
+    if (Test-Path $folder) {
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($folder, 'OnlyErrorDialogs', 'SendToRecycleBin')
+        "已移到回收站：$name"
+    } else {
+        "没有这个文件夹：$name"
+    }
+}
+'''
+
+
+def recycle():
+    base = Path(os.environ["LOCALAPPDATA"])
+    names = ("DeskMemory.before-restore-20261210-193835", "DeskMemory.before-restore-20261221-120113")
+    for shell in ("powershell", "pwsh"):
+        for n in names + ("DeskMemory", "DeskMemory.before-restore-20261212-130943"):
+            (base / n / "shots" / "2026-12-10").mkdir(parents=True, exist_ok=True)
+            for i in range(30):
+                (base / n / "shots" / "2026-12-10" / f"{i:06}.jpg.enc").write_bytes(os.urandom(4000))
+        out = subprocess.run([shell, "-NoProfile", "-Command", RECYCLE], capture_output=True, timeout=120)
+        say(f"== {shell}:", out.returncode, out.stdout.decode("utf-8", "replace") if shell == "pwsh" else out.stdout.decode("mbcs", "replace"), out.stderr.decode("utf-8", "replace")[-800:])
+        say("   still in AppData\\Local:", sorted(p.name for p in base.glob("DeskMemory*")))
+        look = "(New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name + ' | ' + $_.ExtendedProperty('System.Recycle.DeletedFrom') + ' | ' + $_.IsFolder }"
+        say("   in the Recycle Bin:", subprocess.run(["powershell", "-NoProfile", "-Command", look], capture_output=True, text=True, errors="replace", timeout=120).stdout)
+
+
+def fourth(part):
+    """Does the window kept ready ever fail to open at the first start, next to the clipboard's helper?"""
+    if part != "windows":
+        session("the block that puts old folders in the Recycle Bin", recycle)
+    exe = Path(sys.argv[1]) / "DeskMemory.exe"
+    from deskmemory import config
+    from urllib.parse import urlsplit
+    with (Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts").open("a") as f:
+        f.write(f"\n127.0.0.1 {urlsplit(config.DEFAULT_RELAY).hostname}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    RELAY["port"] = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    clip = TEMP / "small-clip"
+    history(clip, 300)
+    (clip / "ui").mkdir(exist_ok=True)
+    clips(clip)
+    flags = "me,import,filter,spare,first,stay," + ("shared" if part == "windows" else "profile")
+    say(f"######## {flags}")
+    good = bad = 0
+    for n in range(12):
+        data = TEMP / f"f-{n}"
+        shutil.copytree(clip, data)
+        app = App([str(exe)], data, DM_FAST=flags + ",log")
+        t = time.monotonic()
+        app.start()
+        seen = None
+        while seen is None and time.monotonic() - t < 9:
+            for h, (pid, cls, rect) in shown().items():
+                if cls.startswith("WindowsForms") and rect[2] - rect[0] > 800:
+                    seen = round((time.monotonic() - t) * 1000)
+            time.sleep(.05)
+        time.sleep(1.5)
+        if seen is not None:
+            good += 1
+            say(f"   start {n + 1}: the window is there after {seen} ms")
+        else:
+            bad += 1
+            say(f"   start {n + 1}: NO WINDOW after 9 s; programs: {[(name, p.pid, round(time.time() - p.create_time(), 1)) for name, p in app.family()]}")
+            for name in ("steps.log", "window.log", "deskmemory.log"):
+                f = data / name
+                say(f"   ---- {name}:\n", f.read_text(encoding="utf-8", errors="replace")[-2500:] if f.exists() else "none")
+            press(ord("M"), 0x12)
+            time.sleep(5)
+            say("   and with quick search:", [r for _, (p, c, r) in shown().items() if c.startswith("WindowsForms")])
+        app.quit()
+    say(f"   => {flags}: opened {good} times, failed {bad} times")
+
+
 if __name__ == "__main__":
-    third(sys.argv[2])
+    fourth(sys.argv[2])
