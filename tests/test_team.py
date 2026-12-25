@@ -468,6 +468,26 @@ def test_deleting_one_and_deleting_all(app):
     assert app.chat_list()["chats"] == [] and app.store.conn.execute("SELECT COUNT(*) FROM project_items WHERE kind = 'job'").fetchone()[0] == 0
 
 
+def test_everything_is_deleted_while_they_work(app):
+    """Settings > Delete memory: one of them is being answered, the others are next, and nothing comes back."""
+    projects.set_task(app.store, app.fair["id"], {"text": "整理这周做完的事", "every": "day", "at": "00:00"})
+    projects.add_file(app.store, app.fair["id"], {"name": "报价", "text": "木石展示 42,000 元"})
+    projects.remember(app.store, app.fair["id"], "展位在 3 号馆")
+    first, *_ = give(app)["team"]
+    asked, stopped = len(app.ai.seen), []
+
+    def meanwhile():
+        app.forget({"all": True}, ticket_ok=True)
+        stopped.append(app.live(first).stopped)
+        return FOUND["比较三家"]
+    says(app, "比较三家", meanwhile)
+    settle(app)
+    assert stopped == [True] and len(app.ai.seen) == asked + 1
+    for table in ("projects", "project_items", "chats"):
+        assert app.store.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone() == (0,), table
+    assert app.projects_list()["projects"] == [] and app.chat_list()["chats"] == [] and app.team.jobs() == []
+
+
 def test_a_chat_that_leaves_the_project_works_no_more_for_it(app):
     first, = give(app, chats=PLAN[:1])["team"]
     app.projects_set({"op": "move", "id": "", "chats": [first]})

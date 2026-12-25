@@ -1111,7 +1111,7 @@ class Store:
         return n
 
     def delete_everything(self) -> list[str]:
-        """Every recording (screens, text, files, browser history, day notes, chats, what the AI remembers) and import.
+        """Every recording (screens, text, files, browser history, day notes, chats, projects, what the AI remembers) and import.
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
         from . import slim
         with self.conn:
@@ -1128,7 +1128,8 @@ class Store:
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
             for t in ("shot_refs", "shot_hashes", "captures", "lines", "file_events", "web_visits",
-                      "web_downloads", "runs", "pauses", "chats", "memories", "outside_events", "outside_todos"):
+                      "web_downloads", "runs", "pauses", "chats", "projects", "project_items", "memories", "outside_events",
+                      "outside_todos"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
                 self.conn.execute("DELETE FROM captures_fts")

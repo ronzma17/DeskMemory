@@ -2983,6 +2983,8 @@ class Api:
                 # On a partial Drive failure keep the local source intact for retry.
                 if body.get("cloud") and self._drive_backups_gone() is None:
                     return {"error": "cloud_delete"}
+                for job in self.team.jobs():
+                    self.team.let_go(job["chat"], deleted=True)
                 paths = st.delete_everything()
                 self.memory.was.clear()
                 self.memory.leave_old()
