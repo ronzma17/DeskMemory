@@ -162,7 +162,10 @@ def relaunch() -> None:
         subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, close_fds=True)
         return
     base = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    away = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
+    # 12-25: not in the Store version. Uninstalling closes what runs in the package's own job; an app
+    # that left it went on running (and recording) until the next restart of Windows.
+    from .packaged import is_packaged
+    away = 0 if is_packaged() else getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
     for flags in (base | away, base):
         try:
             with busy.quiet.lifted():

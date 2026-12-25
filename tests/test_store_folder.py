@@ -7,6 +7,7 @@ website version's folder in AppData to a new name there.
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -159,6 +160,18 @@ def test_the_start_after_a_restore_opens_the_new_place(pc, monkeypatch):
     assert __main__.main(["tray"]) == 0
     assert opened == [pc.store]
     assert (pc.store.parent / ".DeskMemory.access.lock").exists()
+
+
+def test_the_start_after_a_restore_stays_in_the_package(pc, monkeypatch):
+    """Uninstalling the Store version only closes what runs in the package's own job."""
+    away, flags = 0x01000000, []
+    monkeypatch.setattr(restore.sys, "platform", "win32")
+    monkeypatch.setattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", away, raising=False)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: flags.append(kw["creationflags"]))
+    for store in (True, False):
+        pc(store)
+        restore.relaunch()
+    assert [bool(f & away) for f in flags] == [False, True]
 
 
 def test_our_own_files_are_not_file_activity(pc):
