@@ -25,7 +25,6 @@ import sys
 import tempfile
 import time
 import urllib.error
-from collections import Counter
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 
@@ -37,11 +36,6 @@ SIGNING = "whsec_" + secrets.token_hex(16)
 # The Credits a plan brings at a time, and for how many days. None: a whole month
 BRINGS = {"pro20": (2500, 7), "max": (25000, 14), "max200": (50000, 14), "max500": (250000, None)}
 FAILS = "pm_card_chargeCustomerFail"                     # it can be added, but every payment with it is declined
-# What Stripe has to tell the server, as in docs/BETA.md
-EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
-          "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "invoice.voided",
-          "customer.subscription.pending_update_expired", "customer.subscription.updated", "customer.subscription.deleted",
-          "charge.refunded", "charge.dispute.created", "charge.dispute.closed"}
 
 
 def need(got, want):
@@ -204,19 +198,6 @@ class Member:
         charge = self.bench.relay.stripe_get("charges/" + payment["latest_charge"])
         need(charge["amount_refunded"], total)
         self.tell("charge.refunded", charge)
-
-
-def facts():
-    """What only this Stripe account can say. It explains what follows, and nothing here can fail."""
-    try:
-        modes = Counter((row.get("billing_mode") or {}).get("type") for row in stripe_plans.pages("subscriptions", status="all"))
-        print("  subscriptions so far: " + (", ".join(f"{n} {mode}" for mode, n in modes.items()) or "none"))
-        for row in stripe_plans.pages("webhook_endpoints"):
-            told = set(row["enabled_events"])
-            print(f"  events go to a {row['status']} endpoint, API version {row.get('api_version') or 'of the account'}, "
-                  + ("nothing missing" if "*" in told or EVENTS <= told else "MISSING " + ", ".join(sorted(EVENTS - told))))
-    except SystemExit as error:
-        print(f"  can't be read with this key. {error}")
 
 
 def offers(bench):
@@ -404,9 +385,10 @@ def main():
         stripe_plans.stop(f"{service} has no Stripe key for the sandbox.")
     os.environ["STRIPE_SECRET_KEY"] = settings["STRIPE_SECRET_KEY"]
     print("What the new prices need in the Stripe sandbox")
-    setup = stripe_plans.Setup(settings, mode, make=True).run()
-    print("\nWhat is there already")
-    facts()
+    made = stripe_plans.Setup(settings, mode, make=True)
+    setup = made.run()
+    print()
+    made.facts()
     print("\nMade-up members, with this checkout's server and Stripe's test cards")
     with tempfile.TemporaryDirectory() as folder:
         bench = start(settings, service, setup, folder)

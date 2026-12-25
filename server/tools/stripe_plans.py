@@ -7,8 +7,9 @@ pages for the former prices too. Run it in Cloud Shell, from the root of the rep
     python3 -m server.tools.stripe_plans live --make   # the same in the live account
 
 It reads the Stripe key and the links sold so far from the Cloud Run service. A new link copies the settings of the one
-that sells the same kind of thing now. At the end it prints RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is
-there, nothing made here is on sale. It can run again at any time: it finds what it made and adds only what is missing.
+that sells the same kind of thing now. At the end it says how this account bills and what it tells the server, and prints
+RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here is on sale. It can run again at any
+time: it finds what it made and adds only what is missing.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 
 from server.tools.stripe_promo import call
 
@@ -36,6 +38,11 @@ NAMES = {"pro20": "DeskMemory Pro", "max200": "DeskMemory Max 10×", "max500": "
 OURS = "deskmemory"                                                # marks what was made here
 OPENED = {"pro": "RELAY_CHECKOUT_URL", "pro_year": "RELAY_PRO_YEAR_URL", "max": "RELAY_MAX_URL",
           "max_year": "RELAY_MAX_YEAR_URL"}
+# What Stripe has to tell the server, as in docs/BETA.md
+EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
+          "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "invoice.voided",
+          "customer.subscription.pending_update_expired", "customer.subscription.updated", "customer.subscription.deleted",
+          "charge.refunded", "charge.dispute.created", "charge.dispute.closed"}
 READ = {"STRIPE_SECRET_KEY", "RELAY_STRIPE_LINKS", "RELAY_CREDIT_LINKS", "RELAY_INTRO_COUPON", "RELAY_STRIPE_SETUP",
         "RELAY_PRO_PORTAL_CONFIG", "RELAY_MAX_PORTAL_CONFIG", *OPENED.values()}
 
@@ -282,6 +289,25 @@ class Setup:
                 self.whole_year(label, row)
         return {**out, "RELAY_CREDIT_PACKS": packs, "RELAY_CREDIT_RELOAD": "on", "RELAY_STRIPE_LINKS": self.known}
 
+    def facts(self):
+        """What only this account can say. It explains what members see, and nothing here stops the rest."""
+        for row in self.portals:
+            names = [name for name, value in self.settings.items() if value == row["id"] and name in READ]
+            if names:
+                now = row["features"]["subscription_update"]
+                later = [one["type"] for one in (now.get("schedule_at_period_end") or {}).get("conditions") or []]
+                print(f"{' and '.join(names)}: {now.get('proration_behavior')}, at the end of the period: "
+                      + (", ".join(later) or "nothing"))
+        try:
+            kinds = Counter(((row.get("billing_mode") or {}).get("type"), row["status"]) for row in pages("subscriptions", status="all"))
+            print("Subscriptions so far: " + (", ".join(f"{n} {mode} {status}" for (mode, status), n in kinds.items()) or "none"))
+            for row in pages("webhook_endpoints"):
+                missing = [] if "*" in row["enabled_events"] else sorted(EVENTS - set(row["enabled_events"]))
+                print(f"Events: {row['status']}, API version {row.get('api_version') or 'of the account'}, "
+                      + ("MISSING " + ", ".join(missing) if missing else "nothing is missing"))
+        except SystemExit as error:
+            print(f"The rest can't be read with this key. {error}")
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="stripe_plans", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -305,6 +331,7 @@ def main(argv=None):
     for what in ("pro", "max"):
         product = setup.model[what][1]["product"]
         print(f"The payment page of {what.title()} says: " + " · ".join(filter(None, pick(product, "name", "description").values())))
+    setup.facts()
     if own := [n for n in out if n in settings and n != "RELAY_STRIPE_LINKS"]:
         print("Also set under their own names in Cloud Run, and those go first: " + ", ".join(own))
     if setup.missing:

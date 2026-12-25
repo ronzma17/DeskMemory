@@ -1,6 +1,7 @@
 """Setting up Stripe for the prices of 12-24, against a stand-in for Stripe that refuses what Stripe refuses."""
 import json
 import re
+import sys
 
 import pytest
 
@@ -50,6 +51,7 @@ class Stripe:
                         "enabled": True, "default_allowed_updates": ["price"], "proration_behavior": "create_prorations",
                         "schedule_at_period_end": {"conditions": [{"type": "shortening_interval"}]},
                         "products": [{"product": "prod_" + kind, "prices": [f"price_{kind}", f"price_{kind}_year"]}]}}}
+        self.rows["subscriptions"], self.rows["webhook_endpoints"] = {}, {}
 
     def call(self, method, path, form=None, *, missing_ok=False):
         form = dict(form or {})
@@ -284,6 +286,30 @@ def test_stops_at_what_was_changed_by_hand(run):
     run.server["RELAY_MAX_URL"] = "https://buy.stripe.com/test_other"
     with pytest.raises(SystemExit, match="RELAY_MAX_URL doesn't open a Payment Link"):
         run("beta")
+
+
+def test_says_what_the_account_does(run, monkeypatch):
+    rows = run.stripe.rows
+    rows["subscriptions"] = {str(n): {"id": str(n), "status": status, "billing_mode": {"type": mode}} for n, (mode, status) in
+                             enumerate([("classic", "canceled"), ("flexible", "active"), ("flexible", "active")])}
+    rows["webhook_endpoints"] = {
+        "1": {"id": "1", "status": "enabled", "api_version": None, "enabled_events": sorted(tool.EVENTS - {"charge.refunded"})},
+        "2": {"id": "2", "status": "disabled", "api_version": "2025-08-27.basil", "enabled_events": ["*"]}}
+    said, _ = run("beta")
+    for line in ("RELAY_PRO_PORTAL_CONFIG: create_prorations, at the end of the period: shortening_interval",
+                 "Subscriptions so far: 1 classic canceled, 2 flexible active",
+                 "Events: enabled, API version of the account, MISSING charge.refunded",
+                 "Events: disabled, API version 2025-08-27.basil, nothing is missing"):
+        assert line + "\n" in said
+    # A restricted key may not be allowed to read those
+    known = run.stripe.call
+
+    def call(method, path, form=None, **more):
+        return sys.exit("Stripe said 403: not allowed") if path == "subscriptions" else known(method, path, form, **more)
+
+    monkeypatch.setattr(tool, "call", call)
+    said, value = run("beta", "--make")
+    assert "The rest can't be read with this key. Stripe said 403: not allowed" in said and value
 
 
 def test_needs_the_right_key_and_the_former_links(run):
