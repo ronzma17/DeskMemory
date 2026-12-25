@@ -1016,7 +1016,9 @@
   .cnbox .imsrc { flex-wrap:nowrap; }
   .cnbox .imsrc > div { flex:1 1 0; overflow-wrap:anywhere; } .cnbox .imsrc .err { color:color-mix(in srgb, #D9534F 78%, var(--ink)); }
   .cnbox .imsrc > .imdo { max-width:none; }
-  .cnword { font-style:normal; font-weight:800; font-size:13px; letter-spacing:-.02em; }
+  .cnbox .imsrc > .cnicon { background:#fff; }
+  .cnbox .imsrc > .cnicon:has(img) { border:0; } .cnicon img { border-radius:9px; display:block; }
+  .cnfields .meta { display:block; margin-top:6px; line-height:1.6; } .cnfields .imais { margin-bottom:6px; }
   .cnsmall { margin:14px 2px 0; font-size:12.5px; line-height:1.65; }
   .cnfields { display:grid; gap:10px; margin-top:8px; }
   .cnfields .pwf { position:relative; }
@@ -5408,6 +5410,8 @@ const CONNECT_TEXT = {
     cn1632N: "You’ll confirm with your phone once. Then copy the authorization password (授权密码).",
     cn163K: "Authorization password",
     cnFill: "Enter both here",
+    cnICloudOnly: "Use your address ending in @icloud.com.",
+    cnICloudWhere: " If you don’t remember it, it’s in Settings in iCloud Mail. If you don’t have one yet, you can create it there.",
     cnAddr: "Email address",
     cnSafe: "Stored encrypted on this computer and never sent to us.",
     cnTrying: "Connecting",
@@ -5465,6 +5469,8 @@ const CONNECT_TEXT = {
     cn1632N: "要用手机验证一次，再复制显示的授权密码。",
     cn163K: "授权密码",
     cnFill: "填在这里",
+    cnICloudOnly: "要填 @icloud.com 结尾的地址。",
+    cnICloudWhere: "不记得的话，在 iCloud 邮件的「设置」里能看到；还没有的话，打开后按提示建一个。",
     cnAddr: "邮箱地址",
     cnSafe: "密码加密存在这台电脑上，不会发给我们。",
     cnTrying: "正在连接",
@@ -5522,6 +5528,8 @@ const CONNECT_TEXT = {
     cn1632N: "要用手機驗證一次，再複製顯示的授權密碼。",
     cn163K: "授權密碼",
     cnFill: "填在這裡",
+    cnICloudOnly: "要填 @icloud.com 結尾的地址。",
+    cnICloudWhere: "不記得的話，在 iCloud 郵件的「設定」裡可以看到；還沒有的話，打開後依提示建立一個。",
     cnAddr: "電子郵件地址",
     cnSafe: "密碼加密存在這台電腦上，不會傳給我們。",
     cnTrying: "正在連接",
@@ -10072,16 +10080,17 @@ async function importUpdate() {
 }
 // ---- Settings > Connections (12-24): mailboxes and Notion, where the AI may look when you ask something (connect.py).
 // It can search and read, nothing else. The sign-ins stay encrypted on this computer.
-const CN_WORD = (w) => `<i class="cnword" aria-hidden="true">${w}</i>`;
+// Their own icons. Only iCloud has a cloud of ours: Apple doesn't let others use its icon.
+const CN_ICON = (box, d) => `<i class="cnicon" aria-hidden="true"><svg width="24" height="24" viewBox="${box}" fill="none">${d}</svg></i>`;
 // key: the words of its steps. page: where its password is made, at: whose page that is.
 const CN_FROM = {
-  gmail: { icon: IM_ICON(`<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/>`), name: "Gmail", takes: "@gmail.com",
+  gmail: { icon: CN_ICON("0 0 192 192", `<path fill="url(#cnGa)" d="M146 44h38v110c0 6.627-5.373 12-12 12h-20a6 6 0 0 1-6-6z"/><path fill="#fc413d" d="M46 44H8v110c0 6.627 5.373 12 12 12h20a6 6 0 0 0 6-6z"/><path fill="url(#cnGb)" d="M39.226 30.456c-8.033-6.752-20.018-5.714-26.77 2.319-6.752 8.032-5.714 20.017 2.319 26.77l76.078 63.949a8 8 0 0 0 10.295 0l76.078-63.95c8.032-6.752 9.07-18.737 2.318-26.77-6.752-8.032-18.737-9.07-26.769-2.318L96 78.18z"/><defs><linearGradient id="cnGa" x1="165" x2="165" y1="44" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#60d673"/><stop offset=".17" stop-color="#42c868"/><stop offset=".39" stop-color="#0ebc5f"/><stop offset=".62" stop-color="#00a9bb"/><stop offset=".86" stop-color="#3c90ff"/><stop offset="1" stop-color="#3186ff"/></linearGradient><linearGradient id="cnGb" x1="8" x2="184" y1="46.13" y2="46.13" gradientUnits="userSpaceOnUse"><stop offset=".08" stop-color="#ff63a0"/><stop offset=".3" stop-color="#fc413d"/><stop offset=".5" stop-color="#fc413d"/><stop offset=".65" stop-color="#fc413d"/><stop offset=".72" stop-color="#fc5c30"/><stop offset=".86" stop-color="#feb10c"/><stop offset=".91" stop-color="#fec700"/><stop offset=".96" stop-color="#ffdb0f"/></linearGradient></defs>`), name: "Gmail", takes: "@gmail.com",
     key: "cnGmail", page: "https://myaccount.google.com/apppasswords", at: "Google" },
-  icloud: { icon: IM_ICON(`<path d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5 3.8 3.8 0 0 1-.8 7.5z"/>`), name: "cnICloud", takes: "@icloud.com, @me.com, @mac.com",
-    key: "cnICloud", page: "https://account.apple.com/", at: "cnApple" },
-  qq: { icon: CN_WORD("QQ"), name: "cnQQ", takes: "@qq.com, @foxmail.com", key: "cnQQ", page: "https://mail.qq.com/", at: "cnQQ", cn: true },
-  163: { icon: CN_WORD("163"), name: "cn163", takes: "@163.com, @126.com, @yeah.net", key: "cn163", page: "https://mail.163.com/", at: "cn163", cn: true },
-  notion: { icon: CN_WORD("N"), name: "Notion", takes: "cnPages" },
+  icloud: { icon: CN_ICON("0 0 24 24", `<path stroke="#2F7DE1" stroke-width="2" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5 3.8 3.8 0 0 1-.8 7.5z"/>`), name: "cnICloud", takes: "@icloud.com, @me.com, @mac.com",
+    key: "cnICloud", page: "https://account.apple.com/", at: "cnApple", only: "cnICloudOnly", where: "cnICloudWhere", mail: "https://www.icloud.com/mail" },
+  qq: { icon: `<i class="cnicon" aria-hidden="true"><img width="38" height="38" alt="" src="data:image/webp;base64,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"></i>`, name: "cnQQ", takes: "@qq.com, @foxmail.com", key: "cnQQ", page: "https://mail.qq.com/", at: "cnQQ", cn: true },
+  163: { icon: CN_ICON("0 0 48 48", `<path fill="#db0816" fill-rule="evenodd" d="M10.3 47.8C7.4 47.2 8.1 43.5 11.2 42.9C11.7 42.9 12.3 42.7 12.6 42.6C13.6 42.3 13.9 42.2 14.5 42C14.9 41.9 15.5 41.7 15.8 41.5C16.1 41.3 16.8 41.1 17.2 40.9C17.7 40.8 18.2 40.6 18.5 40.4C18.7 40.3 19.1 40.1 19.4 40C19.7 39.9 20.1 39.7 20.3 39.5C20.6 39.4 21 39.2 21.2 39C21.5 38.9 21.9 38.7 22.1 38.5C22.3 38.3 22.7 38.1 23 38C23.3 37.8 23.7 37.6 23.9 37.5C24.1 37.3 24.4 37.1 24.7 36.9C24.9 36.8 25.6 36.4 26 36C26.5 35.6 27.2 35.1 27.4 35C28.6 34.1 32.6 29.9 33 29.1C33.7 27.7 31 26.9 30.1 28.2C29.2 29.2 28.7 29.8 26.9 31.6C25.7 32.7 24.7 33.7 24.5 33.9C24.2 34 23.9 34.3 23.6 34.5C23.4 34.6 23.1 34.9 22.9 35C22.7 35.1 22.3 35.4 22.1 35.5C21.9 35.7 21.6 35.9 21.4 36C21.1 36.1 20.7 36.4 20.5 36.5C20.2 36.7 19.8 36.9 19.5 37.1C19.3 37.2 18.9 37.4 18.7 37.5C18.5 37.7 18 37.9 17.7 38C17.3 38.1 16.8 38.4 16.5 38.5C16 38.8 15.7 38.9 15.1 39.1C14.7 39.2 14.1 39.4 13.9 39.5C12.6 40.1 9 40.8 8.1 40.7C6.2 40.5 5.3 38.1 6.7 36.6C7.1 36.1 7.4 36 8.6 35.7C9.2 35.6 9.8 35.5 10.1 35.4C10.4 35.3 11 35.1 11.5 35C12.4 34.8 12.9 34.7 13.4 34.4C13.6 34.4 14 34.2 14.3 34C14.7 33.9 15.2 33.7 15.4 33.5C15.7 33.4 16.2 33.1 16.5 33C18.6 32.1 22.5 29.3 23 28.3C23.4 27.5 23 27.2 21.5 27.1C20.7 27 20.5 27.1 19.8 27.6C19 28.2 18.3 28.7 17.7 29.1C17.5 29.3 17.1 29.5 16.9 29.6C16.8 29.7 16.4 29.9 16 30.1C15.7 30.2 15.2 30.4 15 30.5C14.7 30.7 14.3 30.9 14 30.9C13.7 31 13 31.2 12.5 31.4C10.3 32.1 7.1 32.2 5.9 31.7C4.5 31 4.2 29 5.2 27.9C5.9 27.2 6.2 27.1 8.1 27C10.2 26.9 12.5 26.4 13.7 25.7C15.2 24.8 15.2 24.7 13.5 23C12.2 21.6 11.4 20.7 11 19.7C10.9 19.5 10.6 18.9 10.4 18.5C9.8 17.3 9.3 14.3 9.4 13.1C9.7 11 10.1 9.3 10.6 8.6C10.6 8.5 10.8 8.1 11 7.7C11.6 6.4 13.8 3.9 15.2 3C15.5 2.8 15.8 2.6 15.9 2.5C18.8 0.2 25.8 -0.7 29.4 0.7C29.7 0.8 30.3 1 30.7 1.1C31.3 1.3 32.7 2 33.6 2.6C33.9 2.7 34.3 3 34.5 3.1C35.3 3.7 37.5 6.1 38.1 7.1C38.3 7.5 38.5 7.9 38.7 8.1C38.8 8.4 39 8.8 39.1 9.2C39.2 9.5 39.4 10.1 39.5 10.4C40.2 12 40.1 15.6 39.5 17C39.5 17.2 39.3 17.7 39.2 18.2C38.8 19.2 38.4 20 37.1 21.8C36 23.2 36 23.5 37 24.1C37.2 24.2 37.6 24.4 37.7 24.5C37.8 24.6 38.2 24.8 38.5 24.9C39.3 25.3 40.4 26.3 41 27.2C41.2 27.5 41.5 27.8 41.6 28C42.2 28.7 42.8 30.1 43 31C43.1 31.4 43.2 32 43.3 32.5C43.5 33.4 43.6 35.7 43.4 36.7C43.3 37 43.2 37.6 43.1 38C42.9 39.1 42.8 39.5 42.5 40.2C42.3 40.6 42.1 41.1 42 41.3C41.9 41.5 41.7 41.8 41.5 42C41.3 42.2 41.1 42.5 41 42.7C40.6 43.4 39.6 44.4 38.7 45.1C38.4 45.2 38.1 45.5 38 45.6C37.8 45.7 37.4 45.9 37.1 46.1C36.7 46.2 36.4 46.4 36.2 46.5C34.3 47.6 29.7 48.2 27.4 47.5C25.4 46.9 24.7 46 24.9 44C25 43 24.6 42.9 23.6 43.5C23.3 43.7 22.8 43.9 22.5 44C22.2 44.2 21.7 44.4 21.5 44.5C21.2 44.7 20.7 44.9 20.4 45C20.1 45.2 19.6 45.3 19.4 45.5C19.2 45.6 18.6 45.8 18.1 46C17.6 46.1 17 46.4 16.6 46.6C16.3 46.7 15.6 46.9 15 47.1C14.5 47.2 13.7 47.4 13.3 47.5C12.2 47.8 11 47.9 10.3 47.8zM31.8 42.8C32.1 42.7 32.5 42.6 32.7 42.5C32.9 42.4 33.4 42.2 33.7 42.1C34.3 41.9 35.5 41.2 36.1 40.7C37.9 39.3 38.9 35.5 38.3 33C37.9 31.6 37.5 31.5 36.5 32.9C35.1 34.6 31.5 38.2 30.3 39C30.1 39.1 29.6 39.5 29.1 39.9C28.7 40.3 28.1 40.7 27.9 40.9C26.7 41.6 26.9 42.1 28.6 42.7C29.4 42.9 30.8 43 31.8 42.8zM28.2 22.7C30.9 22.3 31.9 21.8 31.9 20.9C31.9 19 31.1 18.1 29.8 18.5C26.1 19.4 22.1 18.3 22 16.4C22 15.4 22.1 15.4 24.7 15.4C30.2 15.5 32.1 15.4 32.3 15.3C32.8 15 33 14.4 33 13.1C33 9.9 31.7 7.1 29.4 5.7C27.4 4.4 22.8 4.4 20.9 5.7C20.7 5.8 20.2 6.1 20 6.3C19.4 6.7 18.4 7.6 18.1 8.2C18 8.4 17.8 8.8 17.6 9C17.2 9.7 17.1 10.1 16.8 11.4C16.2 13.8 16.2 14.3 16.8 16.5C17.1 17.7 17.1 17.8 17.8 19.1C18.6 20.3 20.2 21.7 21.4 22C21.7 22.1 22.2 22.3 22.7 22.4C24.1 22.8 26.5 22.9 28.2 22.7zM22.6 11.7C21.4 11.4 21.8 9.8 23.3 8.7C24.9 7.5 27.7 8.8 27.7 10.7C27.7 11.2 27.6 11.5 27.3 11.6C27.1 11.8 23 11.9 22.6 11.7z"/>`), name: "cn163", takes: "@163.com, @126.com, @yeah.net", key: "cn163", page: "https://mail.163.com/", at: "cn163", cn: true },
+  notion: { icon: CN_ICON("0 0 256 268", `<path fill="#fff" d="M16.092 11.538L164.09.608c18.179-1.56 22.85-.508 34.28 7.801l47.243 33.282C253.406 47.414 256 48.975 256 55.207v182.527c0 11.439-4.155 18.205-18.696 19.24L65.44 267.378c-10.913.517-16.11-1.043-21.825-8.327L8.826 213.814C2.586 205.487 0 199.254 0 191.97V29.726c0-9.352 4.155-17.153 16.092-18.188"/><path fill="#000" d="M164.09.608L16.092 11.538C4.155 12.573 0 20.374 0 29.726v162.245c0 7.284 2.585 13.516 8.826 21.843l34.789 45.237c5.715 7.284 10.912 8.844 21.825 8.327l171.864-10.404c14.532-1.035 18.696-7.801 18.696-19.24V55.207c0-5.911-2.336-7.614-9.21-12.66l-1.185-.856L198.37 8.409C186.94.1 182.27-.952 164.09.608M69.327 52.22c-14.033.945-17.216 1.159-25.186-5.323L23.876 30.778c-2.06-2.086-1.026-4.69 4.163-5.207l142.274-10.395c11.947-1.043 18.17 3.12 22.842 6.758l24.401 17.68c1.043.525 3.638 3.637.517 3.637L71.146 52.095zm-16.36 183.954V81.222c0-6.767 2.077-9.887 8.3-10.413L230.02 60.93c5.724-.517 8.31 3.12 8.31 9.879v153.917c0 6.767-1.044 12.49-10.387 13.008l-161.487 9.361c-9.343.517-13.489-2.594-13.489-10.921M212.377 89.53c1.034 4.681 0 9.362-4.681 9.897l-7.783 1.542v114.404c-6.758 3.637-12.981 5.715-18.18 5.715c-8.308 0-10.386-2.604-16.609-10.396l-50.898-80.079v77.476l16.1 3.646s0 9.362-12.989 9.362l-35.814 2.077c-1.043-2.086 0-7.284 3.63-8.318l9.351-2.595V109.823l-12.98-1.052c-1.044-4.68 1.55-11.439 8.826-11.965l38.426-2.585l52.958 81.113v-71.76l-13.498-1.552c-1.043-5.733 3.111-9.896 8.3-10.404z"/>`), name: "Notion", takes: "cnPages" },
 };
 let cnState = { offer: [], connected: [], job: {} }, cnWatched = 0;
 const cnSend = (body) => api("/api/connect", body).then(r => { if (r?.connected) cnState = r; return r; });
@@ -10120,12 +10129,14 @@ function connectMail(x, old) {
     ${step(1, c.key + "1", c.key + "1N", `<div class="imais"><button type="button" class="btn sm" id="cnPage">${esc(t("cnOpen", t(c.at)))}</button></div>`)}
     ${step(2, c.key + "2", c.key + "2N", "")}
     <form id="cnForm" novalidate>${step(3, "cnFill", "", `<div class="cnfields">
-        <div class="fld"><label for="cnAddr">${t("cnAddr")}</label><input class="inp" id="cnAddr" type="email" autocomplete="off" spellcheck="false" placeholder="name${c.takes.split(",")[0]}" value="${esc(old?.name || "")}"></div>
+        <div class="fld"><label for="cnAddr">${t("cnAddr")}</label><input class="inp" id="cnAddr" type="email" autocomplete="off" spellcheck="false" placeholder="name${c.takes.split(",")[0]}" value="${esc(old?.name || "")}">
+          ${c.only ? `<span class="meta">${t(c.only)}${t(c.where)}</span><div class="imais"><button type="button" class="btn sm" id="cnMail">${t("cnOpen", cnName(x))}</button></div>` : ""}</div>
         <div class="fld"><label for="cnKey">${t(c.key + "K")}</label><div class="pwf"><input class="inp" id="cnKey" type="password" autocomplete="one-time-code" spellcheck="false">
           <button type="button" class="pweye" tabindex="-1" id="cnEye" title="${t("scShow")}" aria-label="${t("scShow")}">${EYE}</button></div></div></div>
       <div class="small err" role="alert" id="cnErr" style="margin-top:8px"></div><span style="display:block;margin-top:8px">${t("cnSafe")}</span>`)}
     <div class="imfoot"><button type="button" class="btn" id="cnNo">${t("cancel")}</button><button class="btn dark" id="cnYes">${t("cnGo")}</button></div></form>`);
   $("cnPage").onclick = () => openExternal(c.page);
+  if (c.mail) $("cnMail").onclick = () => openExternal(c.mail);
   $("cnNo").onclick = importClose;
   $("cnEye").onclick = () => { const show = $("cnKey").type === "password"; $("cnKey").type = show ? "text" : "password"; $("cnEye").classList.toggle("on", show); };
   $("cnAddr").oninput = $("cnKey").oninput = () => bad("");
@@ -10133,6 +10144,7 @@ function connectMail(x, old) {
     e.preventDefault();
     const address = $("cnAddr").value.trim(), password = $("cnKey").value;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { bad(t("cnAddrBad")); return $("cnAddr").focus(); }
+    if (c.only && !c.takes.split(", ").some(x => address.toLowerCase().endsWith(x))) { bad(t(c.only)); return $("cnAddr").focus(); }
     if (!password.trim()) return $("cnKey").focus();
     $("cnYes").disabled = true; $("cnYes").innerHTML = `${t("cnTrying")}<i class="dots"></i>`;
     const r = await cnSend({ action:"mailbox", source:x, address, password }).catch(() => null);

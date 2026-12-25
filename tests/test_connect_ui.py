@@ -88,6 +88,43 @@ def test_a_mailbox_from_connecting_to_disconnecting(desk):
     assert connect.connected(desk.api.data_dir) == [] and not (desk.api.data_dir / connect.FILE).exists()
 
 
+def test_every_app_shows_its_own_icon(desk):
+    icons = settings(desk).locator(".cnicon")
+    playwright.expect(icons).to_have_count(5)
+    assert desk.evaluate("""() => Promise.all([...document.querySelectorAll('.cnbox .cnicon')].map(async icon => {
+        const picture = icon.querySelector('img'), at = icon.getBoundingClientRect();
+        if (picture) { await picture.decode(); return picture.naturalWidth > 0; }          // the page's own rules let it show
+        const colors = [...icon.querySelectorAll('[fill^="url("]')].map(x => x.getAttribute('fill').slice(4, -1));
+        return at.width > 0 && icon.querySelector('svg').getBBox().width > 0 && colors.every(id => icon.querySelector(id));
+    }))""") == [True] * 5
+
+
+@pytest.mark.parametrize("lang, needs, where, opens", [
+    ("en", "Use your address ending in @icloud.com.", "it’s in Settings in iCloud Mail", "Open iCloud Mail"),
+    ("zh-Hans", "要填 @icloud.com 结尾的地址。", "在 iCloud 邮件的「设置」里能看到", "打开 iCloud 邮件"),
+    ("zh-Hant", "要填 @icloud.com 結尾的地址。", "在 iCloud 郵件的「設定」裡可以看到", "打開 iCloud 郵件")])
+def test_icloud_needs_its_own_address(desk, mails, lang, needs, where, opens):  # noqa: F811
+    expect, server = playwright.expect, mails(icloud=some_mails())["icloud"]
+    server.users = {"mia@icloud.com": "secret-key"}
+    settings(desk, lang)
+    desk.click('[data-do=go][data-what="icloud"]')
+    expect(desk.locator(".cnfields .meta")).to_contain_text(needs)
+    expect(desk.locator(".cnfields .meta")).to_contain_text(where)
+    expect(desk.locator("#cnMail")).to_have_text(opens)
+    desk.click("#cnMail")
+    assert desk.evaluate("opened") == ["https://www.icloud.com/mail"]
+    # An Apple Account is often an address somewhere else. Its password goes to nobody.
+    desk.fill("#cnAddr", "mia@gmail.com")
+    desk.fill("#cnKey", "secret-key")
+    desk.click("#cnYes")
+    expect(desk.locator("#cnErr")).to_have_text(needs)
+    assert desk.evaluate("document.activeElement.id") == "cnAddr" and [desk.servers[x].logins for x in ("gmail", "icloud")] == [0, 0]
+    desk.fill("#cnAddr", "mia@icloud.com")
+    desk.click("#cnYes")
+    expect(desk.locator(".cnbox .card").first.locator(".imsrc span").first).to_have_text("mia@icloud.com")
+    assert server.logins
+
+
 def test_a_server_that_is_away(desk):
     settings(desk, "zh-Hans")
     desk.servers["qq"].close()
