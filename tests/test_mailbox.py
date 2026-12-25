@@ -31,8 +31,20 @@ def some_mails():
     ]
 
 
+OPEN: list[Server] = []
+
+
+@pytest.fixture(autouse=True)
+def the_servers_stop():
+    """Each has a thread. With too many of them, test_sessionlog.py doesn't find its own any more."""
+    yield
+    while OPEN:
+        OPEN.pop().close()
+
+
 def box(monkeypatch, kind, folders=None, address="mia@example.com", **more):
     server = Server(kind, folders or {"INBOX": ("\\HasNoChildren", some_mails())}, **more)
+    OPEN.append(server)
     monkeypatch.setattr(mailbox, "_open", server.connect)
     return server, Mailbox(kind, address, "secret-key")
 
