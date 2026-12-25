@@ -26,7 +26,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from .crypto import KEY_FILE, _protect, decrypt_bytes, encrypt_bytes
+from .crypto import decrypt_bytes, encrypt_bytes, save_key
 
 RECOVERY_FILE = "key.recovery"
 _MAGIC = b"SMr1"   # "DeskMemory recovery, version 1"
@@ -431,9 +431,7 @@ def import_all(archive: Path, data_dir: Path, code: str | None = None, *,
     _prepare_import(data_dir, master, packed)
     _restore_links(links)
     # The key, locked to THIS Windows account (DPAPI) like a fresh install.
-    tmp = data_dir / (KEY_FILE + ".tmp")
-    tmp.write_bytes(_protect(master))
-    tmp.replace(data_dir / KEY_FILE)
+    save_key(data_dir, master)
     if packed:          # 12-16: the screenshots come from Drive next (packs.fill), then finish_unpack
         return {"screenshots": n, "text_only": 0, "packs": True}
     missing = _forget_missing_images(data_dir, master)

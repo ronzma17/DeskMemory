@@ -17,8 +17,7 @@ from test_cloud import fake_cloud  # noqa: F401 (Drive fixture)
 @pytest.fixture(autouse=True)
 def _local_keys(monkeypatch):
     # No OS keychain in these tests.
-    for module in (crypto, backup):
-        monkeypatch.setattr(module, "_protect", lambda key: key)
+    monkeypatch.setattr(crypto, "_protect", lambda key: key)
     monkeypatch.setattr(crypto, "_unprotect", lambda key: key)
 
 
