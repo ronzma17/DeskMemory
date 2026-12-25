@@ -43,9 +43,6 @@ from PIL import Image, ImageDraw, ImageStat
 from .selfscreen import own_window
 
 SETTINGS_VERSION = 2
-# Full screen in front: Windows takes no screenshots (12-22, games stuttered even on fast PCs). On a Mac
-# people work full screen, so there it stays one every 15 s.
-FULLSCREEN = -1 if sys.platform == "win32" else 15
 
 # ---- built-in rules (not settings) ------------------------------------------------
 LOCK_APPS = {"lockapp.exe", "logonui.exe", "loginwindow", "screensaverengine", "securityagent"}
@@ -105,7 +102,7 @@ class Settings:
     google_client_secret: str = ""   # a "Desktop app" client's secret isn't secret (Google)
     # 12-10: staying out of the way (pace.py, busy.py, ocr.py). Settings > Smooth: see PACE_PREFS.
     pace_battery: int = 10             # on battery: 0 = as usual, else at most one every N s
-    pace_fullscreen: int = FULLSCREEN  # full screen (game, film): 0 = as usual, N s, -1 = none
+    pace_fullscreen: int = 15          # full screen (game, film): 0 = as usual, N s, -1 = none
     pace_busy: str = "auto"            # other programs use the CPU: auto (slow, then pause) | slow | off
     wait_games: bool = True            # backups, uploads and clean-up wait for games and calls
     upload_half: bool = True           # automatic uploads use at most half the line
@@ -126,7 +123,7 @@ STORAGE_PREFS = {
 # 12-10: Settings > Smooth. key: the choices it takes (the first is the default).
 PACE_PREFS = {
     "pace_battery": (10, 0, 30),
-    "pace_fullscreen": (FULLSCREEN, *(v for v in (15, 0, 30, -1) if v != FULLSCREEN)),
+    "pace_fullscreen": (15, 0, 30, -1),
     "pace_busy": ("auto", "slow", "off"),
     "wait_games": (True, False),
     "upload_half": (True, False),
@@ -164,7 +161,7 @@ class SettingsBusy(OSError):
 def save_settings(data_dir: Path, s: Settings) -> None:
     path = settings_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, "pace_v": 2,
+    data = {**HELP, "version": SETTINGS_VERSION, "keep_v": 2, "pace_v": 3,
             "shortcuts_v": 2, **asdict(s),
             "ai_opt_in": s.ai_enabled is True}
     for key in STORAGE_PREFS:
@@ -242,8 +239,9 @@ def load_settings(data_dir: Path) -> Settings:
         v = data.get(k)
         if v in allowed and type(v) is type(allowed[0]):     # True is not 1 here
             known[k] = v
-    if data.get("pace_v") != 2 and FULLSCREEN == -1:    # 12-22: once for everybody, whatever was chosen
-        known["pace_fullscreen"] = FULLSCREEN
+    if data.get("pace_v") != 3 and sys.platform == "win32":
+        # 12-24: 1.0.4 had set everybody on Windows to none at all. Back to one every 15 s, once, whatever was chosen.
+        known["pace_fullscreen"] = 15
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
               "backup_every_days", "backup_keep", "keyframe_width"):
         if isinstance(data.get(k), int) and not isinstance(data.get(k), bool) and data[k] >= 0:
