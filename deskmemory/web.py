@@ -4349,7 +4349,7 @@ class Api:
     @classmethod
     def _shown(cls, items: list) -> list:
         now = time.time()
-        return [x for x in items if cls._due(x) and (x["kind"] == "bring"
+        return [x for x in items if cls._due(x) and (x.get("kind") == "bring"
                 or now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400)]
 
     def notice_op(self, body: dict) -> dict:

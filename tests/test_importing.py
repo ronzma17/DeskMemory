@@ -189,6 +189,7 @@ class Offer:
 @pytest.fixture
 def offer(store, tmp_path, monkeypatch):
     it = Offer(web.Api(store, tmp_path))
+    it.api.memory.close()                                                   # nothing goes on in the background here
     monkeypatch.setattr(time, "time", lambda: it.now)
     it.do("add", kind="bring")
     return it

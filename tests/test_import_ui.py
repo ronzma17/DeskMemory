@@ -493,12 +493,11 @@ def test_the_card_stays_away_once_dismissed(page):  # noqa: F811
 
 # ---- its window is closed: the little speaker goes on with it ----
 @pytest.fixture
-def spoken(page, tmp_path, monkeypatch):  # noqa: F811
+def spoken(page, tmp_path):  # noqa: F811
     """The page with the real code behind it for the speaker's notes and for importing."""
     store = Store(tmp_path / "notes.db", bytes(range(32)), threads=True)
     app = web.Api(store, tmp_path)
-    monkeypatch.setattr(app.memory, "wake", lambda **_: None)
-    page.app = app
+    app.memory.close()                                                                 # nothing goes on in the background here
     page.set_viewport_size({"width": 1100, "height": 800})
     page.expose_function("behind", lambda path, body: app.import_data(body) if path == "/api/import" else {} if path != "/api/notices"
                          else app.notice_op(body) if body else app.notices())
