@@ -7,6 +7,7 @@ is, not WHERE it came from (week 3, step 2).
     secrets        known key formats (sk-, ghp_, AKIA, AIza, xoxb-, JWT, PEM)
                    "password: xxx" / "api_key=xxx" / "密码：xxx" -> only the value
                    the password that lets one app into a mailbox: "abcd efgh ijkl mnop"
+                   the address that lets anybody read a Google calendar: "…/private-0a1b2c…/basic.ics"
                    unknown random strings: long, mixed case + digits, high entropy
     codes          a 4-8 digit number right after "验证码" / "verification code" / "OTP"
 
@@ -187,6 +188,10 @@ _APP_PASSWORD_ALONE = re.compile(r"(?m)(?<![\w/-])(?=[a-z-]*\b[b-df-hj-np-tv-xz]
                                  r"|^(?=.*\b[b-df-hj-np-tv-xz]{4}\b)(?:[a-z]{4} ){3}[a-z]{4}$")
 
 
+# The "secret address" of a calendar (Settings > Connections, too). It can be cut into two lines.
+_CALENDAR_ADDRESS = re.compile(r"/private-((?:[0-9a-f]\s?){16,40})")
+
+
 # ---- verification codes -----------------------------------------------------------
 _ZH_CODE = r"(?:验证码|驗證碼|校验码|校驗碼|动态码|動態碼|动态密码|動態密碼|一次性密[码碼]|安全[码碼])"
 _GAP = r"[^\S\r\n]{0,3}(?:[-‐‑–—−－][^\S\r\n]{0,3})?"
@@ -226,6 +231,8 @@ def find_sensitive(text: str) -> list[Finding]:
             found.append(Finding(m.start(), m.end(), "secret"))
     for m in _APP_PASSWORD_ALONE.finditer(text):
         found.append(Finding(m.start(), m.end(), "secret"))
+    for m in _CALENDAR_ADDRESS.finditer(text):
+        found.append(Finding(m.start(1), m.start(1) + len(m[1].rstrip()), "secret"))
     for pattern in (_CODE, _CODE_BEFORE):
         for m in pattern.finditer(text):
             found.append(Finding(m.start("value"), m.end("value"), "code"))
