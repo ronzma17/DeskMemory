@@ -82,7 +82,8 @@ class Pace:
 
     def every(self, base: float) -> tuple[float, str]:
         """(seconds between screenshots, why it is longer than base: "" | "battery" |
-        "battery_low" | "fullscreen" | "busy" | "slow" | "paused" | "paused_fullscreen").
+        "battery_low" | "fullscreen" | "game" | "busy" | "slow" | "paused" | "paused_fullscreen" |
+        "paused_game"). "game": one that doesn't fill the screen.
         What the user chose in Settings > Smooth (self.prefs) decides each rule."""
         busy_rule = self._pref("pace_busy", "auto")            # auto | slow | off
         full_rule = self._pref("pace_fullscreen", FULLSCREEN_EVERY)
@@ -96,8 +97,9 @@ class Pace:
                 self.paused = True
         if self.paused:
             return PAUSE, "paused"
+        front = "fullscreen" if self._full else "game"
         if self.playing and full_rule == -1:
-            return PAUSE, "paused_fullscreen"
+            return PAUSE, "paused_" + front
         every, why = float(base), ""
 
         def at_least(s: float, reason: str) -> None:
@@ -109,7 +111,7 @@ class Pace:
             low = b[0] is not None and b[0] <= BATTERY_LOW
             at_least(max(batt_rule, BATTERY_LOW_EVERY) if low else batt_rule, "battery_low" if low else "battery")
         if self.playing and full_rule:
-            at_least(full_rule, "fullscreen")
+            at_least(full_rule, front)
         if busy_rule != "off":
             if self.shot >= SLOW_SHOT:
                 at_least(SLOW_EVERY, "slow")
@@ -130,7 +132,7 @@ TELL_AFTER = 120          # a slow-down must last this long before it is worth s
 TELL_UPLOAD_AFTER = 600   # a backup held back by a game / call: this long
 TELL_SAME_EVERY = 7 * 86400   # the same reason: at most once a week
 TELL_ANY_EVERY = 86400        # any of them: at most once a day
-REASONS = ("battery", "battery_low", "fullscreen", "busy", "paused", "slow", "upload_game", "upload_call")
+REASONS = ("battery", "battery_low", "fullscreen", "game", "busy", "paused", "slow", "upload_game", "upload_call")
 
 
 def _low_memory() -> bool:
@@ -163,7 +165,7 @@ def announce(store, reason: str, now: float | None = None, *, interval: float | 
         return False
     args = [reason]
     # Users can change these intervals. Keep the value in effect when the notice was sent.
-    if reason in ("battery", "fullscreen") and interval is not None:
+    if reason in ("battery", "fullscreen", "game") and interval is not None:
         args.append(str(int(interval)))
     elif reason == "slow" and _low_memory():
         # A one-time observation, not a new pacing rule or a separate weekly allowance.

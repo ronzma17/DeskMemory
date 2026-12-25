@@ -42,7 +42,9 @@ from server.memory_scope import CLASSIFY, PRODUCT_FACTS, SITE, SYSTEM, TOOLS
 from . import choices
 from .addresses import Addresses
 from .crypto import _protect, _unprotect
+from .draft import Draft, tidy
 from .live import Cut, Live
+from .notebook import without_numbers
 from .redact import redact_data, redact_for_ai, redact_snippet
 
 AI_KEY_FILE = "ai_key.dpapi"
@@ -232,18 +234,20 @@ class RelayProvider(GeminiProvider):
         self.lengths = None                # the versions of a long chat it may choose from (conversation.py)
         self.sent = None                   # and which one it took: {"length", "keep", "as"}
         self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
+        self.tells = False                 # it says how far the AI is while it works on an answer or a summary
+        self.on_live = None                # called with that: Draft.hear
 
-    def _send(self, url: str, body: dict) -> dict:
+    def _send(self, url: str, body: dict, **more) -> dict:
         """A request that the user can stop. What it has cost until then is charged like any other reply."""
         if not self.live:
-            return self._post(url, body)
+            return self._post(url, body, **more)
         if not self.can_stop:
-            return self.live.do(lambda: self._post(url, body))
+            return self.live.do(lambda: self._post(url, body, **more))
         name = {"id": secrets.token_hex(16)}
-        return self.live.do(lambda: self._post(url, {**body, **name}),
+        return self.live.do(lambda: self._post(url, {**body, **name}, **more),
                             lambda: self._post(f"{self.url}/v1/stop", name, timeout=10).get("ok"))
 
-    def _post(self, url: str, body: dict | None = None, timeout: float | None = None) -> dict:
+    def _post(self, url: str, body: dict | None = None, timeout: float | None = None, tell=None) -> dict:
         req = urllib.request.Request(
             url, data=json.dumps(body, ensure_ascii=False).encode("utf-8", "surrogatepass") if body is not None else None,
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
@@ -252,7 +256,7 @@ class RelayProvider(GeminiProvider):
             method="POST" if body is not None else "GET")
         try:
             with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
-                data = json.loads(r.read())
+                data = _follow(r, tell) if tell else json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:
                 d = json.loads(e.read())
@@ -266,7 +270,7 @@ class RelayProvider(GeminiProvider):
             error.lost = True              # it got the question, but its reply didn't arrive
             raise error from None
         # A reply that was kept waiting has begun long before an error is known, so it carries the status itself.
-        if self.assistant and type(data.get("status")) is int and data["status"] >= 400:
+        if (self.assistant or tell) and type(data.get("status")) is int and data["status"] >= 400:
             raise self._refused(data["status"], data, {})
         return data
 
@@ -331,8 +335,12 @@ class RelayProvider(GeminiProvider):
         if self.allow_pause and not extra:
             payload = ({"allow_pause": True, "resume_id": self.resume_id} if self.resume_id
                        else dict(payload, allow_pause=True))
+        more = {}
+        if self.tells and self.on_live and not web and not self.resume_id:
+            payload, more = dict(payload, live=True), {"tell": self.on_live}
+            self.on_live({"again": True})  # also when the same question goes to the server once more
         try:
-            r = self._send(f"{self.url}/v1/" + ("web-search" if web else "step"), payload)
+            r = self._send(f"{self.url}/v1/" + ("web-search" if web else "step"), payload, **more)
         except Cut:
             self.resume_id = ""            # of an answer that was being held for more points
             raise
@@ -382,6 +390,16 @@ class RelayProvider(GeminiProvider):
 
     def me(self) -> dict:
         return self._post(f"{self.url}/v1/me")
+
+
+def _follow(reply, tell) -> dict:
+    """The reply of a server that says on the way how far the AI is: one line each time, then the reply itself."""
+    for line in reply:
+        data = json.loads(line)
+        if "live" not in data:
+            return data
+        tell(data["live"])
+    raise ValueError("no reply")
 
 
 def _version(name: str) -> float:
@@ -679,6 +697,7 @@ class Asker:
         self.window: dict = {}              # how much of it went along
         self.waited = 0.0                   # time spent waiting for that, not counted in MAX_SECONDS
         self.live = Live()                  # how the user stops the answer or adds something to the question
+        self.draft = None                   # what the AI has written in this round
         self.tools = TOOLS
         if not dates:
             self.tools = json.loads(json.dumps(TOOLS))
@@ -686,6 +705,7 @@ class Asker:
                 del self.tools[0]["parameters"]["properties"][k]
         self.on_stage = lambda stage: None  # fixed stage codes only, no question or tool arguments
         self.on_did = lambda did: None      # what it has looked up so far (Answer.did), for the user who is waiting
+        self.on_draft = lambda draft: None  # the Draft of each round, also for them
         self.say = on_progress or (lambda text: None)
         if hasattr(provider, "on_switch"):
             provider.on_switch = lambda old, new: self.say(f"    {old} is busy, switching to {new}")
@@ -1245,13 +1265,15 @@ class Asker:
                 t0 = time.monotonic()
                 self.on_stage("request" if step == 1 else "review")
                 self.say(f"[{step}] asking the AI...")
+                self._begin_draft(contents, ans, "request" if step == 1 else "review")
                 try:
                     raw = self._round(system, offer, state, ans)
                 except Cut as cut:
                     if not live.stopped:
                         continue               # again, with what the user has added
                     ans.stopped, ans.model = True, getattr(self.provider, "model", "")
-                    if not (text := _whole_marks(cut.text)):
+                    # Without a word from the server the user keeps what they have seen.
+                    if not (text := _whole_marks(cut.text or "".join(self.draft.words))):
                         break
                     raw = {"role": "model", "parts": [{"text": text}]}
                 self.say(f"    answered in {time.monotonic() - t0:.1f} s")
@@ -1265,10 +1287,7 @@ class Asker:
                      if self.may_ask and [c.get("name") for c in calls] == [scope.ASK_TOOL] else None)
             if not calls or asked:
                 turn = scope.inspect_turn(contents, assistant=self.assistant)
-                # Without records or attachments the reply has no private text to mask, and
-                # masking would damage ordinary code (`password = input(...)`).
-                general = self.assistant and not turn.supplied and all(
-                    s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
+                general = self._general(turn, ans)
                 if general:
                     ans.memory["general"] = True
                 said = (raw if general else reply).get("parts", [])
@@ -1286,7 +1305,7 @@ class Asker:
                     text = f"{text}\n\n{choices.words(ans.choices, self.lang)}".strip()
                 ans.text = turn.guard(text, lang=self.lang) or text
                 if self.assistant:
-                    ans.text = self.addresses.real(_known_citations(ans.text, contents))
+                    ans.text = self.addresses.real(_known_citations(ans.text, _screen_ids(contents[:-1])))
                 if ans.text == scope.redirect(prompt, self.lang):
                     ans.memory["blocked"] = True
                 break
@@ -1332,6 +1351,26 @@ class Asker:
         if pages:
             ans.memory["pages"] = [self.addresses.note(url) for url in dict.fromkeys(pages)][:6]
         return ans
+
+    def _general(self, turn, ans: Answer) -> bool:
+        """Without records or attachments the reply has no private text to mask, and masking would damage ordinary
+        code (`password = input(...)`)."""
+        return self.assistant and not turn.supplied and all(s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
+
+    def _begin_draft(self, contents: list, ans: Answer, stage: str) -> None:
+        """The next round. What the AI writes in it can be seen at once, the way it will look in the answer."""
+        if self.draft:
+            self.draft.over = True
+        general, known = self._general(scope.inspect_turn(contents, assistant=True), ans), _screen_ids(contents)
+
+        def clean(text):
+            text = (text if general else redact_for_ai(text)).partition(ACTIVITY_NOTE)[0]
+            text = without_numbers(text) if self.notebook else text
+            return tidy(self.addresses.real(_known_citations(text, known))).strip()
+        self.draft = Draft(clean, self.on_stage, stage)
+        if isinstance(self.provider, RelayProvider):
+            self.provider.on_live = self.draft.hear
+        self.on_draft(self.draft)
 
     def _take_added(self, state: dict, ans: Answer) -> None:
         """What the user has added since the last round goes to the AI as part of the same question."""
@@ -1400,18 +1439,19 @@ def _whole_marks(text: str) -> str:
     return re.sub(r"\s*\[(?:#|mem)[^\]\n]*\Z", "", text).rstrip()
 
 
-def _known_citations(text: str, contents: list) -> str:
-    """Drop [#id] for a screen this conversation never returned: it would open a random one."""
+def _screen_ids(contents: list) -> set:
+    """The screens that came up in this conversation."""
     known = set()
     for message in contents:
         for part in message.get("parts", []):
             response = part.get("functionResponse")
             source = (response.get("response") or {}).get("result", "") if response else part.get("text", "")
-            if message is contents[-1] and not response:
-                continue                       # the answer itself is not evidence
             known.update(re.findall(r'"id": ?(\d+)' if response else r'#(\d+)|"id": ?(\d+)', str(source)))
-    known = {i for item in known for i in ([item] if isinstance(item, str) else item) if i}
+    return {i for item in known for i in ([item] if isinstance(item, str) else item) if i}
 
+
+def _known_citations(text: str, known: set) -> str:
+    """Drop [#id] for a screen this conversation never returned: it would open a random one."""
     def keep(match):
         ids = [i for i in re.findall(r"#(\d+)", match[0]) if i in known]
         return match[1] + "[" + ", ".join("#" + i for i in ids) + "]" if ids else ""
