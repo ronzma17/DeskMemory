@@ -44,6 +44,14 @@ doing right now. Once the answer is there, the lines are behind a button under i
 encrypted chat, and don't go to the AI again. `Asker._began` and `_ended` write them down, `/api/chat/progress` hands
 them to the page as `did`. A new tool needs both of these, and a label in `chatWaitText` and in `stepLine`.
 
+With a server that says how far the AI is, the line at the bottom also shows what the AI is thinking about, in its own
+words, unless they are in another language than the question (`title` in `/api/chat/progress`). When it writes its
+answer, the words take the bubble's place as they come (`text`). A short text waits, because the AI may only be saying
+what it looks up next, and if it does look something up after all, the bubble comes back. The words arrive in lumps, and
+the page lets them out evenly (`watchChatWait`). It draws all it has and shows the beginning of that (`upTo`), so what
+is there never changes. What `/api/ask` returns is the answer: the page goes on from the words that are there and takes
+2.5 seconds at most for the rest. The page follows the answer until the user scrolls, then it leaves the view alone.
+
 After sending, the Send button is a Stop button. With something typed below it is Send again.
 
 - **Stop** ends the answer. What was written until then stays in the chat and goes along with the next question.
@@ -80,6 +88,36 @@ What it costs:
 
 A server without `stop` in `features` can't do any of this. The app then only stops waiting: the answer is charged as
 a whole, and additions become the next question.
+
+## Words appear while the AI writes them
+
+An answer, the summary of a day and the weekly report are on the page as they are written. This costs nothing extra.
+
+A server with `live` in `features` takes `"live": true` with a question. It then sends lines on the way, and the reply
+as always at the end:
+
+| Line | |
+|---|---|
+| `{"live": {"title": "Looking at Tuesday"}}` | what Claude is thinking about, in its own words. Gemini doesn't say |
+| `{"live": {"now": "writing"}}` | the first word is there |
+| `{"live": {"text": "On Tues"}}` | the next words |
+| `{"live": {"again": true}}` | what came before is not the answer: the AI looks something up after all, or another model takes over |
+
+An error can no longer be in the status line then, so the reply says it: `{"status": 503, ...}`.
+
+Words that are on the page can't be taken back. So the server says only that the AI is writing if the balance might
+not cover the answer, which would then be held until there are more Credits.
+
+In the app, a `Draft` (`draft.py`) collects the words of one request. The page asks for them a few times a second:
+`/api/chat/progress` has the whole answer so far as `text`, `/api/summary/progress` has `summary`, or `done` and
+`next`. They are cleaned like the finished answer: private numbers are masked, citations that lead nowhere are left
+out. `tidy` closes bold and code that are still open, and leaves out half a link or a table without its second line.
+A summary comes as JSON, and `diary.so_far` reads what is there of it.
+
+The finished answer replaces all of that. If an answer is stopped, the words that were on the page stay.
+
+A server without `live` sends everything at the end. An answer or a summary then comes out bit by bit on the page once
+it is there, in 2.5 seconds at most. So does an answer that was held.
 
 ## When the user has to choose
 
@@ -145,5 +183,6 @@ and the beginning of their answers are sent, after the same redaction as everyth
 | `RELAY_ASSISTANT` | `1` | `0` turns all of this off, and memory and automatic search with it |
 | `RELAY_AUTO_MODELS` | `{"pro": "claude-sonnet-5-6", "max": "claude-opus-5-6"}` | who answers on Auto |
 | `RELAY_THINKING` | Haiku high, Sonnet and Opus 5.6 medium | `{"claude-opus-5-6": "high"}` lets it think longer |
+| `RELAY_LIVE` | `1` | `0`: an answer or a summary reaches the app when all of it is there |
 | `RELAY_CHAT_TOKENS` | `96000,24000` | how much of a chat, for Max and for everyone else. `0`: the last eight exchanges |
 | `RELAY_MEMORY_USD` | `2` | what memory, summaries and titles may cost us for one Max account and month. A quarter of it for Pro, a twentieth for the others |

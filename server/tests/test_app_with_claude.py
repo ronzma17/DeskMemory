@@ -11,11 +11,13 @@ import urllib.request
 from datetime import datetime
 
 import pytest
+import uvicorn
 
 from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
 from server import anthropic, memory_scope as scope
 from server.tests.claude_stream import Connection, events, lines, streamed
+from server.tests.test_answer_live import pieces
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
 
@@ -31,7 +33,7 @@ class Refused(Exception):
 
 class Claude:
     def __init__(self, clock):
-        self.clock, self.cache, self.log, self.down = clock, {}, [], []
+        self.clock, self.cache, self.log, self.down, self.titles = clock, {}, [], [], {}
         self.hold, self.held = 0, []           # the next answer pauses after that many events, until it gets the rest
 
     def __call__(self, body, headers):
@@ -49,6 +51,8 @@ class Claude:
             raise Refused("fallbacks: not available")
         if "block_binding" in body.get("thinking", {}) and "thinking-binding-controls" not in betas:
             raise Refused("thinking.block_binding: Extra inputs are not permitted")
+        if body.get("thinking", {}).get("display") == "titles" and not (body.get("stream") and "thinking-display-titles" in betas):
+            raise Refused("thinking.display: Input should be 'summarized' or 'omitted'")
         role, calls = "assistant", set()
         for m in body["messages"]:
             if m["role"] == role or not m["content"]:
@@ -117,6 +121,8 @@ class Claude:
         strict = body.get("thinking", {}).get("block_binding", {}).get("prefix_mismatch_behavior") != "drop_block"
         for m in body["messages"]:
             for b in list(m["content"]):
+                if b["type"] == "thinking" and b["thinking"] != self.titles.get(b["signature"], ""):
+                    raise Refused("thinking blocks cannot be modified")
                 if b["type"] == "thinking" and b["signature"] != self.name(body["model"], before):
                     if strict:
                         raise Refused("thinking: signature does not match")
@@ -133,7 +139,10 @@ class Claude:
         read, five, hour, plain = self.read(body)
         content = self.say(body)
         if any(b["type"] == "tool_use" for b in content):
-            content.insert(0, {"type": "thinking", "thinking": "", "signature": self.name(body["model"], self.before)})
+            signature = self.name(body["model"], self.before)
+            if body["thinking"].get("display") == "titles":
+                self.titles[signature] = "Looking for the invoice\n"
+            content.insert(0, {"type": "thinking", "thinking": self.titles.get(signature, ""), "signature": signature})
         self.log.append({"model": body["model"], "read": read, "five": five, "hour": hour, "plain": plain, "dropped": dropped,
                          "messages": body["messages"], "tools": [t["name"] for t in body.get("tools", [])],
                          "system": body.get("system")})
@@ -220,7 +229,7 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
             return reply(req, res.status_code, res.content, res.headers)
         if "googleapis" in req.full_url:
             status, data = gemini(json.loads(req.data))
-            return reply(req, status, json.dumps(data).encode())
+            return reply(req, status, lines(data) if ":stream" in req.full_url else json.dumps(data).encode())
         if req.full_url == anthropic.URL + "/count_tokens":
             return reply(req, 200, json.dumps({"input_tokens": scope.tokens(str(json.loads(req.data)["messages"]))}).encode())
         assert req.full_url == anthropic.URL, req.full_url
@@ -433,6 +442,82 @@ def paused(world):
             return out
         return claude, finish
     return ask
+
+
+@pytest.fixture
+def served(world, monkeypatch):
+    """The server behind a real connection, so what it sends arrives while it is still at work."""
+    server = uvicorn.Server(uvicorn.Config(world.r.app, host="127.0.0.1", port=0, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        threading.Event().wait(.01)
+    here = "http://127.0.0.1:%d" % server.servers[0].sockets[0].getsockname()[1]
+    others, connect = urllib.request.urlopen, urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+
+    def urlopen(req, timeout=20):
+        if not req.full_url.startswith("http://relay"):
+            return others(req, timeout)
+        return connect(urllib.request.Request(req.full_url.replace("http://relay", here), req.data, dict(req.header_items()),
+                                              method=req.get_method()), timeout=timeout)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    yield world
+    server.should_exit = True
+    thread.join(20)
+
+
+def seen(world, wanted):
+    """What the page knows about the answer, as soon as that is there."""
+    for _ in range(1000):
+        if (now := world.chat_progress("c")).get(wanted):
+            return now
+        threading.Event().wait(.01)
+    raise AssertionError(f"no {wanted}: {now}")
+
+
+def test_the_page_sees_the_answer_while_claude_writes_it(served, paused):
+    claude, finish = paused("第1题", 12)
+    now = seen(served, "text")
+    assert now["stage"] == "writing" and now["text"].startswith("回答：") and claude.more
+    out = finish(go_on=True)
+    assert out["answer"].startswith(now["text"]) and len(now["text"]) < 100 < len(out["answer"])
+    # What it is thinking about can be seen, too.
+    claude, finish = paused("第2题，查1次发票", 5)
+    now = seen(served, "title")
+    assert now["title"] == "Looking for the invoice" and now["stage"] == "request" and "text" not in now
+    out = finish(go_on=True)
+    assert "error" not in out and out["answer"].startswith("回答：") and not served.chat_progress("c")
+
+
+def test_the_page_sees_a_summary_while_gemini_writes_it(served, monkeypatch):
+    day, others, line = datetime.fromtimestamp(served.clock.now).strftime("%Y-%m-%d"), urllib.request.urlopen, Connection()
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=20: line if "googleapis" in req.full_url else others(req, timeout))
+    for n in range(12):
+        served.store.add(ts=served.clock.now + n * 60, image_path="", dhash=str(n), app="WINWORD.EXE", window_title="方案.docx - Word",
+                         size=(1, 1), text=f"第{n}稿")
+    written = json.dumps({"day": day, "summary": "上午在改春季活动方案，下午核对了报价。", "activities": [], "open_loops": []}, ensure_ascii=False)
+    half = written.index("下午")
+    out = {}
+    thread = threading.Thread(target=lambda: out.update(served.today_summary(day)), daemon=True)
+    thread.start()
+    line.give(*pieces(written[:20], written[20:half])[:2])
+    for _ in range(1000):
+        if (now := served.summary_progress("day", day)).get("summary"):
+            break
+        threading.Event().wait(.01)
+    assert now == {"summary": "上午在改春季活动方案，", "ended": False}
+    line.give(*pieces(written[half:]))
+    line.rest.put(b"")                         # that was all
+    thread.join(20)
+    assert out["summary"]["summary"] == "上午在改春季活动方案，下午核对了报价。" and served.summary_progress("day", day) == {}
+
+
+def test_stopping_an_answer_that_is_on_the_page(served, paused):
+    claude, finish = paused("第1题", 12)
+    now = seen(served, "text")
+    assert served.ask_stop({"c": "c"}) == {"ok": True}
+    out = finish()
+    assert out["stopped"] and out["answer"].startswith(now["text"]) and claude.hung_up and 0 < out["points"]
 
 
 def spent(world):
