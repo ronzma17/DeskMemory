@@ -33,6 +33,7 @@ Security, because "a local server" is still a server:
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import io
@@ -394,6 +395,7 @@ class Api:
         self._paused = paused.PausedAsks(data_dir)
         self._chat_progress = {}
         self._progress_lock = threading.Lock()
+        self._drafts = {}                               # the summaries being written: {"day" or "week": (which, Draft)}
         self._refresh_lock = threading.Lock()
         self._refresh_running = set()
         self._refresh_until = {}
@@ -4897,7 +4899,7 @@ class Api:
         from .config import Config
         cfg = self._settings()
         # make_asker enforces the saved AI setting. Never query entitlements when off.
-        choice = ""
+        choice, account = "", {}
         if cfg.ai_enabled and cfg.ai_provider == "relay":
             account = self._me_real()
             if self._preview() == "gift" or _pending_gift(account):
@@ -4913,7 +4915,26 @@ class Api:
             prov.model = asker.auto["simple"]
         prov.purpose = "diary"
         prov.diary_task = task
+        prov.tells = "live" in (account.get("features") or [])
         return prov, ""
+
+    @contextlib.contextmanager
+    def _drafting(self, what, d, prov):
+        """Meanwhile the page can get what the AI has written of the summary of that "day" or "week"."""
+        from . import diary
+        from .draft import Draft
+        draft = Draft(diary.so_far)
+        if getattr(prov, "tells", False):
+            prov.on_live = draft.hear
+        self._drafts[what] = d, draft
+        try:
+            yield
+        finally:
+            del self._drafts[what]
+
+    def summary_progress(self, what: str, d: str) -> dict:
+        of, draft = self._drafts.get(what, ("", None))
+        return draft.so_far() if draft and of == d else {}
 
     def _diary_denial(self, error):
         self._me = None
@@ -4970,7 +4991,8 @@ class Api:
         try:
             settings = self._settings()
             options = {} if settings.auto_todos else {"discover": False}
-            s = diary.summarize(self.store, prov, d, diary.LANGS.get(settings.ui_lang, "English"), **options)
+            with self._drafting("day", d, prov):
+                s = diary.summarize(self.store, prov, d, diary.LANGS.get(settings.ui_lang, "English"), **options)
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
                 return self._diary_denial(e)
@@ -5009,7 +5031,8 @@ class Api:
         if not prov:
             return {"error": why, **({"signin": True} if self._signin_needed() else {})}
         try:
-            report = diary.write_week(self.store, prov, d, diary.LANGS.get(self._settings().ui_lang, "English"))
+            with self._drafting("week", d, prov):
+                report = diary.write_week(self.store, prov, d, diary.LANGS.get(self._settings().ui_lang, "English"))
             return {"report": report, **self._diary_result(prov)}
         except (ProviderError, ValueError) as e:
             if getattr(e, "quota", None) == "diary":
@@ -5544,6 +5567,8 @@ def make_handler(api: Api, token: str, port: int):
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/ask":
                     return self._json(api.ask(qs.get("q", [""])[0], qs.get("c", [""])[0][:40]))
+                if url.path == "/api/summary/progress":
+                    return self._json(api.summary_progress(qs.get("what", [""])[0], qs.get("d", [""])[0]))
                 if url.path == "/api/week":
                     return self._json(activity_icons.observe(api.week(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0])))
                 if url.path == "/api/week/report":

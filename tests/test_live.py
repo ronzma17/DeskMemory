@@ -7,11 +7,12 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
-from deskmemory import ask, conversation, live, past_chats, privacy, web
+from deskmemory import ask, conversation, diary, live, past_chats, privacy, web
 from deskmemory.addresses import Addresses
 from deskmemory.live import Cut, Live
 from deskmemory.store import Store
@@ -774,3 +775,86 @@ def test_a_server_that_does_not_say_how_far_it_is(desk):
     desk.relay.replies = [says("At noon.")]
     assert desk.api.ask("", "one", interactive=True, resume_id=pause["resume_id"])["answer"] == "At noon."
     assert set(desk.relay.calls[1][1]) == {"allow_pause", "resume_id", "id"}
+
+
+# ---- a summary while it is being written
+DAY, MONDAY = "2026-11-25", "2026-11-23"
+SUMMARY = {"day": DAY, "summary": "You worked on the **spring** plan.", "activities": [], "open_loops": []}
+REPORT = {"week_of": MONDAY, "done": ["Finished the plan", "Compared two quotes"], "next": ["Ask Omar"]}
+
+
+@pytest.fixture
+def writing(telling):
+    """write(what): the app asks for a summary. so_far(what, words): what the page gets, as soon as it is that."""
+    settings = telling.api._settings()
+    settings.ai_enabled = True
+    privacy.save_settings(telling.api.data_dir, settings)
+    start = datetime.strptime(DAY + " 09:00", "%Y-%m-%d %H:%M").timestamp()
+    for n in range(24):
+        telling.store.add(ts=start + n * 100, image_path="", dhash=str(n), app="WINWORD.EXE", window_title="Plan.docx - Word",
+                          size=(1, 1), text=f"Spring plan, page {n}")
+
+    def so_far(what, words):
+        deadline = time.monotonic() + 10
+        while (now := telling.api.summary_progress(what, {"day": DAY, "week": MONDAY}[what])) != words:
+            assert time.monotonic() < deadline, now
+            time.sleep(.01)
+    with ThreadPoolExecutor() as pool:
+        def write(what):
+            running = pool.submit(*{"day": (telling.api.today_summary, DAY), "week": (telling.api.week_report, MONDAY)}[what])
+            assert telling.relay.began.acquire(timeout=10)
+            return running
+        telling.write, telling.so_far = write, so_far
+        yield telling
+
+
+def test_the_page_gets_a_summary_as_it_is_written(writing):
+    day, week = writing.relay.replies = [Following(), Following()]
+    today, report = writing.write("day"), writing.write("week")          # both can be written at the same time
+    assert all(body["live"] and body["purpose"] == "diary" for _, body in writing.relay.calls)
+    whole = json.dumps(SUMMARY)
+    day.tell(WRITES, {"text": "```json\n" + whole[:whole.index("plan")]})
+    writing.so_far("day", {"summary": "You worked on the **spring**", "ended": False})
+    writing.so_far("week", {})
+    assert writing.api.summary_progress("day", "2026-11-24") == writing.api.summary_progress("", "") == {}
+    day.tell({"text": whole[whole.index("plan"):whole.index("[]")]})
+    writing.so_far("day", {"summary": SUMMARY["summary"], "ended": True})
+    week.tell(WRITES, {"text": json.dumps(REPORT)[:-30]})
+    writing.so_far("week", {"done": ["Finished the plan", "Compared two"]})
+    day.end(says(whole))
+    week.end(says(json.dumps(REPORT)))
+    assert today.result(10)["summary"]["summary"] == SUMMARY["summary"]
+    assert {key: report.result(10)["report"][key] for key in ("done", "next")} == {key: REPORT[key] for key in ("done", "next")}
+    assert writing.api.summary_progress("day", DAY) == writing.api.summary_progress("week", MONDAY) == {}
+
+
+def test_a_summary_that_has_to_be_written_again(writing):
+    """Its beginning goes away: the AI made a mistake in it, or the connection broke."""
+    first, second = writing.relay.replies = [Following(WRITES, {"text": '{"summary": "You did "a lot""'}), Following()]
+    today = writing.write("day")
+    writing.so_far("day", {"summary": "You did", "ended": True})
+    first.end(says('{"summary": "You did "a lot""'))
+    writing.so_far("day", {})
+    second.tell(WRITES, {"text": '{"summary": "You worked'})
+    writing.so_far("day", {"summary": "You", "ended": False})
+    second.end(says(json.dumps(SUMMARY)))
+    assert today.result(10)["summary"]["summary"] == SUMMARY["summary"] and diary.saved(writing.store, DAY)
+
+
+def test_a_summary_that_fails(writing, monkeypatch):
+    monkeypatch.setattr(ask.RelayProvider, "_wait", lambda *_: None)
+    lost = Following(WRITES, {"text": '{"summary": "You worked'})
+    writing.relay.replies = [lost, *[(500, {"detail": "no"})] * 9]
+    today = writing.write("day")
+    writing.so_far("day", {"summary": "You", "ended": False})
+    lost.end()
+    assert today.result(10)["error"].startswith("Relay 500") and writing.api.summary_progress("day", DAY) == {}
+
+
+def test_a_summary_from_a_server_that_does_not_say_how_far_it_is(writing):
+    writing.relay.me["features"].remove("live")
+    writing.relay.replies = [writing.relay.held(says(json.dumps(REPORT)))]
+    report = writing.write("week")
+    assert writing.api.summary_progress("week", MONDAY) == {} and "live" not in writing.relay.calls[0][1]
+    writing.relay.go()
+    assert report.result(10)["report"]["done"] == REPORT["done"]
