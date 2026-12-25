@@ -15,7 +15,7 @@ import uvicorn
 
 from deskmemory import addresses, ask, conversation, privacy, web
 from deskmemory.store import Store
-from server import anthropic, memory_scope as scope
+from server import anthropic, auth, memory_scope as scope  # noqa: F401 (auth keeps the clock it first sees, and that must not be ours)
 from server.tests.claude_stream import Connection, events, lines, streamed
 from server.tests.test_answer_live import pieces
 from server.tests.test_assistant import USER, paid  # noqa: F401
