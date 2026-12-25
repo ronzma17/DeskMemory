@@ -8,10 +8,10 @@ pages for the former prices too. Run it in Cloud Shell, from the root of the rep
     python3 -m server.tools.stripe_plans live --facts  # only how the account bills its members. Changes nothing
 
 It reads the Stripe key and the links sold so far from the Cloud Run service. A new link copies the settings of the one
-that sells the same kind of thing now. At the end it says how this account bills and what it tells the server, and prints
-RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here is on sale. It can run again at any
-time: it finds what it made and adds only what is missing. What Stripe refuses doesn't stop the rest, so one run shows
-all of it.
+that sells the same kind of thing now. At the end it says what the server's key isn't allowed, how this account bills and
+what it tells the server, and prints RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here
+is on sale. It can run again at any time: it finds what it made and adds only what is missing. What Stripe refuses doesn't
+stop the rest, so one run shows all of it.
 """
 from __future__ import annotations
 
@@ -21,9 +21,11 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from collections import Counter
 
-from server.tools.stripe_promo import call
+from server.tools.stripe_promo import API, call
 
 REGION = "us-west1"
 SERVICES = {"beta": ("deskmemory-beta", "screenmemory-relay-beta", "test"),
@@ -50,6 +52,19 @@ EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeede
           "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "invoice.voided",
           "customer.subscription.pending_update_expired", "customer.subscription.updated", "customer.subscription.deleted",
           "charge.refunded", "charge.dispute.created", "charge.dispute.closed"}
+# What a restricted key (rk_) has to be allowed, for the server and for --make, and a request that shows it. None of them
+# changes anything: Stripe has nothing with these ids. It says 404, or 403 to a key that isn't allowed to ask.
+SERVER_MAY = {
+    "payment_intent_write": "POST payment_intents/pi_none/cancel", "subscription_write": "POST subscriptions/sub_none",
+    "charge_write": "POST refunds/re_none", "checkout_session_write": "POST checkout/sessions/cs_none/expire",
+    "customer_portal_write": "POST billing_portal/configurations/bpc_none", "customer_read": "GET customers/cus_none",
+    "payment_method_read": "GET payment_methods/pm_none", "invoice_read": "GET invoices/in_none",
+    "plan_read": "GET prices/price_none", "coupon_read": "GET coupons/deskmemory_none",
+    "promotion_code_read": "GET promotion_codes/promo_none", "payment_links_read": "GET payment_links/plink_none"}
+MAKE_MAY = {
+    "product_write": "POST products/prod_none", "plan_write": "POST prices/price_none",
+    "payment_links_write": "POST payment_links/plink_none", "coupon_write": "POST coupons/deskmemory_none",
+    "customer_portal_write": SERVER_MAY["customer_portal_write"]}
 READ = {"STRIPE_SECRET_KEY", "RELAY_STRIPE_LINKS", "RELAY_CREDIT_LINKS", "RELAY_INTRO_COUPON", "RELAY_STRIPE_SETUP",
         "RELAY_PRO_PORTAL_CONFIG", "RELAY_MAX_PORTAL_CONFIG", *OPENED.values()}
 
@@ -108,6 +123,27 @@ def pages(path, **more) -> list:
             return rows
 
 
+def refused(key, asks) -> tuple[list, str]:
+    """(what this key isn't allowed, in Stripe's own words for it, the API version that answers requests without one)"""
+    names, version = {}, ""
+    for name, ask in asks.items():
+        method, path = ask.split()
+        request = urllib.request.Request(API + path, method=method, data=b"" if method == "POST" else None,
+                                         headers={"Authorization": f"Bearer {key}"})
+        try:
+            reply = urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as error:
+            reply = error
+        with reply:
+            said = (json.loads(reply.read() or b"{}").get("error") or {}).get("message", "")
+        if reply.status not in (200, 400, 403, 404):
+            sys.exit(f"Stripe said {reply.status} to {ask}: {said}")
+        if reply.status == 403:
+            names.update(dict.fromkeys(re.findall(r"\brak_(\w+)", said) or [name]))
+        version = reply.headers.get("Stripe-Version") or version
+    return list(names), version
+
+
 def part_of_a_year(sub) -> bool:
     """Whether it renews yearly, but no line of its last invoice has the price of a year."""
     price = sub["items"]["data"][0]["price"]
@@ -122,7 +158,7 @@ def dollars(cents):
 class Setup:
     def __init__(self, settings, mode, make):
         self.settings, self.mode, self.make = settings, mode, make
-        self.missing = 0
+        self.missing, self.key_fits = 0, False
 
     def have(self, label, found, make):
         """What is there already, or else a new one. make: None if something it needs isn't there either."""
@@ -314,11 +350,22 @@ class Setup:
 
     def facts(self):
         """What only this account can say. It explains what members see. What the key may not read is left out."""
-        for part in (self.plan_changes, self.subscriptions, self.events):
+        for part in (self.keys, self.plan_changes, self.subscriptions, self.events):
             try:
                 part()
             except SystemExit as error:
                 print(f"This can't be read with this key. {error}")
+
+    def keys(self):
+        """The server's, and the one this runs with. That is the same one, unless STRIPE_SECRET_KEY was set for this run."""
+        key = self.settings["STRIPE_SECRET_KEY"]
+        no, version = refused(key, SERVER_MAY)
+        self.key_fits = not no
+        print(f"The server's key: API version {version or 'unknown'}, " + (
+            f"NOT ALLOWED {', '.join(no)}. It ends in {key[-4:]}" if no else "it may do all that the server does"))
+        no, _ = refused(os.environ["STRIPE_SECRET_KEY"], MAKE_MAY)
+        if no:
+            print("For --make this run needs a key that is also allowed " + ", ".join(no))
 
     def plan_changes(self):
         for row in pages("billing_portal/configurations", active="true"):
@@ -357,15 +404,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     project, name, mode = SERVICES[args.where]
     settings = service_settings(project, name)
-    key = os.environ.get("STRIPE_SECRET_KEY") or settings.get("STRIPE_SECRET_KEY", "")
-    if not re.match(f"[sr]k_{mode}_", key):
+    key = settings.get("STRIPE_SECRET_KEY", "")
+    os.environ["STRIPE_SECRET_KEY"] = os.environ.get("STRIPE_SECRET_KEY") or key           # where stripe_promo.call reads it
+    if not all(re.match(f"[sr]k_{mode}_", one) for one in (key, os.environ["STRIPE_SECRET_KEY"])):
         stop(f"{name} has no Stripe key for {'the sandbox' if mode == 'test' else 'the live account'}.")
-    os.environ["STRIPE_SECRET_KEY"] = key                          # where stripe_promo.call reads it
     print("Stripe sandbox" if mode == "test" else "Stripe LIVE account")
-    if settings.get("STRIPE_SECRET_KEY", "").startswith("rk_"):
-        print("The server's Stripe key is a restricted one. Automatic reload needs it to have PaymentIntents: Write, and "
-              "Subscriptions, Customers and PaymentMethods: Read. If this stops with 403, put a key that may make "
-              "products in STRIPE_SECRET_KEY for this run.")
     setup = Setup(settings, mode, args.make)
     if args.facts:
         return setup.facts()
@@ -383,6 +426,10 @@ def main(argv=None):
     if setup.missing:
         print(f"\n{setup.missing} missing, nothing was changed. Add --make to make them.")
         return
+    if not setup.key_fits:
+        print()
+        stop("All of it is there, but the server's key isn't allowed all it needs, see above. Edit that key at "
+             "https://dashboard.stripe.com/apikeys and run this again.")
     try:
         there = json.loads("".join(settings.get("RELAY_STRIPE_SETUP", "").split()) or "{}")
     except ValueError:

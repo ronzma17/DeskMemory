@@ -1,7 +1,10 @@
 """Setting up Stripe for the prices of 12-24, against a stand-in for Stripe that refuses what Stripe refuses."""
+import io
 import json
 import re
 import sys
+import urllib.error
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +14,13 @@ from server.tools import stripe_plans as tool
 
 FORMER = {"pro": (1699, "month"), "pro_year": (17988, "year"), "max": (10000, "month"), "max_year": (106800, "year"),
           "credits:3000": (500, None), "credits:13000": (2000, None)}
+# What a restricted key needs for each kind of thing, with _read or _write: https://docs.stripe.com/keys/permissions-reference
+PERMISSIONS = {"billing_portal/configurations": "customer_portal", "billing_portal/sessions": "customer_portal",
+               "charges": "charge", "checkout/sessions": "checkout_session", "coupons": "coupon", "customers": "customer",
+               "invoice_payments": "invoice", "invoices": "invoice", "payment_intents": "payment_intent",
+               "payment_links": "payment_links", "payment_methods": "payment_method", "prices": "plan", "products": "product",
+               "promotion_codes": "promotion_code", "refunds": "charge", "subscription_schedules": "subscription",
+               "subscriptions": "subscription"}
 
 
 class Stripe:
@@ -54,6 +64,18 @@ class Stripe:
                         "schedule_at_period_end": {"conditions": [{"type": "shortening_interval"}]},
                         "products": [{"product": "prod_" + kind, "prices": [f"price_{kind}", f"price_{kind}_year"]}]}}}
         self.rows["subscriptions"], self.rows["webhook_endpoints"] = {}, {}
+        self.allowed = {}                                          # restricted key -> its permissions
+
+    def urlopen(self, request, timeout):
+        """An answer to a request about something that isn't there, like Stripe's to that key."""
+        kind = re.fullmatch(r"https://api\.stripe\.com/v1/((?:billing_portal/|checkout/)?\w+)/\w+_none(/\w+)?", request.full_url)[1]
+        name = PERMISSIONS[kind] + ("_read" if request.get_method() == "GET" else "_write")
+        may = self.allowed.get(request.get_header("Authorization").removeprefix("Bearer "), {name})
+        ok = name in may or name.replace("_read", "_write") in may
+        error = "No such thing" if ok else (f"The provided key 'rk_test_***' does not have the required permissions for this endpoint. "
+                                            f"Having the 'rak_{name}' permission would allow this request to continue.")
+        raise urllib.error.HTTPError(request.full_url, 404 if ok else 403, "", {"Stripe-Version": "2026-11-18.endive"},
+                                     io.BytesIO(json.dumps({"error": {"message": error}}).encode()))
 
     def call(self, method, path, form=None, *, missing_ok=False):
         form = dict(form or {})
@@ -129,12 +151,14 @@ SERVER = {"STRIPE_SECRET_KEY": "sk_test_offline", "RELAY_CHECKOUT_URL": "https:/
 
 @pytest.fixture
 def run(monkeypatch, capsys):
-    """run("beta", "--make") gives what it prints, and the setting for the server if there is one."""
+    """run("beta", "--make") gives what it prints, and the setting for the server if there is one. key: for this run only."""
     stripe, server = Stripe(), dict(SERVER)
 
-    def go(*args):
-        monkeypatch.delenv("STRIPE_SECRET_KEY", raising=False)
-        tool.main(list(args))
+    def go(*args, key=""):
+        monkeypatch.setenv("STRIPE_SECRET_KEY", key)
+        with monkeypatch.context() as patch:
+            patch.setattr(tool.urllib.request, "urlopen", go.stripe.urlopen)
+            tool.main(list(args))
         said = capsys.readouterr().out
         return said, said.partition("\nValue\n")[2].strip()
 
@@ -335,7 +359,8 @@ def test_says_what_the_account_does(run, monkeypatch):
     rows["webhook_endpoints"] = {
         "1": {"id": "1", "status": "enabled", "api_version": None, "enabled_events": sorted(tool.EVENTS - {"charge.refunded"})},
         "2": {"id": "2", "status": "disabled", "api_version": "2025-08-27.basil", "enabled_events": ["*"]}}
-    facts = ["RELAY_PRO_PORTAL_CONFIG: create_prorations, billing cycle unchanged, at the end of the period: shortening_interval",
+    facts = ["The server's key: API version 2026-11-18.endive, it may do all that the server does",
+             "RELAY_PRO_PORTAL_CONFIG: create_prorations, billing cycle unchanged, at the end of the period: shortening_interval",
              "RELAY_MAX_PORTAL_CONFIG: create_prorations, billing cycle unchanged, at the end of the period: shortening_interval",
              "Subscriptions so far: 1 classic monthly canceled, 1 classic yearly active, 2 flexible monthly active, "
              "2 flexible yearly active, 1 flexible yearly past_due",
@@ -352,7 +377,7 @@ def test_says_what_the_account_does(run, monkeypatch):
 
     monkeypatch.setattr(tool, "call", call)
     assert run("beta", "--facts")[0].splitlines() == [
-        "Stripe sandbox", *facts[:2], "This can't be read with this key. Stripe said 403: not allowed", *facts[5:]]
+        "Stripe sandbox", *facts[:3], "This can't be read with this key. Stripe said 403: not allowed", *facts[6:]]
     said, value = run("beta", "--make")
     assert "billing cycle now" in said and value
 
@@ -360,10 +385,10 @@ def test_says_what_the_account_does(run, monkeypatch):
 def test_needs_the_right_key_and_the_former_links(run):
     with pytest.raises(SystemExit, match="no Stripe key for the live account"):
         run("live", "--make")
-    assert "PaymentIntents" not in run("beta")[0]
-    run.server.update(STRIPE_SECRET_KEY="rk_test_restricted", RELAY_CREDIT_PACKS="[]")
-    said, _ = run("beta")
-    assert "PaymentIntents: Write" in said and "those go first: RELAY_CREDIT_PACKS\n" in said
+    with pytest.raises(SystemExit, match="no Stripe key for the sandbox"):
+        run("beta", key="sk_live_other")
+    run.server.update(RELAY_CREDIT_PACKS="[]")
+    assert "those go first: RELAY_CREDIT_PACKS\n" in run("beta")[0]
     # The links alone are enough to know what the former ones sell
     run.server.pop("RELAY_STRIPE_LINKS")
     said, value = run("beta", "--make")
@@ -371,6 +396,47 @@ def test_needs_the_right_key_and_the_former_links(run):
     run.server.update(RELAY_CREDIT_LINKS="")
     with pytest.raises(SystemExit, match="have to be on the server first"):
         run("beta")
+
+
+def test_says_what_a_restricted_key_is_not_allowed(run, capsys):
+    run.server["STRIPE_SECRET_KEY"] = "rk_test_restricted"
+    allowed = {"payment_intent_read", "subscription_write", "charge_write", "checkout_session_write", "customer_portal_write",
+               "customer_read", "invoice_read", "plan_read", "coupon_read", "promotion_code_read", "payment_links_read"}
+    run.stripe.allowed["rk_test_restricted"] = allowed
+    said = run("beta", "--facts")[0].splitlines()
+    assert said[1:3] == [
+        "The server's key: API version 2026-11-18.endive, NOT ALLOWED payment_intent_write, payment_method_read. It ends in cted",
+        "For --make this run needs a key that is also allowed product_write, plan_write, payment_links_write, coupon_write"]
+    # Another key can make all of it, but the server gets the setting only when its own key can do the server's part
+    with pytest.raises(SystemExit, match="^STOP   All of it is there, but the server's key isn't allowed all it needs"):
+        run("beta", "--make", key="sk_test_mine")
+    said = capsys.readouterr().out
+    assert said.count("  made     ") == 32 and "For --make" not in said and "RELAY_STRIPE_SETUP" not in said
+    allowed |= {"payment_intent_write", "payment_method_read"}
+    said, value = run("beta")
+    assert "it may do all that the server does\n" in said and value and "rk_test" not in said
+
+
+def test_asks_for_all_the_server_needs():
+    """The sandbox has a key that may do anything. What is forgotten here would first fail in the live account."""
+    source = Path(relay.__file__).read_text("utf-8")
+    asked = set(re.findall(r'(?:stripe_(api|get)\(|\bpath = )\s*f?"((?:billing_portal/|checkout/)?[a-z_]+)', source))
+    assert len(asked) > 15
+    for how, kind in asked:
+        enough = ["_write"] if how == "api" and kind != "invoices" else ["_read", "_write"]       # a preview only reads
+        assert any(PERMISSIONS[kind] + level in tool.SERVER_MAY for level in enough), kind
+    for name, ask in {**tool.SERVER_MAY, **tool.MAKE_MAY}.items():
+        kind = re.fullmatch(r"(?:GET|POST) ((?:billing_portal/|checkout/)?\w+)/\w+_none(/\w+)?", ask)[1]
+        assert name == PERMISSIONS[kind] + ("_read" if ask.startswith("GET") else "_write")
+
+
+def test_a_key_that_is_not_valid_says_so(run):
+    def urlopen(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 401, "", {}, io.BytesIO(b'{"error": {"message": "Expired API Key"}}'))
+
+    run.stripe.urlopen = urlopen
+    assert "This can't be read with this key. Stripe said 401 to POST payment_intents/pi_none/cancel: Expired API Key\n" in run(
+        "beta", "--facts")[0]
 
 
 def test_reads_the_settings_of_the_service(monkeypatch):
