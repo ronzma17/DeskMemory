@@ -752,6 +752,9 @@ def third(part):
     hosts = Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
     with hosts.open("a") as f:
         f.write(f"\n127.0.0.1 {urlsplit(config.DEFAULT_RELAY).hostname}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    RELAY["port"] = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     plain = TEMP / "small"
     history(plain, 1800)
     (plain / "ui").mkdir(exist_ok=True)
@@ -838,7 +841,26 @@ def third(part):
         row["closed, later"] = everything(app, "window closed, 35 s")
         app.quit()
         return row
+    def at_login():
+        """Started by Windows itself: do the shortcuts answer in the first half minute?"""
+        data = TEMP / "at-login"
+        shutil.copytree(clip, data)
+        app = App([str(exe), "--login"], data)
+        t = time.monotonic()
+        app.start()
+        for after in (8, 24, 40):
+            time.sleep(max(0, after - (time.monotonic() - t)))
+            v = watch(f"clipboard, {after} s after signing in to Windows", lambda: press(ord("V"), 0x12), 2.5, picture=after == 40)
+            press(0x1B)
+            time.sleep(1)
+            c = watch(f"screenshot, {after} s after signing in to Windows", lambda: press(0xC0, 0x12), 2.5, picture=after == 40)
+            press(0x1B)
+            time.sleep(1)
+            say(f"   => {after} s after signing in to Windows: clipboard {v['visible']} ms, screenshot {c['visible']} ms (None: nothing opened)")
+        app.quit()
     table = {}
+    if part != "windows":
+        session("the first half minute after signing in to Windows", at_login)
     if part == "windows":
         for name, flags in kinds.items():
             session(f"{name} [{flags or 'nothing'}]", lambda: table.__setitem__(name, speed(name, flags)))

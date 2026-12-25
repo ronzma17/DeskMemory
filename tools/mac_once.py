@@ -4,6 +4,7 @@ import io
 import os
 import random
 import statistics
+import shutil
 import subprocess
 import sys
 import time
@@ -195,10 +196,65 @@ def wait_for(folder, text, since, seconds=30):
     say("   (never saw:", text, ")")
 
 
+def click(x, y):
+    for kind in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, Quartz.CGEventCreateMouseEvent(None, kind, (x, y), Quartz.kCGMouseButtonLeft))
+        time.sleep(.03)
+
+
+def closed_and_again(source):
+    """As it is now: the window closed with its red button, and asked for again at once."""
+    say("== closed and opened again, as it is now")
+    folder = TEMP / "mac-data-now"
+    shutil.copytree(source, folder)
+    env = {**os.environ, "DESKMEMORY_HOME": str(folder), "DM_FAST": "log"}
+    tray = []
+    first = watch("first start", lambda: tray.append(subprocess.Popen([sys.executable, "-m", "deskmemory", "tray"], env=env, cwd=str(ROOT))), 20, quiet=2)
+    time.sleep(6)
+
+    def red(result):
+        """Click the red button. How long until the window is gone, until its program has ended."""
+        h, (_, info) = next(iter(result["windows"].items()))
+        x, y = shown().get(h, info)[2][:2]
+        t = time.monotonic()
+        click(x + 13, y + 16)
+        gone = None
+        while time.monotonic() - t < 12:
+            if gone is None and h not in shown():
+                gone = time.monotonic() - t
+                yield round(gone * 1000)
+            if gone is not None and not psutil.pid_exists(info[0]):
+                break
+            time.sleep(.02)
+        yield round((time.monotonic() - t) * 1000) if gone is not None else "still there"
+    say("   the window is gone after, its program has ended after (ms):", list(red(first)))
+    time.sleep(2)
+    for gap in (.3, 1.2, .3, 1.2):
+        a = watch(f"quick search, to close it again ({gap})", lambda: press(46))
+        time.sleep(1)
+        closing = red(a)
+        gone = next(closing)
+        time.sleep(gap)
+        r = watch(f"quick search, {gap} s after closing", lambda: press(46), 7)
+        say(f"   => asked again {gap} s after closing (gone after {gone} ms): {'nothing opens' if not r['windows'] else str(r['visible']) + ' ms'}")
+        time.sleep(1)
+        if r["windows"]:
+            say("   the window is gone after, its program has ended after (ms):", list(red(r)))
+        time.sleep(3)
+    tray[0].terminate()
+    tray[0].wait(20)
+    time.sleep(2)
+
+
 def main():
     folder = TEMP / "mac-data"
     say("######## macOS", os.uname().machine, "cores:", psutil.cpu_count(), "memory:", round(psutil.virtual_memory().total / 1e9), "GB")
     history(folder)
+    try:
+        closed_and_again(folder)
+    except Exception:
+        traceback.print_exc()
+        sys.stderr.flush()
     before = {p.pid for p in psutil.process_iter(["name"]) if "com.apple.WebKit" in (p.info["name"] or "")}
     env = {**os.environ, "DESKMEMORY_HOME": str(folder), "DM_FAST": "log,spare"}
     tray = []
