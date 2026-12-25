@@ -82,7 +82,7 @@ def show_state(icon, old: str | None, new: str) -> None:
 def state_of(control, safe: bool, error: str | None) -> str:
     if error:
         return "error"
-    if control.paused.is_set():
+    if control.paused.is_set() or control.status == "waiting":      # "waiting": just logged in, see recorder_main
         return "paused"
     if control.status.startswith("not capturing"):
         return "blocked"
@@ -674,8 +674,8 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
 
 def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
-    start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
-    seconds later, when the rush of start-up is over."""
+    start-up"): no window, and recording starts LOGIN_DELAY seconds later, when the rush of
+    start-up is over. The tray icon and the shortcuts are there at once (12-25)."""
     # WinRT supplies activation arguments just once. Read them before initializing the tray.
     name = "DeskMemory BETA" if beta_label else "DeskMemory"
     quiet = not beta_label and (login or _store_startup())
@@ -702,11 +702,18 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     except Exception:
         pass
     control = Control()
+    if quiet:
+        busy.start_up_ends = time.monotonic() + LOGIN_DELAY
+        control.status = "waiting"
     from . import diagnostics
     diagnostics.start(cfg.data_dir, control.stop)
     error: list[str] = []          # set if the recorder thread dies
 
     def recorder_main() -> None:
+        if quiet and control.stop.wait(busy.start_up_left()):
+            return
+        control.status = "starting"
+
         def collect():
             while not gate.enabled:
                 if control.stop.wait(.25):
@@ -1025,11 +1032,6 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         icon.visible = True
         if show_event is not True:
             threading.Thread(target=listen_for_show, name="show", daemon=True).start()
-        if quiet:
-            # at login: just the icon; no window, and the recorder waits until start-up is over
-            control.stop.wait(LOGIN_DELAY)
-            if control.stop.is_set():
-                return
         from .ask import RELAY_TOKEN_FILE
         try:
             with ui_lock:

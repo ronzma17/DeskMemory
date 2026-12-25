@@ -13,7 +13,7 @@ from PIL import Image
 from deskmemory import mac_clipboard as clips
 from deskmemory import mac_keys as keys
 from deskmemory import mac_native as native
-from deskmemory import (appwindow, crash, diagnostics, display, hotkey, mac_snip, privacy, quicksearch,
+from deskmemory import (appwindow, busy, crash, diagnostics, display, hotkey, mac_snip, privacy, quicksearch,
                         sessionlog, tray, tray_menu, updater, web)
 from deskmemory.config import Config
 
@@ -254,6 +254,7 @@ def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_pat
     monkeypatch.setitem(sys.modules, "pystray", Mock())
     monkeypatch.setitem(sys.modules, "webview", NS(__spec__=Mock()))      # it's there
     monkeypatch.setattr(tray, "sys", NS(platform="darwin"))
+    monkeypatch.setattr(busy, "start_up_ends", 0.0)
     monkeypatch.setattr(tray, "threading", NS(Thread=thread, Event=threading.Event, Lock=threading.Lock))
     monkeypatch.setattr(tray_menu, "icon_class", lambda base: lambda *a: NS(run=run))
     monkeypatch.setattr(appwindow, "AppWindow", lambda: window)
