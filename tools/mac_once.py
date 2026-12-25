@@ -165,55 +165,102 @@ def med(rows, key):
     return round(statistics.median(v)) if v else None
 
 
+def footprint(tray, before):
+    """Real memory of our programs, as the Activity Monitor shows it (the browser engine's parts too)."""
+    ours = {p.pid for p in [tray, *tray.children(recursive=True)]}
+    engine = {p.pid for p in psutil.process_iter(["name"]) if "com.apple.WebKit" in (p.info["name"] or "")} - before
+    rows, total = [], 0
+    for pid in sorted(ours | engine):
+        out = subprocess.run(["sudo", "vmmap", "--summary", str(pid)], capture_output=True, text=True, errors="replace").stdout
+        for line in out.splitlines():
+            if line.startswith("Physical footprint:"):
+                text = line.split(":")[1].strip()
+                size = float(text[:-1]) * {"K": .001, "M": 1, "G": 1000}[text[-1]]
+                total += size
+                try:
+                    p = psutil.Process(pid)
+                    name = p.name() if pid in engine else " ".join(p.cmdline()[1:4])[-40:]
+                except psutil.Error:
+                    name = "?"
+                rows.append((round(size), name))
+    return round(total), rows
+
+
+def wait_for(folder, text, since, seconds=30):
+    t = time.time()
+    while time.time() - t < seconds:
+        if any(text in what for _, what in steps(folder, since)):
+            return round(time.time() - since, 1)
+        time.sleep(.1)
+    say("   (never saw:", text, ")")
+
+
 def main():
     folder = TEMP / "mac-data"
     say("######## macOS", os.uname().machine, "cores:", psutil.cpu_count(), "memory:", round(psutil.virtual_memory().total / 1e9), "GB")
     history(folder)
-    env = {**os.environ, "DESKMEMORY_HOME": str(folder), "DM_FAST": "log"}
+    before = {p.pid for p in psutil.process_iter(["name"]) if "com.apple.WebKit" in (p.info["name"] or "")}
+    env = {**os.environ, "DESKMEMORY_HOME": str(folder), "DM_FAST": "log,spare"}
     tray = []
 
-    def many(name, trigger, n, close, what=5):
+    def many(name, trigger, n, close, ready=None):
         rows = []
         for i in range(n):
             r = watch(f"{name} {i + 1}", trigger, picture=i == 1)
-            if i < 2:
+            if i < 3:
                 say("      steps:", steps(folder, r["wall"])[:12])
             rows.append(r)
+            t = time.time()
             close(r)
+            if ready:
+                say("      ready again after", wait_for(folder, ready, t), "s")
+                time.sleep(1.5)
         say(f"   => {name}: visible {med(rows, 'visible')} ms, final {med(rows, 'settled')} ms")
 
     def start():
         tray.append(subprocess.Popen([sys.executable, "-m", "deskmemory", "tray"], env=env, cwd=str(ROOT)))
     first = watch("first start", start, 20, quiet=2, picture=True)
     say("      steps:", steps(folder, first["wall"]))
+    top = psutil.Process(tray[0].pid)
+    wait_for(folder, "snip: waiting", first["wall"])
+    wait_for(folder, "panel: page loaded, waiting", first["wall"])
     time.sleep(3)
-
-    def memory(label):
-        rows = []
-        for p in [psutil.Process(tray[0].pid), *psutil.Process(tray[0].pid).children(recursive=True)]:
-            try:
-                rows.append((round(p.memory_full_info().uss / 1e6), " ".join(p.cmdline()[1:4])[-40:]))
-            except psutil.Error:
-                pass
-        say(f"   memory, {label}:", rows)
-    memory("window open")
+    say("   memory, window open, the clipboard and the screenshot ready:", footprint(top, before))
+    t = time.time()
     end(first)
-    time.sleep(6)
-    memory("window closed")
+    say("   a window is ready again", wait_for(folder, "spare: ready", t), "s after closing it")
+    time.sleep(8)
+    say("   memory, window closed, everything ready:", footprint(top, before))
+    busy = {p: p.cpu_times() for p in [top, *top.children(recursive=True)]}
+    time.sleep(20)
+    say("   work while idle, 20 s:", [(round(p.cpu_times().user + p.cpu_times().system - c.user - c.system, 2), " ".join(p.cmdline()[1:4])[-30:]) for p, c in busy.items() if p.is_running()])
 
     def ring():
         (folder / "tray.show").touch()
-    for name, trigger, n, close in (
-            ("open the app (its bell is looked at every 0.4 s)", ring, 6, end),
-            ("quick search, window closed", lambda: press(46), 4, end),
-            ("clipboard", lambda: press(9), 6, end),
-            ("screenshot", lambda: press(50), 6, lambda r: (press(53, 0), time.sleep(1.5), end(r)))):
+
+    def hide(r):
+        press(9)
+        time.sleep(1.5)
+        if any(h in shown() for h in r["windows"]):
+            say("   (still there)")
+    for name, trigger, n, close, ready in (
+            ("clipboard", lambda: press(9), 6, hide, None),
+            ("screenshot", lambda: press(50), 6, lambda r: press(53, 0), "snip: waiting"),
+            ("open the app (its bell is looked at every 0.4 s)", ring, 5, end, "spare: ready"),
+            ("quick search, window closed", lambda: press(46), 4, end, "spare: ready")):
         say(f"== {name}")
         try:
-            many(name, trigger, n, close)
+            many(name, trigger, n, close, ready)
         except Exception:
             traceback.print_exc()
             sys.stderr.flush()
+    say("== after a minute of rest")
+    time.sleep(60)
+    r = watch("clipboard after a minute", lambda: press(9))
+    say("      steps:", steps(folder, r["wall"]))
+    hide(r)
+    r = watch("open the app after a minute", ring)
+    say("      steps:", steps(folder, r["wall"]))
     tray[0].terminate()
     log = folder / "deskmemory.log"
     say("log:", log.read_text(encoding="utf-8", errors="replace")[-1500:] if log.exists() else "none")

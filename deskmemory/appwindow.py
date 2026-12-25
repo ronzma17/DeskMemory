@@ -50,16 +50,16 @@ class AppWindow:
         self.proc: subprocess.Popen | None = None
         self.spare = self.gone = None
 
-    def _start(self, more):
+    def _start(self, more, **kw):
         folder = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
         with busy.quiet.lifted():
             return subprocess.Popen(child_command(), env=dict(os.environ, **more), cwd=folder,
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
 
     def prepare(self, url=""):
         from . import fast
         if self.spare is None or self.spare.proc.poll() is not None:
-            self.spare = fast.Spare(self._start, url)
+            self.spare = (fast.MacSpare if sys.platform == "darwin" else fast.Spare)(self._start, url)
 
     def show(self, url: str, *, panel_signal: str = "", mode: str = "full") -> None:
         if self.proc and self.proc.poll() is None:     # still open (or still starting up:
@@ -752,7 +752,7 @@ def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
     from . import fast
     if os.environ.get(fast.SPARE):
-        return fast.run_spare(url, data_dir)
+        return (fast.mac_spare if sys.platform == "darwin" else fast.run_spare)(url, data_dir)
     fast.log(data_dir, "window: python ready, born", f"{fast.born():.3f}")
     if "/clipboard?" in url and sys.platform == "darwin":
         from .mac_clipboard import show_panel

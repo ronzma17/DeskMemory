@@ -438,6 +438,15 @@ class Clipboard:
             self.window.show(self.url + "&standby=1#" + self.key, panel_signal=signal.name)
             self._signal, self._panel_key = signal, self.key
         else:
+            from . import fast
+            if "spare" in fast.ON and sys.platform == "darwin":
+                self._warm_after = time.monotonic() + 10
+                signal = fast.MacPanel(self.window._start, self.url + "&standby=1#" + self.key, self.api.data_dir)
+                self.window.proc = signal.proc
+                if show:
+                    signal.request(True)
+                self._signal, self._panel_key = signal, self.key
+                return
             self.window.show(self.url + "#" + self.key)
 
     def desktop_closed(self):

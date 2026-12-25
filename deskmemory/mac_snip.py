@@ -17,7 +17,8 @@ def launch():
         else [sys.executable, "-m", "deskmemory.mac_snip"]
     )
     try:
-        code = subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
+        from . import fast
+        code = fast.mac_snip() if "spare" in fast.ON else subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
     except OSError:
         code = -1
     if code == 0:  # includes Esc in the editor
@@ -210,6 +211,17 @@ def focus_overlay(win):
 
 
 def run(cfg, lang):
+    from . import fast
+    import os
+    if os.environ.pop(fast.SPARE, ""):
+        import Quartz  # noqa: F401
+        import ScreenCaptureKit  # noqa: F401
+        from . import mac_overlay, snip  # noqa: F401
+        from .privacy import load_settings
+        fast.log(cfg.data_dir, "snip: waiting")
+        if not os.read(0, 1):
+            return 0
+        lang = load_settings(cfg.data_dir).ui_lang
     if not mac_native.screen_access() and not mac_native.screen_access(ask=True):
         mac_native.open_privacy("screen")
         return 77

@@ -217,3 +217,109 @@ def run_spare(url, data_dir):
     fewer_detours()
     webview.start(gui="edgechromium", private_mode=True, icon=a.icon_file(data_dir), **storage(data_dir))
     os._exit(0)
+
+
+# ---- the same on a Mac: a helper that is ready waits for a line on its standard input (closed: the tray is gone) ----
+
+class MacSpare:
+    def __init__(self, start, url=""):
+        self.url = url
+        self.proc = start({SPARE: "pipe", "DESKMEMORY_UI_URL": url}, stdin=-1)
+
+    def fits(self, url):
+        return self.proc.poll() is None and self.url == url
+
+    def go(self, url, mode="full"):
+        self.proc.stdin.write(f"{mode} {url}\n".encode())
+        self.proc.stdin.flush()
+        return self.proc
+
+
+def mac_spare(url, data_dir):
+    import threading
+
+    import webview
+    from PyObjCTools import AppHelper
+    from . import appwindow as a
+    from .display import fit, logical_work_area
+    from .mac_native import style_window
+    from .quicksearch import WindowModes
+    os.environ.pop(SPARE)
+    log(data_dir, "spare: python ready")
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    bridge = a.Bridge(url, False)
+    area = logical_work_area()
+    w, h = fit(a.start_size(data_dir), area)
+    bg = a.page_color(data_dir)
+    window = bridge._window = webview.create_window(
+        a.TITLE, url + "&spare=1", width=w, height=h, resizable=True, min_size=fit(a.MIN_SIZE, area), text_select=True,
+        frameless=False, easy_drag=False, shadow=True, background_color=bg, js_api=bridge, hidden=True)
+    window.events.shown += lambda *_: style_window(window, bg)
+
+    def wait():
+        window.events.loaded.wait(30)
+        log(data_dir, "spare: ready")
+        line = sys.stdin.buffer.readline()
+        if not line:
+            os._exit(0)
+        log(data_dir, "spare: go")
+        mode = line.decode().split(" ", 1)[0]
+        AppHelper.callAfter(BrowserView.app.setActivationPolicy_, 0)
+        window.run_js("window.deskGo()" + ("; window.deskMode('mini')" if mode == "mini" else ""))
+        window.show()
+        log(data_dir, "spare: shown")
+        a.only_window(data_dir)
+        WindowModes(data_dir).listen(window)
+    from webview.platforms.cocoa import BrowserView
+    BrowserView.app.setActivationPolicy_(1)              # not in the Dock while it waits
+    BrowserView.app = type("Quiet", (), {"__getattr__": lambda self, name, app=BrowserView.app: (
+        (lambda *_: None) if name == "activateIgnoringOtherApps_" and not app.isRunning() else getattr(app, name))})()
+    threading.Thread(target=wait, daemon=True, name="spare").start()
+    webview.start(private_mode=True)
+    return 0
+
+
+class MacPanel:
+    """The clipboard's helper: "1" shows it, "0" hides it. One shared byte says what is wanted (Esc and the X change it too)."""
+
+    def __init__(self, start, url, data_dir):
+        import mmap
+        self.path = os.path.join(str(data_dir), "panel.box")
+        with open(self.path, "wb") as f:
+            f.write(b"0")
+        self.file = open(self.path, "r+b")
+        self.box = mmap.mmap(self.file.fileno(), 1)
+        self.proc = start({"DM_PANEL_BOX": self.path, "DESKMEMORY_UI_URL": url}, stdin=-1)
+
+    def request(self, on):
+        self.box[0:1] = b"1" if on else b"0"
+        try:
+            self.proc.stdin.write(b"1" if on else b"0")
+            self.proc.stdin.flush()
+        except OSError:
+            pass
+
+    def wanted(self):
+        return self.box[0:1] == b"1"
+
+
+_snip = []
+
+
+def prepare_snip():
+    import subprocess
+    args = [sys.executable, "snip"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "deskmemory.mac_snip"]
+    _snip[:] = [subprocess.Popen(args, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), stdin=subprocess.PIPE,
+                                 env={**os.environ, SPARE: "pipe"})]
+
+
+def mac_snip():
+    import threading
+    if not _snip or _snip[0].poll() is not None:
+        prepare_snip()
+    p = _snip.pop()
+    p.stdin.write(b"1")
+    p.stdin.flush()
+    code = p.wait()
+    threading.Timer(1, prepare_snip).start()
+    return code

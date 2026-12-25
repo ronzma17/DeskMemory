@@ -1047,6 +1047,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             open_ui(icon, None)
         elif "spare" in fast.ON:
             threading.Thread(target=prepare, args=(5,), daemon=True).start()
+        if "spare" in fast.ON and sys.platform == "darwin":
+            threading.Timer(3, fast.prepare_snip).start()
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             gate.refresh()

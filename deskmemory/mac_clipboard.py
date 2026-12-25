@@ -289,6 +289,9 @@ def run(panel):
                             panel._report_shortcuts(value, ok)
 
                         keys.update(mapping, report)
+                    from . import fast
+                    if "spare" in fast.ON:
+                        panel._maintain(bool(active and installed))
                     if not active:
                         panel.target = None
                         panel._observed = None
@@ -318,6 +321,9 @@ def show_panel(url, data_dir):
     from Foundation import NSObject, NSTimer, NSURL, NSURLRequest
     from . import clip_size
 
+    from . import fast
+    box = os.environ.pop("DM_PANEL_BOX", "")
+    turn = [0]
     app = ak.NSApplication.sharedApplication()
     app.setActivationPolicy_(ak.NSApplicationActivationPolicyAccessory)
     point = ak.NSEvent.mouseLocation()
@@ -356,7 +362,18 @@ def show_panel(url, data_dir):
             if str(origin.host()) != "127.0.0.1" or origin.port() != int(endpoint.port()):
                 return
             action = message.body()
-            if action == "ready":
+            if box and action == "loaded":
+                import threading
+                fast.log(data_dir, "panel: page loaded, waiting")
+                threading.Thread(target=listen, daemon=True).start()
+            elif box and action == "ready":
+                if wanted[0:1] == b"1":
+                    fast.log(data_dir, "panel: list drawn")
+                    panel.orderFrontRegardless()
+            elif box and action == "close":
+                wanted[0:1] = b"0"
+                turn_to(False)
+            elif action == "ready":
                 from . import fast
                 fast.log(data_dir, "panel: page ready")
                 if fallback.isValid():
@@ -416,6 +433,34 @@ def show_panel(url, data_dir):
     """
     controller.addUserScript_(wk.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
         bridge, wk.WKUserScriptInjectionTimeAtDocumentStart, True))
+    if box:
+        import mmap
+        from PyObjCTools import AppHelper
+        kept = open(box, "r+b")
+        wanted = mmap.mmap(kept.fileno(), 1)
+        controller.addUserScript_(wk.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
+            "window.webkit.messageHandlers.desk.postMessage('loaded')", wk.WKUserScriptInjectionTimeAtDocumentEnd, True))
+
+    def turn_to(on):
+        turn[0] += 1
+        if on:
+            fast.log(data_dir, "panel: asked")
+            point = ak.NSEvent.mouseLocation()
+            screen = next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)), ak.NSScreen.mainScreen())
+            area, size = screen.visibleFrame(), panel.frame().size
+            x = point.x + 12 if point.x + size.width + 12 <= area.origin.x + area.size.width else point.x - size.width - 12
+            panel.setFrameOrigin_(ak.NSMakePoint(max(area.origin.x, min(x, area.origin.x + area.size.width - size.width)),
+                                                 max(area.origin.y, min(point.y + 32 - size.height, area.origin.y + area.size.height - size.height))))
+        else:
+            panel.orderOut_(None)
+        view.evaluateJavaScript_completionHandler_(f"window.clipVisibility({turn[0]},{'true' if on else 'false'})", None)
+
+    def listen():
+        while True:
+            b = os.read(0, 1)
+            if not b:
+                os._exit(0)
+            AppHelper.callAfter(turn_to, b == b"1")
     view = DMClipWebView.alloc().initWithFrame_configuration_(ak.NSMakeRect(0, 0, w, h), config)
     panel.setContentView_(view)
 
@@ -432,7 +477,7 @@ def show_panel(url, data_dir):
     # Keep the already positioned panel hidden until its first themed list is
     # drawn. Only fall back if WebKit never sends the ready message.
     fallback = NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
-        2.0, False, lambda _: panel.orderFrontRegardless()
+        2.0, False, lambda _: None if box else panel.orderFrontRegardless()
     )
     try:
         view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))

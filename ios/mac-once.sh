@@ -15,5 +15,5 @@ if ! python -m pip install -q --only-binary=:all: 'sqlcipher3>=0.6'; then
     export CFLAGS="-I$prefix/include -I$prefix/include/sqlcipher" LDFLAGS="-L$prefix/lib" PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 fi
 python -m pip install -q -r requirements.txt psutil mss
-perl -e 'alarm shift; exec @ARGV or die' 600 python tools/mac_once.py
+perl -e 'alarm shift; exec @ARGV or die' 780 python tools/mac_once.py
 exit 1
