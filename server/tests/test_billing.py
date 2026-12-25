@@ -32,6 +32,10 @@ def deliver(r, client, obj, kind="checkout.session.completed", event="evt_1"):
     return client.post("/v1/stripe/webhook", content=raw, headers=headers)
 
 
+# What the app adds to its payment links: this account, after the mark that it shows Credits in parts of a month.
+REF = "v2-YUBleGFtcGxlLmNvbQ"
+
+
 def pack(**kw):
     return dict({"id": "cs_pack", "mode": "payment", "payment_status": "paid",
                  "amount_subtotal": 500, "amount_total": 500,

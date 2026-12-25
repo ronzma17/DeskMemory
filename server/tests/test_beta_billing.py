@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.tests.test_billing import deliver, pack
+from server.tests.test_billing import REF, deliver, pack
 from server.tests.test_relay import auth, relay  # noqa: F401
 from server.tools import beta_billing
 
@@ -52,9 +52,9 @@ def test_cloud_run_requires_two_instance_ids(monkeypatch):
         assert beta_billing.verify_logs("mock", "sample") is expected
 
 
-def subscribe(r, c, cents=1699):
+def subscribe(r, c, cents=1699, ref=REF):
     obj = pack(mode="subscription", customer="cus_1", subscription="sub_1", invoice="in_1",
-               amount_subtotal=cents, amount_total=cents)
+               amount_subtotal=cents, amount_total=cents, client_reference_id=ref)
     assert deliver(r, c, obj).status_code == 200
 
 

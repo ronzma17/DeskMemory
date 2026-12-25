@@ -212,6 +212,10 @@ RESET_MONTHS = 3
 # What a month of Max brought before it came in sizes. Members from then keep it for as long as they renew the same
 # plan and billing cycle.
 OLD_MAX_POINTS = 60000
+# The app puts this in front of the account in client_reference_id, and sends "parts" with a change of plan. Apps from
+# before 12-24 don't: they show one allowance for the whole month, 60,000 on Max. What was bought there brings that.
+# No account can begin with it: "v2-" is base64 for a byte that no text starts with.
+SHOWS_PARTS = "v2-"
 DIARY_V2_MICROS = {"welcome": 10000, "pro": 40000, "max": 80000}
 LEGACY_DIARY_RUNS = {"welcome": 8, "pro": 30, "max": 50}
 PAID = ("pro", "max")
@@ -3067,6 +3071,7 @@ def _ref_user(ref: str | None) -> str:
     """client_reference_id -> the account (the app sends the email, base64url, no padding)."""
     if not ref:
         return ""
+    ref = ref.removeprefix(SHOWS_PARTS)
     try:
         return base64.urlsafe_b64decode(ref + "=" * (-len(ref) % 4)).decode().strip().lower()
     except (ValueError, UnicodeDecodeError):
@@ -3164,7 +3169,7 @@ def _clear_switch(acct):
     for field in ("credit_seed", "credit_day", "credit_carry", "checkout_start", "cost_receipt",
                   "next_plan", "scheduled_payment", "paid_downgrade", "pending_upgrade", "failed_invoice",
                   "invoice_start", "invoice_created", "previous_invoices", "sub_updated_at", "switch_request",
-                  "verified_max_price"):
+                  "verified_max_price", "asked_by_older_app"):
         acct.pop(field, None)
 
 
@@ -4168,7 +4173,7 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
     body = await _body(request)
     try:
         return await run_in_threadpool(_billing_switch, user, str(body.get("to", "")), body.get("confirmation"),
-                                       body.get("from_plan"))
+                                       body.get("from_plan"), body.get("parts") is True)
     except StripeGone:
         # A missing price, invoice or schedule does not invalidate a paid account.
         # Only reset the link if the subscription itself is gone.
@@ -4191,7 +4196,7 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "need": reason})
 
 
-def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> dict:
+def _billing_switch(user: str, to: str, confirmation=None, from_plan=None, parts=False) -> dict:
     if to not in SOLD:
         raise HTTPException(400, "unknown plan")
     acct = get_usage().get_account(user) or {}
@@ -4208,6 +4213,8 @@ def _billing_switch(user: str, to: str, confirmation=None, from_plan=None) -> di
     # A stale Pro tab must never open a portal or undo a scheduled downgrade.
     if from_plan is not None and from_plan != current:
         return {"unchanged": True}
+    if parts == bool(acct.get("asked_by_older_app")):          # the new plan brings what this app shows (SHOWS_PARTS)
+        _update_account(user, lambda latest: latest.update(asked_by_older_app=not parts))
     wanted = _rank(*SOLD[to][:2])
     if wanted > rank:
         return _upgrade(user, acct, to, confirmation)
@@ -4344,8 +4351,9 @@ def _apply_payment(acct, fields):
         acct.pop("checkout_start", None)
     # A paid switch starts new terms. Ordinary renewals, credit resets and
     # failed or scheduled switches do not change an existing entitlement.
+    older = acct.pop("asked_by_older_app", False) and acct.get("credit_version") != 2 and size in (None, 100)
     if switched:
-        acct.update(diary_version=2, credit_version=2)
+        acct.update(diary_version=2, credit_version=1 if older else 2)
     acct.update(fields)
     for k in ("pending_upgrade", "switch_request", "failed_invoice", "scheduled_payment", "next_plan"):
         acct.pop(k, None)
@@ -4661,6 +4669,7 @@ async def stripe_webhook(request: Request):
                     "sub": old, "customer": acct.get("stripe_customer") or "",
                     "invoice": _stripe_id(acct.get("paid_invoice")), "old": True}
             annual = obj.get("amount_subtotal") in YEAR_CENTS
+            parts = what not in ("pro", "max") or (obj.get("client_reference_id") or "").startswith(SHOWS_PARTS)
             # Checkout is provisional until its exact paid invoice arrives.
             start = min(now, float(ev.get("created") or now))
             end = _year_end(start) if annual else _month_end(start)
@@ -4671,7 +4680,7 @@ async def stripe_webhook(request: Request):
                 acct.pop("last_upgrade", None)
             acct.update(plan=plan, paid_plan=plan, max_size=size, why="paid", until=end, ever_subscribed=True,
                         product=what + ("_year" if annual else ""),
-                        checkout_start=start, credit_carry=carry, diary_version=2, credit_version=2,
+                        checkout_start=start, credit_carry=carry, diary_version=2, credit_version=2 if parts else 1,
                         credit_seed=_credit_seed(session) if now >= _cycle_cutover() else None,
                         credit_day=datetime.fromtimestamp(start, timezone.utc).day,
                         cost_receipt=cost_alerts.receipt(obj, obj.get("amount_subtotal")),

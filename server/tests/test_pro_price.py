@@ -196,6 +196,13 @@ def test_the_first_month_costs_the_same_with_either_price(billing, monkeypatch, 
     assert b.r._bought(offer) == plan
     for change in ({"amount_total": 799}, {"amount_subtotal": 10000}, {"amount_subtotal": 1799}, {"currency": "eur"}):
         assert b.r._bought({**offer, **change}) == ""
+    # It's for the account that asked. The former price is what older apps show, with Credits for the whole month.
+    wrong.clear()
+    b.event("checkout.session.completed", {**checkout(plan, "first"), **offer, "customer_details": {},
+                                           "client_reference_id": made[0]["client_reference_id"]}, "first")
+    me = b.me()
+    assert (me["product"], me["points_limit"], me["points_days"]) == (
+        (plan, 10000, None) if plan == "pro" else (plan, 2500, 7))
 
 
 def test_the_first_month_needs_its_own_coupon(billing, monkeypatch):

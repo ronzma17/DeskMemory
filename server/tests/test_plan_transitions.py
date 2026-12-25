@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.tests.test_billing import pack
+from server.tests.test_billing import REF, pack
 from server.tests.test_relay import _signed, auth, relay  # noqa: F401
 
 USER = "a@example.com"
@@ -202,7 +202,7 @@ class Billing:
         response = self.client.post("/v1/stripe/webhook", content=raw, headers=headers)
         assert response.status_code == 200, response.text
 
-    def paid_account(self, plan, period=None, *, intro=False, discount=0):
+    def paid_account(self, plan, period=None, *, intro=False, discount=0, ref=REF):
         self.start, self.end = period or (OLD_YEAR if cycle(plan) == "year" else OLD_MONTH)
         self.now = self.start
         self.original = subscription(plan, self.start, self.end, "in_old")
@@ -219,14 +219,14 @@ class Billing:
             doc["lines"]["data"][0]["discount_amounts"] = doc["total_discount_amounts"]
         self.event("checkout.session.completed", pack(
             mode="subscription", customer="cus_test", subscription="sub_test", invoice="in_old",
-            amount_subtotal=CENTS[plan], amount_total=self.invoices["in_old"]["amount_paid"], currency="usd",
+            client_reference_id=ref, amount_subtotal=CENTS[plan], amount_total=self.invoices["in_old"]["amount_paid"], currency="usd",
             metadata={"dm_offer": "first_pro"} if intro else {}), "checkout")
         self.event("invoice.paid", self.invoices["in_old"], "initial")
         self.now = NOW
         self.check(plan, self.end, "in_old")
 
     def switch(self, to, **extra):
-        return self.client.post("/v1/billing/switch", headers=auth(self.r), json={"to": to, **extra})
+        return self.client.post("/v1/billing/switch", headers=auth(self.r), json={"to": to, "parts": True, **extra})
 
     def preview(self, target, *, months=None):
         result = self.switch(target)
@@ -989,7 +989,7 @@ def first_purchase(plan="max"):
     doc = invoice("in_first", plan, NOW, NEW_END["max_year" if cycle(plan) == "year" else "max"])
     doc.update(billing_reason="subscription_create", customer_email="untrusted@example.invalid")
     checkout = pack(mode="subscription", customer="cus_test", subscription="sub_test", invoice="in_first",
-                    amount_subtotal=CENTS[plan], amount_total=CENTS[plan], currency="usd")
+                    client_reference_id=REF, amount_subtotal=CENTS[plan], amount_total=CENTS[plan], currency="usd")
     return doc, checkout
 
 
