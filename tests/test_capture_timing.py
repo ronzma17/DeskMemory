@@ -317,3 +317,12 @@ def test_a_game_is_recorded_without_holding_it_up(tmp_path, monkeypatch, capsys,
     assert quiet == ([False, True, False] if new_way else [False])
     assert not new_way or not [t for t in closed if 30 <= t < 60]         # stays open for the whole game
     assert capsys.readouterr().out.count("[game] screenshots through " + ("DXGI" if works else "GDI")) == new_way
+
+
+def test_our_own_window_is_not_slowed_down_when_it_fills_the_screen(tmp_path, monkeypatch):
+    from deskmemory import busy
+    for front, slowed in (("DeskMemory", False), ("A film", True)):
+        quiet = []
+        monkeypatch.setattr(busy, "quiet", SimpleNamespace(set=quiet.append))
+        run(tmp_path, monkeypatch, 5, lambda t: ("some.exe", front, 0), 20, sensors=lambda t: (0.0, None, True))
+        assert quiet and any(quiet) == slowed

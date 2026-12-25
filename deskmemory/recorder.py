@@ -644,7 +644,8 @@ def _record(cfg: Config, minutes: float | None, control: Control) -> None:
             pacer.prefs = settings
             langs.auto = settings.ocr_auto
             every, slow = pacer.every(every)
-            playing = pacer.playing and every != PAUSE
+            # Not our own window or the area picker: they may fill the screen too, and whoever uses them waits for us.
+            playing = pacer.playing and every != PAUSE and not selfscreen.own_window(app, title)
             quiet.set(playing)
             if not playing:
                 game_screen.close()
