@@ -691,6 +691,8 @@
   .pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
           background: var(--panel); cursor: pointer; font: inherit; color: inherit; text-align: left; }
   .pack:hover { box-shadow: 2px 2px 0 var(--hard); } .pack b { font-size: 15px; } .pack span { color: var(--muted); font-size: 12.5px; }
+  .freeReset { display: flex; align-items: center; gap: 12px; margin: 12px 0 10px; padding: 10px 12px; border: 1.5px solid var(--edge); border-radius: 10px;
+    line-height: 1.55; background: linear-gradient(110deg, #48bd971c, transparent); } .freeReset > div { flex: 1; min-width: 0; } .freeReset .btn { flex: none; }
   .reload { margin-top: 12px; padding: 10px 12px; border: 1.5px dashed var(--dash); border-radius: 10px; line-height: 1.55; }
   .reload .secrow { padding: 0; } .reload .small { margin-top: 6px; } .reload .linkbtn, .reloadLine { margin-top: 6px; }
   .reloadAgree { display: flex; align-items: flex-start; gap: 10px; padding-top: 12px; font-size: 13px; line-height: 1.6; cursor: pointer; }
@@ -12846,7 +12848,7 @@ function usagePacks() {
   if (!canTopUp(u)) return openSettings("sub");
   $("modalBody").innerHTML = `<div class="upsell"><h2>${t("credT")}</h2>
     <p>${esc(usageDate(u))}</p>${u.credits ? `<p>${t("credBal", u.credits.toLocaleString())}</p>` : ""}
-    ${packsHtml()}${reloadLine()}<p class="meta">${t("credPitch")} ${t("credForever")}</p>
+    ${resetHtml("resetGo")}${packsHtml()}${reloadLine()}<p class="meta">${t("credPitch")} ${t("credForever")}</p>
     <div class="row cbrow"><button class="btn" id="usageLater">${t("upLater")}</button></div></div>`;
   $("modal").classList.add("on");
   $("usageLater").onclick = () => $("modal").classList.remove("on");
@@ -12973,7 +12975,7 @@ function outOfPoints() {                 // before asking with nothing left, or 
   $("modalBody").innerHTML = `<div class="upsell"><div class="wnT">${statusArt(32)}${t("outT")}</div>
     <p style="line-height:1.7;margin:10px 0 0">${u && u.gift ? t("outGift") + " " + diaryGiftLine() : u ? esc(usageDate(u)) : ""}</p>
     <p class="meta" style="line-height:1.7;margin:8px 0 0">${t("outTips")}</p>
-    ${canTopUp(u) ? `<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}${reloadLine()}<div class="credbig sm">♾ ${t("credForever")}</div>` : ""}
+    ${canTopUp(u) ? `${resetHtml("resetGo")}<div class="meta" style="margin-top:12px">${t("outBuy")}</div>${packsHtml()}${reloadLine()}<div class="credbig sm">♾ ${t("credForever")}</div>` : ""}
     ${me && me.plan === "pro" && billing.max_checkout ? `<div class="meta" style="margin-top:10px">${t("outMax", maxTimes())} <button class="linkbtn" id="outMax">${t("toMax")}</button></div>` : ""}
     <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
       ${u && u.gift ? `<button class="btn" id="outOk">${t("upLater")}</button><button class="btn dark" id="outGo">${t("comparePlans")}</button>` : `<button class="btn dark" id="outOk">${t("outOk")}</button>`}</div></div>`;
@@ -13039,6 +13041,7 @@ function packsHtml() {
 function wirePacks() {
   document.querySelectorAll("[data-pack]").forEach(b => b.onclick = () => startBuy("pack:" + b.dataset.pack));
   if ($("reloadGo")) $("reloadGo").onclick = e => changeBilling(e.currentTarget, startReload);
+  if ($("resetGo")) $("resetGo").onclick = e => changeBilling(e.currentTarget, useReset);
 }
 // ---- automatic reload of Credits (12-24), like ChatGPT's --------------
 // Whenever few Credits are left, the server buys the pack a member chose, 40% cheaper. Here they choose and agree,
@@ -13187,10 +13190,54 @@ async function sendReload(mine, choice) {
 function reloadNews(before, after) {
   const was = before?.reload, now = after?.reload;
   if (!was || !now) return false;
-  const text = now.last && now.last.at !== was.last?.at ? reloadBought(now.last)
+  const text = now.last && now.last.at !== was.last?.at ? reloadBought(now.last) + (freeReset()?.points ? localPrice(
+    " You still have a free reset in Settings > Subscription.", "你还有一次免费重置，在「设置 → 订阅」。", "你還有一次免費重設，在「設定 → 訂閱」。") : "")
     : was.on && now.off === "declined" ? `${reloadName()}${localPrice(": ", "：")}${reloadEnded(now.off)}` : "";
   if (text) toast(text);
   return !!text;
+}
+// ---- the free reset (12-24) that comes with a first subscription ------
+// What was used of the present plan Credits comes back, once. The date of the next reset stays.
+const resetName = () => localPrice("Free reset", "免费重置", "免費重設");
+const freeReset = () => paidPlan(me) && me.reset?.until * 1000 > Date.now() ? me.reset : null;
+const resetUntil = r => new Date(r.until * 1000).toLocaleDateString(LOCALE[LANG], {year:"numeric", month:"short", day:"numeric"});
+// The button is there once something can come back
+function resetHtml(id) {
+  const r = freeReset(), n = r?.points;
+  if (!r) return "";
+  const text = n ? localPrice(`Get back ${points(n)} plan Credits.`, `可以补回 ${points(n)} 点套餐点数。`, `可以補回 ${points(n)} 點方案點數。`)
+    : localPrice("Brings back the plan Credits you’ve used.", "可以把用掉的套餐点数补回来。", "可以把用掉的方案點數補回來。");
+  return `<div class="freeReset"><div><b>${resetName()}</b><div class="meta">${text}${
+    localPrice(` Works once, until ${resetUntil(r)}.`, `只有一次，${resetUntil(r)}前有效。`)}</div></div>
+    ${n ? `<button class="btn" id="${id}">${localPrice("Use it", "使用")}</button>` : ""}</div>`;
+}
+async function useReset(mine) {
+  const r = freeReset(), n = points(r?.points || 0);
+  if (!r?.points) return;
+  const ends = me.cancels && me.billing_until && me.billing_until <= me.resets_at, date = when(ends ? me.billing_until : me.resets_at);
+  const body = [me.points_used > r.points
+      ? localPrice(`You get ${n} plan Credits back. One reset brings back half a month’s Credits at most.`,
+        `会补回 ${n} 点套餐点数。一次最多补回半个月的点数。`, `會補回 ${n} 點方案點數。一次最多補回半個月的點數。`)
+      : localPrice(`You get back the ${n} plan Credits you’ve used since the last reset.`,
+        `会补回上次重置后用掉的 ${n} 点套餐点数。`, `會補回上次重設後用掉的 ${n} 點方案點數。`),
+    !date ? "" : ends ? localPrice(`Your plan still ends ${date}.`, `套餐仍在 ${date} 到期。`, `方案仍在 ${date} 到期。`)
+      : localPrice(`Your next reset is still ${date}.`, `下次重置时间不变，还是 ${date}。`, `下次重設時間不變，還是 ${date}。`),
+    localPrice(`You have this one reset. You can keep it until ${resetUntil(r)}.`,
+      `免费重置只有这一次，在 ${resetUntil(r)}前都可以用。`, `免費重設只有這一次，在 ${resetUntil(r)}前都可以用。`)];
+  if (!await confirmBox(localPrice("Use your free reset now?", "现在使用免费重置？", "現在使用免費重設？"), body.filter(Boolean).join("\n"),
+    localPrice("Use it", "使用"), {billing:true}) || !mine()) return;
+  const result = await api("/api/billing/reset", {points:r.points}).catch(() => null);
+  if (!mine()) return;
+  if (result?.error === "preview") return toast(localPrice("This is a preview. Nothing was changed.", "这是预览，没有更改任何内容。", "這是預覽，沒有變更任何內容。"));
+  const fresh = await api("/api/me?fresh=1").catch(() => null);
+  if (!mine()) return;
+  if (fresh?.signed_in && fresh.user === me.user && fresh.preview === me.preview) updateSubscriber(fresh);
+  if (result?.points > 0) return toast(localPrice(`You got ${points(result.points)} Credits back.`, `已补回 ${points(result.points)} 点。`, `已補回 ${points(result.points)} 點。`));
+  if (result?.need === "changed") return billingProblem(localPrice("Your Credits have changed since then, so the reset wasn’t used. Take another look.",
+    "点数刚刚有变化，免费重置没有用掉。请再看一下。", "點數剛剛有變化，免費重設沒有用掉。請再看一下。"));
+  if (result?.need === "none") return billingProblem(localPrice("This free reset was already used or has expired.",
+    "这次免费重置已经用过，或已过期。", "這次免費重設已經用過，或已過期。"));
+  throw new Error("Unconfirmed reset");
 }
 // 12-11: every Upgrade and points button is live. Signed out: sign in first, and the payment
 // carries on right after (leaveAuth). No payment link from the server yet: say it opens soon.
@@ -13292,6 +13339,10 @@ function showPurchase(m, previous, pack = false) {
       `${from} 抵扣 ${credit}，本次应付 ${due}。\n剩余账单余额 ${left}。\n\n可在「${path}」查看。`,
       `${from} 折抵 ${credit}，本次應付 ${due}。\n剩餘帳單餘額 ${left}。\n\n可在「${path}」查看。`);
   }
+  if (!pack && m.reset && !previous.reset) detail += "\n\n" + localPrice(
+    "You also get one free reset for your plan Credits. It’s in Settings > Subscription.",
+    "另外送你一次免费重置，可以把用掉的套餐点数补回来，在「设置 → 订阅」里使用。",
+    "另外送你一次免費重設，可以把用掉的方案點數補回來，在「設定 → 訂閱」裡使用。");
   box.innerHTML = `<div class="errbox">${faceBrain("happy")}<h2 id="purchaseTitle">${esc(title)}</h2>
     <p id="purchaseDetail">${esc(detail)}</p><button type="button" class="btn dark" autofocus>${esc(t("ok"))}</button></div>`;
   // Reuse a fixed set of pieces. Removing the dialog cancels all animations, without timers.
@@ -15872,6 +15923,7 @@ function subscriptionHtml() {
     <div class="meter ${lvOf(Math.round(100 * used / lim))}"><i style="width:${Math.min(100, 100 * used / lim)}%"></i></div>
     ${me.resets_at && me.per !== "gift" && !(me.cancels && me.billing_until && me.billing_until <= me.resets_at)
       ? `<div class="small" style="margin-top:4px">${t("resetsOn", esc(when(me.resets_at)))}</div>` : ""}
+    ${resetHtml("subReset")}
     ${me.diary_limit ? `<div class="small" style="margin-top:4px">${t("diaryLine", me.diary_used || 0, me.diary_limit)}${diaryFull() ? " · " + esc(diaryMessage()) : ""}</div>` : ""}` : ""}
     ${paid ? `<div class="small" style="margin-top:4px">${resetText()}${localPrice(
       " AI updates pause when the daily budget runs out. Renewing the same plan and billing cycle preserves your AI update limits.",
@@ -16086,6 +16138,7 @@ function wireSub() {
   };
   bind("subManage",portal);
   bind("subBillingPortal",portal);
+  bind("subReset", useReset);
   bind("subReloadEdit", startReload);
   const auto = $("subReload");
   // The switch moves once the server has confirmed it

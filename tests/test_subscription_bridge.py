@@ -147,6 +147,31 @@ def test_the_page_gets_the_state_of_automatic_reload(api, monkeypatch):
     api._relay_post.assert_not_called()
 
 
+def test_the_free_reset_passes_on_what_the_window_said(api, monkeypatch):
+    request = object.__new__(web.make_handler(api, "local", 8765))
+    data = json.dumps({"points": 2400, "user": "other"}).encode()
+    request.path = "/api/billing/reset"
+    request.headers = {"Host": "localhost:8765", "X-Token": "local", "Content-Length": str(len(data))}
+    request.rfile = io.BytesIO(data)
+    request._json = Mock()
+    api._me = (0, b"", {})
+    api._relay_post.return_value = {"points": 2430}
+    request.do_POST()
+    api._relay_post.assert_called_once_with("/v1/credits/reset", {"points": 2400})
+    request._json.assert_called_once_with({"points": 2430})
+    assert api._me is None
+    account = {"user": "test@example.invalid", "plan": "pro", "why": "paid", "admin": True}
+    for given, shown in (({"until": 9, "points": 5}, {"until": 9, "points": 5}), (None, None), (1, None)):
+        monkeypatch.setattr(ask.RelayProvider, "me", lambda *_: {**account, "reset": given})
+        assert api.me(fresh=True)["reset"] == shown
+    # View as shows it without using it up
+    for state, points in (("pro", 610), ("pro86", 2150), ("out", 2500)):
+        seen = api.set_preview({"state": state})
+        assert seen["reset"]["points"] == seen["points_used"] == points
+    assert api.set_preview({"state": "cancel"})["reset"] is None and api.billing_reset({"points": 1}) == {"error": "preview"}
+    api._relay_post.assert_called_once()
+
+
 def test_client_keeps_preview_and_confirmation_separate(api):
     quote = dict(preview=True, to="max_year", confirmation="signed", amount_due=106000, currency="usd")
     api._me = (0, b"", {})

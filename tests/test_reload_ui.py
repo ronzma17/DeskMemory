@@ -22,11 +22,11 @@ def sub(browser, tmp_path):  # noqa: F811
         window.fetch = async (path, opts) => {
             if (path === "/api/billing") return Response.json({...billing});
             if (path === "/api/me?fresh=1") return Response.json(current);
-            if (path === "/api/billing/reload" || path === "/api/billing/stop") {
+            if (["/api/billing/reload", "/api/billing/stop", "/api/billing/reset"].includes(path)) {
                 sent.push(JSON.parse(opts.body));
-                const answer = answers.shift();
-                if (!answer) throw Error("offline");
-                if (answer.reload) current = {...current, ...answer};
+                const {account, ...answer} = answers.shift() || {};              // account: how it changes with the answer
+                current = {...current, ...account, ...(answer.reload ? answer : {})};
+                if (!Object.keys(answer).length) throw Error("offline");
                 return Response.json(answer);
             }
             return new Promise(() => {});
