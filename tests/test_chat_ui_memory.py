@@ -47,6 +47,7 @@ def _desktop(browser, root):
             page.close()
             server.shutdown()
             thread.join(timeout=5)
+            api.memory.close()
             store.close()
 
 
