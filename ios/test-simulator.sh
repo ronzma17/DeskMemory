@@ -8,6 +8,15 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
+# Temporary: GitHub's two Macs try the Mac app instead (intel-once.sh makes the app for a friend's Intel Mac).
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # intel-once.sh makes the zip for the friend (SOURCE in it) and tries it. again-once.sh: a newer version put over the old one, or with
+    # PART=front SOURCE=HEAD every way of opening the window. front-once.sh: compares ways of bringing it to the front.
+    # dock-once.sh: the brains in the Dock, and a click on each of them.
+    #   if [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then PART=zip exec bash intel-once.sh; fi
+    if [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then PART=front SOURCE=HEAD exec bash again-once.sh; fi
+    PART=all exec bash dock-once.sh
+fi
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
