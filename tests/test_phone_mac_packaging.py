@@ -1,4 +1,5 @@
 """Check the local pairing build and keep public signing separate."""
+import os
 from pathlib import Path
 import plistlib
 import runpy
@@ -127,3 +128,15 @@ def test_release_requires_explicit_signing(mac_build, env, missing):
     result, log, _ = mac_build("--release", **env)
     assert result.returncode != 0 and missing in result.stderr
     assert "PyInstaller" not in log and "open -n" not in log
+
+
+def test_the_app_says_that_it_lives_in_the_menu_bar(tmp_path):
+    """Without it, a double-click on the running app left a second brain in the Dock (12-25)."""
+    script = (MAC / "build.sh").read_text(encoding="utf-8")
+    edit = script.split("python - \"$app/Contents/Info.plist\" <<'PY'\n")[1].split("\nPY\n")[0]
+    made = tmp_path / "Info.plist"
+    made.write_bytes(plistlib.dumps({"CFBundleName": "DeskMemory"}))       # what PyInstaller writes, in short
+    subprocess.run([sys.executable, "-", str(made)], input=edit, encoding="utf-8", check=True,
+                   env={**os.environ, "PYTHONPATH": str(MAC.parents[1])})
+    info = plistlib.loads(made.read_bytes())
+    assert info["LSUIElement"] is True and info["CFBundleName"] == "DeskMemory"

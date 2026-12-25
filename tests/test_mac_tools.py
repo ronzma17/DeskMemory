@@ -220,19 +220,25 @@ def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_pat
     """macOS starts no second copy, it only tells the first one. With the window closed that is just the
     icon in the menu bar, and nothing opened (12-24). The tray is real here, on a Mac its app object too."""
     if sys.platform != "darwin":
-        app = NS(setActivationPolicy_=lambda policy: None)
+        app = NS(setActivationPolicy_=lambda policy: setattr(app, "activationPolicy", lambda: policy))
         app.setDelegate_ = lambda delegate: setattr(app, "delegate", lambda: delegate)
         base = type("NSObject", (), {"alloc": classmethod(lambda cls: cls()), "init": lambda self: self})
         monkeypatch.setitem(sys.modules, "AppKit", NS(
             NSObject=base, NSApplication=NS(sharedApplication=lambda: app), NSApplicationActivationPolicyAccessory=1))
-    window, page = Mock(proc=None), Mock()
+    window, page, shown_as = Mock(proc=None), Mock(), []
 
     def double_click():
         from AppKit import NSApplication
-        answer = NSApplication.sharedApplication().delegate().applicationShouldHandleReopen_hasVisibleWindows_
+        ours = NSApplication.sharedApplication()
+        # macOS makes a normal app of it first, with its own brain in the Dock, and only lets the menu bring
+        # the window to the front again once it is just an icon in the menu bar (12-25)
+        ours.setActivationPolicy_(0)
+        window.show.side_effect = lambda url: shown_as.append(ours.activationPolicy())
+        answer = ours.delegate().applicationShouldHandleReopen_hasVisibleWindows_
         if sys.platform == "darwin":
             assert answer.signature == b"Z@:@Z"         # a plain yes or no, not objects
         assert answer(None, False) is False
+        assert ours.activationPolicy() == 1
 
     def run(setup):
         window.show.assert_not_called()
@@ -258,6 +264,7 @@ def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_pat
         monkeypatch.setattr(module, name, Mock())
     assert tray.run_tray(Config(data_dir=tmp_path), login=True) == 0
     page.assert_called_once()
+    assert shown_as == [1]
 
 
 def test_clipboard_checks_all_items(cocoa):
