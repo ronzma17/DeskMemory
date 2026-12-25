@@ -20,14 +20,14 @@ LOOK = (scope.APPS_TOOL, {"query": "房租"})
 def app(team_app, mails, monkeypatch):  # noqa: F811
     monkeypatch.setattr(team, "game_in_front", lambda: False)
     mails(gmail=some_mails())
-    assert connect.add_mailbox(team_app.data_dir, "gmail", "mia@example.com", "secret-key") == ""
+    assert connect.add(team_app.data_dir, "gmail", "mia@example.com", "secret-key") == ""
     team_app.account["apps"] = list(scope.APPS)
     return team_app
 
 
 def may_look(api) -> list[bool]:
     """For each request: were the tools for it there, and did the server hear of the mailbox?"""
-    there = [set(scope.APP_NAMES) <= set(x["tools"]) for x in api.ai.seen]
+    there = [{scope.APPS_TOOL, scope.ITEM_TOOL} <= set(x["tools"]) for x in api.ai.seen]
     assert there == [x.get("apps") == ["gmail"] for x in api.more]
     return there
 
@@ -56,7 +56,7 @@ def test_a_scheduled_task_and_what_comes_of_it(app):
     settle(app)
     question, *reports, together = turns(app, app.main)
     assert question["by"] == "task" and together["sum"] and len(reports) == 2 and len(app.ai.seen) == 5 and not any(may_look(app))
-    assert "mail and Notion are searched only when they ask" in " ".join(app.ai.seen[0]["sent"].split())
+    assert "connected apps are searched only when they ask" in " ".join(app.ai.seen[0]["sent"].split())
     # A message of the main chat doesn't change that. One of the user's own does, in either chat.
     chat = question["team"][0]
     says(app, "看看有没有账单", (scope.TELL_TOOL, {"id": chat, "text": "再查一遍。"}), "转告了。")

@@ -8,19 +8,21 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 import uvicorn
 
-from deskmemory import addresses, ask, connect, conversation, mailbox, privacy, web
+from deskmemory import addresses, ask, calendars, connect, conversation, mailbox, privacy, web
 from deskmemory.store import Store
 from server import anthropic, auth, memory_scope as scope  # noqa: F401 (auth keeps the clock it first sees, and that must not be ours)
 from server.tests.claude_stream import Connection, events, lines, streamed
 from server.tests.test_answer_live import pieces
 from server.tests.test_assistant import USER, paid  # noqa: F401
 from server.tests.test_relay import relay  # noqa: F401
+from tests.fake_calendar import Cloud, event
 from tests.fake_mail import Mail, Server, mail
+from tests.fake_mcp import App, tool
 
 OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
 FIELDS = {"model", "max_tokens", "messages", "system", "tools", "cache_control", "thinking", "output_config", "fallbacks",
@@ -422,7 +424,7 @@ def test_a_link_is_read_and_the_chat_goes_on_from_the_cache(world):
     assert out["web"][0]["page"] == FOUND and FOUND in words(asked(out)[0]) and read_again(asked(out)[0]) < 1500
 
 
-# ---- the user's mail and Notion ----------------------------------------------------------------------------------
+# ---- the user's connected apps -------------------------------------------------------------------------------------
 @pytest.fixture
 def mailbox_of(world, monkeypatch):
     """Connects a mailbox the way the settings page does. The mails in it, and its id."""
@@ -431,7 +433,7 @@ def mailbox_of(world, monkeypatch):
              Mail(12, mail("Omar Reyes <omar@example.com>", "Lunch", "Friday?", world.clock.now - 3600))]
     server = Server("gmail", {"INBOX": ("", mails), "[Gmail]/All Mail": ("\\All", mails)})
     monkeypatch.setattr(mailbox, "_open", server.connect)
-    out = world.connect({"action": "mailbox", "source": "gmail", "address": "mia@example.com", "password": "secret-key"})
+    out = world.connect({"action": "add", "source": "gmail", "address": "mia@example.com", "password": "secret-key"})
     yield server, out["connected"][0]["id"]
     server.close()
 
@@ -465,10 +467,38 @@ def test_a_question_that_a_mail_answers(world, mailbox_of):
     assert out["apps"][0]["read"] and out["apps"][0]["found"] == 0
 
 
+def test_a_question_that_a_calendar_and_an_app_answer(world, monkeypatch):
+    """The third tool goes through the relay, and what is read again stays in the cache."""
+    claude, here = urllib.request.urlopen, urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, *a, **kw: (here if "//127.0.0.1" in getattr(req, "full_url", str(req)) else claude)(req, *a, **kw))
+    cloud = Cloud()
+    monkeypatch.setattr(calendars, "GOOGLE", cloud.site + "calendar/ical/")
+    app = App([tool("list_issues", "List issues.", query="Words"), tool("save_issue", "Change an issue.", looks=False)], {"list_issues": {"issues": [
+        {"id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "identifier": "APP-12", "title": "Login fails", "dueDate": "2026-12-30"}]}})
+    monkeypatch.setitem(connect.TOOLS, "linear", {**connect.TOOLS["linear"], "at": f"{app.site}/mcp"})
+    try:
+        soon = datetime.fromtimestamp(world.clock.now).replace(hour=14, minute=0, second=0, microsecond=0) + timedelta(2)
+        address = cloud.google("mia@example.com", event("1", "牙医", soon), name="mia@example.com")
+        assert "error" not in world.connect({"action": "add", "source": "gcal", "password": address})
+        connect.add_app(world.data_dir, "linear", open_browser=app.browser())
+        out = world.say(f'第1题，查3次，用search_connected_apps={{"since": "{soon:%Y-%m-%d}", "until": "{soon:%Y-%m-%d}"}}，再用use_connected_app={{"app": "Linear"}}'
+                        '，再用use_connected_app={"app": "Linear", "tool": "list_issues"}')
+        first, second, third, fourth = asked(out)
+        assert "the user has connected Google Calendar, Linear." in str(first["system"])
+        assert {"search_connected_apps", "read_connected_item", "use_connected_app"} <= set(first["tools"])
+        said = [json.loads(x["messages"][-1]["content"][0]["content"]) for x in (second, third, fourth)]
+        assert f"{soon:%Y-%m-%d} 14:00-15:00: 牙医" in said[0]["results"][0] and said[1]["tools"].startswith("list_issues(query? (Words))") and "save_issue" not in str(said[1])
+        assert "APP-12" in said[2]["text"] and "1a2b3c4d" not in str(fourth) and read_again(fourth) < 1500
+        assert [(x["source"], x["found"]) for x in out["apps"]] == [("gcal", 1), ("linear", 1)] and "牙医" not in str(out["apps"])
+    finally:
+        cloud.close()
+        app.close()
+
+
 def test_without_a_connection_only_a_word_about_it(world):
     entry, = asked(world.say("第1题"))
-    assert "hasn't connected a mailbox" in entry["system"][0]["text"] and "search_connected_apps" not in entry["tools"]
-    assert world.connect({"action": "list"}) == {"offer": ["gmail", "icloud", "qq", "163", "notion"], "connected": [], "job": {}}
+    assert "hasn't connected any of their apps" in entry["system"][0]["text"] and "search_connected_apps" not in entry["tools"]
+    assert world.connect({"action": "list"}) == {"offer": list(connect.SOURCES), "connected": [], "job": {}}
 
 
 def test_the_server_can_take_an_app_out(world, mailbox_of, monkeypatch):

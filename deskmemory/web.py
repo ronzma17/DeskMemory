@@ -428,7 +428,7 @@ class Api:
         self._looked = -1e9                             # when the user had the app in front of them (time.monotonic)
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
-        self._notion: dict = {}                         # 12-24: a sign-in to Notion that waits for the browser
+        self._signing_in: dict = {}                     # 12-24: a sign-in to an app that waits for the browser
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
@@ -718,18 +718,18 @@ class Api:
                 changed |= outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en")["changed"]
         return changed
 
-    # ---- Settings > Connections (12-24): mailboxes and Notion, where the AI may look when you ask something (connect.py)
+    # ---- Settings > Connections (12-24): mailboxes, calendars and apps, where the AI may look when you ask something (connect.py)
     def connect(self, body: dict) -> dict:
         from . import connect
         action, id, error = body.get("action"), str(body.get("id") or ""), ""
         if action == "open":
             return connect.open_item(self.data_dir, id, str(body.get("ref") or ""))
-        if action == "mailbox":
-            error = connect.add_mailbox(self.data_dir, str(body.get("source")), str(body.get("address") or ""), str(body.get("password") or ""))
+        if action == "add":
+            error = connect.add(self.data_dir, *(str(body.get(k) or "") for k in ("source", "address", "password", "like")))
         elif action == "connect":
-            self._connect_notion()
+            self._sign_in_to(str(body.get("source")))
         elif action == "cancel":
-            self._notion = {}
+            self._signing_in = {}
         elif action == "disconnect":
             connect.disconnect(self.data_dir, id)
             with self.store.lock:
@@ -738,23 +738,25 @@ class Api:
             raise ValueError("unknown action")
         offered = self._me[2].get("apps") if self._me else None          # by the server
         return {"offer": [x for x in connect.SOURCES if not isinstance(offered, list) or x in offered],
-                "connected": connect.connected(self.data_dir), "job": self._notion, **({"error": error} if error else {})}
+                "connected": connect.connected(self.data_dir), "job": self._signing_in, **({"error": error} if error else {})}
 
-    def _connect_notion(self) -> None:
+    def _sign_in_to(self, source: str) -> None:
         """In the background: the browser asks the person first. The page polls "list"."""
         from . import connect
-        job = self._notion = {"source": "notion", "running": True, "state": ""}
+        if source not in connect.LOGINS:
+            raise ValueError("unknown app")
+        job = self._signing_in = {"source": source, "running": True, "state": ""}
 
         def work() -> None:
             try:
-                connect.add_notion(self.data_dir, lambda: self._notion is job)
+                connect.add_app(self.data_dir, source, lambda: self._signing_in is job)
                 job["state"] = "ok"
             except Exception as e:                               # noqa: BLE001 (said on the page)
-                print(f"[connect] notion: {type(e).__name__}")
+                print(f"[connect] {source}: {type(e).__name__}")
                 job["state"] = "error"
             finally:
                 job["running"] = False
-        threading.Thread(target=work, name="connect-notion", daemon=True).start()
+        threading.Thread(target=work, name=f"connect-{source}", daemon=True).start()
 
     def events(self, first: str, last: str, words: str = "") -> dict:
         from . import outside

@@ -5279,7 +5279,7 @@ def _assistant_tools(features):
     """What the assistant may ask the app to run, besides the searches of this computer."""
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
-            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS
+            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS + scope.USE_TOOLS
             + (scope.ASK_TOOLS if "choices" in features else [])
             + (scope.PROJECT_TOOLS if "projects" in features else []) + (scope.TEAM_TOOLS if "team" in features else []))
 
@@ -5413,8 +5413,8 @@ def _memory_request(upstream, tz, features=(), lookups=0, project=None, apps=Non
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS + scope.ASK_TOOLS + scope.PROJECT_TOOLS
-                               + scope.TEAM_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS + scope.USE_TOOLS + scope.ASK_TOOLS
+                               + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]

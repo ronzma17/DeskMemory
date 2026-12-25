@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from deskmemory import ask, connect, notion, privacy
+from deskmemory import accounts, ask, connect, mcp, privacy
 from server import memory_scope as scope
 from fake_mail import Mail, mail
 from test_chat_ui_memory import _desktop
@@ -26,8 +26,8 @@ def desk(browser, tmp_path, monkeypatch, mails, pages):  # noqa: F811
     monkeypatch.setattr(ask, "load_ai_key", lambda *_: "login")
     monkeypatch.setattr(urllib.request, "urlopen", lambda req, data=None, timeout=None: real(req, data, timeout or 30) if "127.0.0.1" in (
         req if isinstance(req, str) else req.full_url) else relay(req, timeout))
-    monkeypatch.setattr(connect.NOTION, "sign_in", lambda data_dir, id: notion.Notion.sign_in(connect.NOTION, data_dir, id, pages.person()))
     pages.person = pages.browser                            # what the person does in the browser
+    monkeypatch.setattr(mcp.App, "sign_in", lambda self, data_dir, id: accounts.Open.sign_in(self, data_dir, id, pages.person()))
     servers = mails(gmail=some_mails(), qq=[Mail(3, mail("物业 <wuye@example.com>", "停水通知", "周四上午停水。", NOW - 2 * DAY))])
     with _desktop(browser, tmp_path) as (page, api):
         monkeypatch.setattr(api.memory, "wake", lambda **_: None)
@@ -44,7 +44,9 @@ def settings(page, lang="en"):
 def test_a_mailbox_from_connecting_to_disconnecting(desk):
     expect, box, toast = playwright.expect, desk.locator(".imbox"), desk.locator(".say").last
     cards = settings(desk)
-    expect(cards.locator(".imsrc b")).to_have_text(["Gmail", "iCloud Mail", "QQ Mail", "163 Mail", "Notion"])
+    expect(cards.locator("h2")).to_have_text(["Email", "Calendars and to-dos", "Notes and work"])
+    expect(cards.locator(".imsrc b")).to_have_text(["Gmail", "iCloud Mail", "QQ Mail", "163 Mail", "Google Calendar", "iCloud Calendar", "TickTick", "Todoist",
+                                                    "Notion", "GitHub", "Linear", "Airtable", "Tencent Docs"])
     desk.click('[data-do=go][data-what="gmail"]')
     expect(box.locator("h1")).to_have_text("Connect Gmail")
     desk.click("#cnPage")
@@ -89,14 +91,14 @@ def test_a_mailbox_from_connecting_to_disconnecting(desk):
 
 
 def test_every_app_shows_its_own_icon(desk):
-    icons = settings(desk).locator(".cnicon")
-    playwright.expect(icons).to_have_count(5)
+    icons = settings(desk, "zh-Hans").locator(".cnicon")
+    playwright.expect(icons).to_have_count(14)                          # with 滴答清单, which is only for people in mainland China
     assert desk.evaluate("""() => Promise.all([...document.querySelectorAll('.cnbox .cnicon')].map(async icon => {
         const picture = icon.querySelector('img'), at = icon.getBoundingClientRect();
         if (picture) { await picture.decode(); return picture.naturalWidth > 0; }          // the page's own rules let it show
         const colors = [...icon.querySelectorAll('[fill^="url("]')].map(x => x.getAttribute('fill').slice(4, -1));
         return at.width > 0 && icon.querySelector('svg').getBBox().width > 0 && colors.every(id => icon.querySelector(id));
-    }))""") == [True] * 5
+    }))""") == [True] * 14
 
 
 @pytest.mark.parametrize("lang, needs, where, opens", [
@@ -148,7 +150,7 @@ def test_notion(desk):
         return desk.pages.browser()
     desk.pages.person = slowly
     desk.click("#cnMore")
-    expect(desk.locator("#cnNotion span[role=status]")).to_have_text("在浏览器里登录 Notion，按提示同意连接。")
+    expect(desk.locator("#cnWeb span[role=status]")).to_have_text("在浏览器里登录 Notion，按提示同意连接。")
     go_on.set()
     expect(desk.locator(".say").last).to_contain_text("已连接 Notion")
     expect(desk.locator("#modal.on")).to_have_count(0)
@@ -173,7 +175,7 @@ def test_notion(desk):
     ("zh-Hant", ["正在查 Gmail", "正在看郵件", "看了 1 封郵件", "打開 Gmail", "查了 Gmail「房租」1 筆"])])
 def test_a_mail_answers_a_question(desk, monkeypatch, lang, words):
     expect, begun, go_on = playwright.expect, threading.Semaphore(0), threading.Semaphore(0)
-    assert connect.add_mailbox(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
+    assert connect.add(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
     id = connect.connected(desk.api.data_dir)[0]["id"]
     for name in ("search", "read"):
         def slowly(self, *args, real=getattr(connect.Lookup, name)):
@@ -221,7 +223,7 @@ def test_the_answer_appears_while_the_ai_writes_it(desk):
     url = "https://pay.example.com/rent/8f3a9c2e7b1d4056?token=Zm9vYmFyYmF6cXV4&id=4711"
     desk.servers["gmail"].folders["[Gmail]/All Mail"][1].append(Mail(15, mail(
         "房东 陈先生 <chen@example.com>", "January rent", f"Hi Mia, please pay 1450 yuan here: {url}", NOW - 2 * DAY)))
-    assert connect.add_mailbox(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
+    assert connect.add(desk.api.data_dir, "gmail", "mia@example.com", "secret-key") == ""
     id = connect.connected(desk.api.data_dir)[0]["id"]
     first, second, third = relay.replies = [Following({"title": "Looking for the rent"}), Following(), Following(WRITES)]
     desk.fill("#cIn", "Where do I pay the rent?")

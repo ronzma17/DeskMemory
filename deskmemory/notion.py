@@ -1,120 +1,35 @@
-"""The pages and databases of a Notion workspace, after signing in once in the browser (accounts.py). Only to look.
+"""The pages and databases of a Notion workspace, after signing in once in the browser. Only to look.
 
-Notion has a server for AI apps (https://developers.notion.com/docs/mcp). It speaks MCP, which is JSON-RPC over HTTPS:
-one says hello and then calls its tools. Some of them write. We call only the two that search and read.
+Notion has a server for AI apps (https://developers.notion.com/docs/mcp, see mcp.py). Of its tools we call only the two that search
+and read, and the one that says what the workspace is called.
 """
 from __future__ import annotations
 
-import http.client
 import json
 import re
-import threading
-import urllib.error
-import urllib.parse
-import urllib.request
 from datetime import datetime
 
-from . import __version__, accounts
+from . import mcp
 from .mailbox import Gone
 
 HERE = "https://mcp.notion.com"
-PROTOCOL = "2025-06-18"      # the version of MCP we ask for. The server may answer with another one
 SHOWN = 10                   # pages that a search returns
 _NOTION = re.compile(r"(?i)https://(?:[\w-]+\.)*notion\.(?:so|com|site)/")
 
 
-class Notion(accounts.Open):
-    def __init__(self, kept):
-        super().__init__(kept, prompt="consent")
-        self.lock = threading.Lock()
-
-    def addresses(self) -> dict:
-        try:
-            at = accounts.ask(f"{HERE}/.well-known/oauth-protected-resource")["authorization_servers"][0]
-        except (urllib.error.HTTPError, ValueError, KeyError, IndexError, TypeError):
-            at = HERE
-        return accounts.ask(at.rstrip("/") + "/.well-known/oauth-authorization-server")
-
-    def _access(self, data_dir, conn: str, again: bool = False) -> str:
-        with self.lock:                                    # what renews a permission works only once
-            return super()._access(data_dir, conn, again)
-
-    def sign_out(self, login: dict) -> None:
-        """Tell Notion that we won't need this permission any more. If that doesn't work, it runs out by itself."""
-        try:
-            if at := self.addresses().get("revocation_endpoint"):
-                urllib.request.urlopen(urllib.request.Request(at, urllib.parse.urlencode({
-                    "token": login["refresh"] or login["access"], "client_id": login["client"]}).encode(),
-                    {"User-Agent": f"DeskMemory/{__version__}"}), timeout=15).close()
-        except (OSError, ValueError, KeyError):
-            pass
+def server() -> str:
+    return f"{HERE}/mcp"
 
 
-class Pages:
+class Pages(mcp.Server):
     """One conversation with the server. access(again) = a permission that is good right now."""
+    name = "Notion's server"
 
     def __init__(self, access):
-        self.access, self.number, self.heads, self.said_hello = access, 0, {}, False
-        self.lock = threading.Lock()
-
-    def close(self) -> None:
-        pass                                               # it doesn't stay open
-
-    def _post(self, body: dict, token: str) -> dict:
-        question = urllib.request.Request(f"{HERE}/mcp", json.dumps(body).encode(), {
-            "User-Agent": f"DeskMemory/{__version__}", "Content-Type": "application/json",
-            "Accept": "application/json, text/event-stream", **self.heads})
-        question.add_unredirected_header("Authorization", f"Bearer {token}")
-        with urllib.request.urlopen(question, timeout=30) as r:
-            if session := r.headers.get("Mcp-Session-Id"):
-                self.heads["Mcp-Session-Id"] = session
-            if r.headers.get_content_type() != "text/event-stream":
-                raw = r.read()
-                return json.loads(raw) if raw.strip() else {}
-            lines: list[str] = []
-            for line in r:                                 # it may say other things before the answer
-                line = line.decode("utf-8", "replace").rstrip("\r\n")
-                if line.startswith("data:"):
-                    lines.append(line[5:].strip())
-                elif not line and lines:
-                    message, lines = json.loads("\n".join(lines)), []
-                    if message.get("id") == body["id"]:
-                        return message
-        raise ConnectionError("Notion's server hung up")
-
-    def _ask(self, method: str, params: dict) -> dict:
-        self.number += 1
-        body = {"jsonrpc": "2.0", "id": self.number, "method": method, "params": params}
-        try:
-            try:
-                answer = self._post(body, self.access(False))
-            except urllib.error.HTTPError as e:
-                if e.code != 401:
-                    raise
-                answer = self._post(body, self.access(True))
-        except urllib.error.HTTPError as e:
-            if e.code == 401:
-                raise accounts.SignIn from None
-            raise
-        except (ValueError, http.client.HTTPException) as e:
-            raise ConnectionError(f"Notion's server says something odd: {type(e).__name__}") from None
-        if not isinstance(answer.get("result"), dict):
-            raise ConnectionError(f"Notion's server: {(answer.get('error') or {}).get('code')}")
-        return answer["result"]
+        super().__init__(server(), access)
 
     def _tool(self, name: str, args: dict) -> dict:
-        with self.lock:
-            try:
-                if not self.said_hello:
-                    hello = self._ask("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                                     "clientInfo": {"name": "DeskMemory", "version": __version__}})
-                    self.heads["MCP-Protocol-Version"] = str(hello.get("protocolVersion") or PROTOCOL)
-                    self._post({"jsonrpc": "2.0", "method": "notifications/initialized"}, self.access(False))
-                    self.said_hello = True
-                result = self._ask("tools/call", {"name": name, "arguments": args})
-            except OSError:                                # it may have forgotten us: say hello again the next time
-                self.said_hello, self.heads = False, {}
-                raise
+        result = self.call(name, args)
         text = "\n".join(p.get("text") or "" for p in result.get("content") or [] if p.get("type") == "text")
         try:
             data = json.loads(text)
@@ -128,8 +43,8 @@ class Pages:
             raise ConnectionError(f"Notion's server: {code}")
         return data
 
-    def name(self) -> str:
-        """Of the workspace."""
+    def workspace(self) -> str:
+        """What it is called."""
         return str((self._tool("notion-get-self", {}).get("workspace") or {}).get("name") or "")
 
     def search(self, words: str) -> dict:

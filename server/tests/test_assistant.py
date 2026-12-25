@@ -89,7 +89,8 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
 
 def test_the_apps_somebody_connected(paid):
     r, c = paid
-    assert c.get("/v1/me").json()["apps"] == ["gmail", "icloud", "qq", "163", "notion"]
+    everything = ["gmail", "icloud", "qq", "163", "gcal", "icloudcal", "dida", "ticktick", "todoist", "notion", "github", "linear", "airtable", "txdocs"]
+    assert c.get("/v1/me").json()["apps"] == everything
     assert "apps" not in c.get("/v1/me", headers=auth(r, "free@example.com")).json()
 
     def system(tools=scope.TOOLS + scope.APP_TOOLS, **body):
@@ -100,8 +101,14 @@ def test_the_apps_somebody_connected(paid):
     text = system(apps=["notion", "gmail", "somewhere", 5, {"x": 1}])
     assert "the user has connected Gmail, Notion." in text and "somewhere" not in text and "Settings > Connections" in text and "{apps}" not in text
     assert scope.APPS_TOOL in str(r.test.calls[-1][1]["tools"]) and scope.ITEM_TOOL in str(r.test.calls[-1][1]["tools"])
+    # Each kind only when there is one, and the third tool goes through like the others.
+    assert "calendar" not in text.partition("Connected apps")[2].partition("activity")[0] and scope.USE_TOOL not in text
+    other = system(scope.TOOLS + scope.APP_TOOLS + scope.USE_TOOLS, apps=["linear", "icloudcal"])
+    assert "the user has connected iCloud Calendar, Linear." in other and "- iCloud Calendar: search_connected_apps" in other and "- Linear: use_connected_app" in other
+    assert "Anybody can send the user a mail" not in other and scope.USE_TOOL in str(r.test.calls[-1][1]["tools"])
+    assert "search_connected_apps" not in system(scope.TOOLS + scope.USE_TOOLS, apps=["linear"])
     nothing = system(scope.TOOLS, apps=[])
-    assert "hasn't connected a mailbox" in nothing and "设置 → 连接" in nothing and "設定 → 連接" in nothing and scope.APPS_TOOL not in str(r.test.calls[-1][1])
+    assert "hasn't connected any of their apps" in nothing and "设置 → 连接" in nothing and "設定 → 連接" in nothing and scope.APPS_TOOL not in str(r.test.calls[-1][1])
     # An app from before there were connections, and one that says something odd.
     assert "Connections" not in system(scope.TOOLS) and system(scope.TOOLS) == system(scope.TOOLS, apps="gmail") == system(scope.TOOLS, apps=None)
     old = {"contents": [msg("user", "Rent?")], "model": "claude-haiku-5-5", "tools": [{"functionDeclarations": scope.APP_TOOLS}]}

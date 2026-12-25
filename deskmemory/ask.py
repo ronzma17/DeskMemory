@@ -603,7 +603,8 @@ def _what_was_checked(q, last, lang):
              scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容"),
              scope.READ_TOOL: ("Other chats of the project", "项目里的其他对话", "專案裡的其他對話"),
              scope.PROJECT_TOOL: ("Project files", "项目资料", "專案資料"),
-             scope.APPS_TOOL: ("Your connected apps", "连接的邮箱和 Notion", "連接的郵箱和 Notion"),
+             scope.APPS_TOOL: ("Your connected apps", "连接的 app", "連接的 app"),
+             scope.USE_TOOL: ("Your connected apps", "连接的 app", "連接的 app"),
              scope.ITEM_TOOL: ("Opened", "打开看了", "打開看了")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
@@ -617,8 +618,8 @@ def _what_was_checked(q, last, lang):
         else:
             found = "" if web or entry["tool"] in ("read_screen", scope.ITEM_TOOL) else say(f" ({count} found)", f"（找到 {count} 条）",
                                                                          f"（找到 {count} 筆）")
-        lines.append("- " + say(*names[entry["tool"]]) + say(": ", "：", "：")
-                     + (entry.get("query") or entry.get("from") or entry.get("since") or "#" + (entry.get("id") or entry.get("number", ""))) + found)
+        about = entry.get("query") or entry.get("from") or entry.get("since") or (f"#{ref}" if (ref := entry.get("id") or entry.get("number")) else "")
+        lines.append("- " + say(*names[entry["tool"]]) + (say(": ", "：", "：") + about if about else "") + found)
     if info.get("more_searches"):
         lines.append(say("…and a few more.", "还有几次没列出来。", "還有幾次沒列出來。"))
     return "\n".join(lines)
@@ -669,7 +670,7 @@ def _activity(tool, args, result):
     if "error" in result:
         entry["error"] = True
     else:
-        entry["returned"] = 1 if "text" in result else len(result.get("results", []))
+        entry["returned"] = result.get("total", 1) if "text" in result else len(result.get("results", []))
     return entry
 
 
@@ -719,7 +720,7 @@ class Asker:
         self.mine = True                    # the question is the user's own, not one that the main chat's AI wrote
         self.team = False                   # nobody waits in front of this answer: it is a task
         self.effort = ""                    # how long the AI thinks: low, medium, high. "": as long as the model does here
-        self.apps = None                    # connect.Lookup: the mailboxes and Notion. None: the app or the server has no connections
+        self.apps = None                    # connect.Lookup: mailboxes, calendars and other apps. None: the app or the server has no connections
         self.chat = ""                      # the open one
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
         self.window: dict = {}              # how much of it went along
@@ -938,22 +939,20 @@ class Asker:
         return {i: _tool_json(result, ONLINE_CHARS) for i, result in told.items()}
 
     def _look_in_apps(self, calls, ans) -> dict[int, str]:
-        """The same for the mailboxes and Notion. Their servers can take a while, so never while the database is locked."""
+        """The same for the connected apps. Their servers can take a while, so never while the database is locked."""
         jobs = [(i, call["name"], call.get("args") or {}) for i, call in enumerate(calls) if call.get("name") in scope.APP_NAMES]
         if not jobs:
             return {}
         if not self.apps:
             return {i: _tool_json({"error": "nothing is connected"}) for i, *_ in jobs}
-        wanted = [(tool == scope.APPS_TOOL, args) for _, tool, args in jobs]
-        self.on_stage(self.apps.stage(wanted))
-        steps = [self._began(ans, tool, {**args, "query": " ".join(str(args[k]) for k in ("query", "from") if args.get(k) and args[k] != "me")}
-                             if search else {}, app=self.apps.stage([(search, args)]).partition("_")[2])
-                 for (_, tool, _), (search, args) in zip(jobs, wanted)]
+        self.on_stage(self.apps.stage([(tool, args) for _, tool, args in jobs]))
+        steps = [self._began(ans, tool, self.apps.sought(tool, args), app=self.apps.stage([(tool, args)]).partition("_")[2]) for _, tool, args in jobs]
 
         def look(job):
             _, tool, args = job
+            how = {scope.APPS_TOOL: self.apps.search, scope.ITEM_TOOL: self.apps.read, scope.USE_TOOL: self.apps.use}[tool]
             try:
-                return self.live.do(lambda: (self.apps.search if tool == scope.APPS_TOOL else self.apps.read)(args, self.addresses.mail), free=True)
+                return self.live.do(lambda: how(args, self.addresses.mail, *([self.addresses.real] if tool == scope.USE_TOOL else [])), free=True)
             except Cut:
                 return INTERRUPTED
             except Exception as e:             # noqa: BLE001 (never lose the question)
@@ -963,16 +962,23 @@ class Asker:
             found = list(pool.map(look, jobs))
         ans.apps = self.apps.used
         for (_, tool, args), step, result in zip(jobs, steps, found):
+            if "tools" in result:              # it only asked which tools there are
+                ans.did[:] = [x for x in ans.did if x is not step]
+                self.on_did(ans.did)
+                continue
             missed = "error" in result or bool(result.get("not searched")) and not result["results"]
+            args = self.apps.sought(tool, args)
             if tool == scope.ITEM_TOOL:
                 args = {"query": str(result.get("title") or "")}
                 step["query"] = self.addresses.real(args["query"])[:80]
-            self._ended(ans, step, {"error": True} if missed else {k: result[k] for k in ("results", "total") if k in result},
-                        "stopped" if result is INTERRUPTED else "enough" if result is self.apps.ENOUGH else None)
+            self._ended(ans, step, {"error": True} if missed else {"results": result.get("results", []), "total": result.get("total")} if tool != scope.ITEM_TOOL else {},
+                        "stopped" if result is INTERRUPTED else "enough" if result is self.apps.ENOUGH or "tool" in result else None)
             if tool == scope.ITEM_TOOL:
                 opened = {"id": result.get("id"), "title": args["query"][:80]}
                 if "text" in result and opened not in ans.memory.get("opened", []):
                     ans.memory["opened"] = [*ans.memory.get("opened", []), opened][-6:]
+            if tool == scope.USE_TOOL:
+                args = {"query": " · ".join(filter(None, [scope.APPS.get(step["app"], ""), args.get("query")]))}
             if len(ans.memory["searches"]) < 6:
                 ans.memory["searches"].append(_activity(tool, args, result))
             else:
@@ -1314,7 +1320,7 @@ class Asker:
                  + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else []) if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
                  + (scope.LONG_CHAT_TOOLS if long else [])
-                 + (scope.APP_TOOLS if self.apps and self.apps.names else []) + (scope.ASK_TOOLS if self.may_ask else [])
+                 + (self.apps.tools if self.apps else []) + (scope.ASK_TOOLS if self.may_ask else [])
                  + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else [])
                  + (scope.TEAM_TOOLS if self.orders else []))
         self.waited = 0.0

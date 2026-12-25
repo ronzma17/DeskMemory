@@ -180,11 +180,12 @@ class Open:
         self.forget = self.kept.forget
 
     def addresses(self) -> dict:
-        """registration_endpoint, authorization_endpoint and token_endpoint"""
+        """registration_endpoint, authorization_endpoint and token_endpoint. resource: what the permission is for, if it has to be said."""
         raise NotImplementedError
 
     def sign_in(self, data_dir, conn: str, open_browser=webbrowser.open) -> None:
         at, me = self.addresses(), {}
+        meant = {"resource": at["resource"]} if at.get("resource") else {}
 
         def page(redirect: str, challenge: str, state: str) -> str:
             me.update(ask(at["registration_endpoint"], body={
@@ -192,13 +193,13 @@ class Open:
                 "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", **self.scope}))
             return at["authorization_endpoint"] + "?" + urllib.parse.urlencode({
                 "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "state": state,
-                "code_challenge": challenge, "code_challenge_method": "S256", **self.scope, **self.asks})
+                "code_challenge": challenge, "code_challenge_method": "S256", **self.scope, **meant, **self.asks})
         code, redirect, verifier = from_browser(page, open_browser, "/callback")
-        self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": ""}, {
+        self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": "", **meant}, {
             "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier})
 
     def _keep(self, data_dir, conn: str, kept: dict, grant: dict) -> str:
-        token = ask(kept["url"], form={"client_id": kept["client"], **grant})
+        token = ask(kept["url"], form={"client_id": kept["client"], **grant, **({"resource": kept["resource"]} if "resource" in kept else {})})
         if not token.get("access_token"):
             raise LoginError("no permission in the answer")
         self.kept.save(data_dir, conn, {**kept, "access": token["access_token"], "refresh": token.get("refresh_token") or kept["refresh"],
