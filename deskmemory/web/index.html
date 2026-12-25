@@ -7320,7 +7320,7 @@ function renderChat(typed, still) {
           <button type="button" class="usageMeter" id="chatUsage" aria-haspopup="dialog" hidden></button>
         </div><div class="askSharing" aria-live="polite">${t("askSharing")}</div></form>
     </section></div>`;
-  else revealMain();
+  else { clearTimeout(loadTimer); revealMain(); }
   const fresh = drawn.turns !== turns, sc = $("chatScroll"), at = sc.scrollTop;
   if (drawn.chats !== chats) document.querySelector(".chatlist .chis").innerHTML = chats;
   if (fresh) sc.innerHTML = turns;
@@ -14939,7 +14939,13 @@ function drawSecurity(st, note) {
 
 // ---- the sign-in window: a small window with only this card; the app opens after -------------
 const bridge = () => (window.pywebview && window.pywebview.api) || null;     // only inside our window
-async function windowMode(m) { const b = bridge(); if (b) { await b.set_mode(m).catch(() => {}); onWinMax(false); } }
+async function windowMode(m) {
+  const b = bridge(); if (!b) return;
+  // pywebview puts an empty api on the page first and its functions a moment later. On a busy computer the
+  // first sign-in card came in between: "Something went wrong" instead of the card (12-24).
+  if (!b.set_mode) await Promise.race([new Promise(ok => window.addEventListener("pywebviewready", ok, { once: true })), wait(3000)]);
+  if (b.set_mode) { await b.set_mode(m).catch(() => {}); onWinMax(false); }
+}
 // ---- our own window frame (12-08): the top bar works like a Windows title bar -------------
 //  press and move: Windows moves the window (so it feels native) · double-click: maximize
 //  the three buttons on the right · the thin edges: resize. Only inside our window.

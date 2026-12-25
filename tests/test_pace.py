@@ -226,9 +226,11 @@ def test_full_screen_goes_back_to_every_15_s_once_on_windows(tmp_path, monkeypat
     s.pace_fullscreen = -1                              # chosen after the update: stays
     privacy.save_settings(tmp_path, s)
     assert privacy.load_settings(tmp_path).pace_fullscreen == -1
-    monkeypatch.setattr(privacy, "sys", SimpleNamespace(platform="darwin"))      # a Mac keeps what was chosen
-    older(-1, 2)
+    monkeypatch.setattr(privacy, "sys", SimpleNamespace(platform="darwin"))
+    older(-1, None)                                     # a Mac keeps what was chosen there
     assert privacy.load_settings(tmp_path).pace_fullscreen == -1
+    older(-1, 2)                                        # but not what a Windows PC's backup brings along
+    assert privacy.load_settings(tmp_path).pace_fullscreen == 15
 
 
 def test_the_page_offers_the_default_first():

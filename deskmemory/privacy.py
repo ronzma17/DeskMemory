@@ -239,8 +239,9 @@ def load_settings(data_dir: Path) -> Settings:
         v = data.get(k)
         if v in allowed and type(v) is type(allowed[0]):     # True is not 1 here
             known[k] = v
-    if data.get("pace_v") != 3 and sys.platform == "win32":
-        # 12-24: 1.0.4 had set everybody on Windows to none at all. Back to one every 15 s, once, whatever was chosen.
+    if data.get("pace_v") == 2 or (sys.platform == "win32" and "pace_v" not in data):
+        # 12-24: 1.0.4 (pace_v 2) had set everybody on Windows to none at all, and a Mac can get that file from
+        # a Windows PC's backup. Back to one every 15 s, once, whatever was chosen.
         known["pace_fullscreen"] = 15
     for k in ("keep_screenshots_days", "keep_keyframes_days", "keep_text_days",
               "backup_every_days", "backup_keep", "keyframe_width"):

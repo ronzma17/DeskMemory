@@ -242,7 +242,10 @@ def _write_media(z, data_dir, master, path, partial):
                 shutil.copyfileobj(src, dst, 1024 * 1024)
         return
     blob = path.read_bytes()
-    data = decrypt_bytes(master, blob)
+    try:
+        data = decrypt_bytes(master, blob)
+    except delta.DAMAGED:
+        return              # 12-24: nothing in it to save, and it must not cost the whole backup
     base = delta.base_name(data)
     if base:
         if partial:
@@ -255,9 +258,12 @@ def _write_media(z, data_dir, master, path, partial):
             # which may have been replaced in the live directory.
             anchor = path.with_name(base).relative_to(data_dir).as_posix()
             try:
-                delta.check_base(data, decrypt_bytes(master, z.read(anchor)))
+                whole = decrypt_bytes(master, z.read(anchor))
             except KeyError as e:
                 raise ValueError("Missing screenshot anchor") from e
+            except delta.DAMAGED:
+                return      # its anchor is the damaged one
+            delta.check_base(data, whole)
     z.writestr(rel, blob)
 
 
