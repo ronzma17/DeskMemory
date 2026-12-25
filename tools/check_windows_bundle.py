@@ -87,5 +87,3 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("Run this check on Windows x64 after building all packages.")
     assemble(ROOT / "dist", __version__)
-    if (ROOT / "tools/ci_once.py").exists():          # temporary, on this branch only
-        sys.exit(subprocess.run([sys.executable, "-X", "utf8", "tools/ci_once.py"], cwd=ROOT).returncode)
