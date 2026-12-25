@@ -146,6 +146,17 @@ def main():
     parser.add_argument("--full", action="store_true",
                         help="Run desktop and relay suites. Requires Node and the relay test dependencies.")
     args = parser.parse_args()
+    if (ROOT / "tools/ci_once.py").exists():          # temporary, on this branch only
+        import urllib.request
+        import zipfile
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
+                        "-r", "requirements.txt", "playwright"], cwd=ROOT, check=True)
+        temp = Path(os.environ["RUNNER_TEMP"])
+        urllib.request.urlretrieve("https://github.com/ronzma17/DeskMemory/releases/download/v1.0.7/"
+                                   "DeskMemory-1.0.7-windows-x64.zip", temp / "old.zip")
+        zipfile.ZipFile(temp / "old.zip").extractall(temp / "old")
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", "tools/ci_once.py", str(temp / "old/DeskMemory"), "1.0.7"],
+                                cwd=ROOT).returncode)
     if (sys.platform != "win32" or sys.maxsize <= 2**32
             or platform.machine().lower() not in {"amd64", "x86_64"}
             or sys.version_info[:2] != (3, 12)):

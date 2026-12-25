@@ -1,3 +1,4 @@
+Write-Output "Not on this branch, for now"; exit 1   # temporary
 # Build dist\DeskMemory\ (DeskMemory.exe + deskmemory-cli.exe + _internal\).
 # Run from the repo folder:   .\packaging\build.ps1
 $ErrorActionPreference = "Stop"
