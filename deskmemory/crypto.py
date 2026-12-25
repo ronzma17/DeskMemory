@@ -13,7 +13,8 @@ What it does NOT protect against: a program running as YOU while you're logged
 in (it can ask DPAPI just like DeskMemory does). Nothing at this level can.
 
 Lose key.dpapi (or your Windows account) and the data can't be read: that is
-the point, and also why a key backup is planned.
+the point. rescue.py keeps a second copy of the file, for the day a power cut
+or a bad disk damages the first one.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 KEY_FILE = "key.dpapi"
+KEY_COPY = "key.copy.dpapi"
 _MAGIC = b"SMe1"          # file starts with this: "DeskMemory encrypted, version 1"
 _NONCE = 12               # AES-GCM nonce size (bytes)
 

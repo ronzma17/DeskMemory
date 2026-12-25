@@ -364,6 +364,13 @@ class Store:
         # threads=True: the web UI shares ONE connection between request threads (it
         # keeps the 64 MB cache warm); it then takes self.lock around every use.
         self._attach(sqlcipher3.connect(str(self.db_path), timeout=30, check_same_thread=not threads))
+        try:
+            self._open(plain)
+        except BaseException:          # 12-26: Windows can't move or replace a file that is still open
+            self.conn.close()
+            raise
+
+    def _open(self, plain: bool) -> None:
         self.todo_changed = threading.Event()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:

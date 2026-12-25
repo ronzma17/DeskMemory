@@ -531,6 +531,16 @@
   #lock .lkfoot { margin-top: 18px; font-size: 12px; color: var(--muted); }
   #lock.shake .lkbox { animation: lkshake .35s; }
   @keyframes lkshake { 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+  /* the memory can't be opened (showRescue): below the dialogs, one of its choices asks first */
+  body.rescue #lock { display: flex; z-index: 30; overflow: auto; padding: 40px 20px 20px; }
+  .rcbox { width: 100%; max-width: 440px; margin: auto; text-align: center; }
+  .rcbox .card { padding: 6px 16px; margin: 0 0 16px; text-align: left; }
+  .rcbox .cbmrow b { font-size: 14px; }
+  .rcbox .callout { margin: 0 0 16px; }
+  .rcbox .cberr { margin: 16px 0 0; text-align: center; } .rcbox .cberr code { text-align: left; overflow-wrap: anywhere; }
+  #lock .rcbox .btn { width: auto; margin: 0; flex: none; }
+  .rcacts { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .ntpath { overflow-wrap: anywhere; user-select: text; }
   #lockCard .lkrow { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   #lockCard input[type=password]:not(.inp) { font: inherit; padding: 7px 10px; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--input, var(--panel)); color: var(--ink); width: 240px; }
   .lkform { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
@@ -5988,6 +5998,24 @@ const TROUBLE_TEXT = {
     stPaused: "Recording is paused. Add what you never want recorded, then resume.",
     stCopyT: "Your settings file was damaged and has been repaired",
     stCopy: "Your last saved settings are back. There’s nothing to set up again.",
+    rcT: "Your memory can’t be opened",
+    rcDamaged: "The file with your records, or its key, is damaged. A power cut, a disk error or a reset computer password can cause this. Recording has stopped.",
+    rcBusy: "Another program may be using the file, the disk may be full, or it can’t be read right now. Wait a moment and try again, or restart your computer. Recording has stopped.",
+    rcLocked: "Your Mac’s keychain is locked, so DeskMemory can’t get the key to your records. Click Try again and enter the keychain password, usually the one you log in with. Recording has stopped.",
+    rcWays: "Choose how to go on. Your old files stay on this computer.",
+    rcCloudT: "Restore from the cloud",
+    rcCloud: "Downloads the latest backup from your Google Drive. You need to sign in.",
+    rcCloudAt: "Last backup: {0}",
+    rcCloudNone: "This account has no cloud backup.",
+    rcNewT: "Start over",
+    rcNew: "Begin with an empty memory.",
+    rcNewAsk: "Begin with an empty memory?",
+    rcNewBody: "DeskMemory will no longer show your old records. Their files stay on this computer. Cloud backup is turned off, and you can turn it on again in Settings.",
+    rcStuck: "The old files are still in use by a program. Restart your computer, then open DeskMemory again.",
+    rcStill: "It still can’t be opened.",
+    rcQuit: "Quit DeskMemory",
+    rcDoneT: "Your old memory couldn’t be opened",
+    rcDone: "DeskMemory now has a new, empty one. The old files are still here: {0}",
   },
   "zh-Hans": {
     exT: "登录已过期",
@@ -6003,6 +6031,24 @@ const TROUBLE_TEXT = {
     stPaused: "录制已暂停。请重新添加不想录制的内容，再继续录制。",
     stCopyT: "设置文件损坏，已自动恢复",
     stCopy: "已换回上次保存的设置，不用重新设置。",
+    rcT: "打不开你的记忆",
+    rcDamaged: "存放记录的文件或它的钥匙损坏了，常见原因是突然断电、磁盘出错或重置了电脑的登录密码。录制已停止。",
+    rcBusy: "文件可能正被其他程序占用，也可能是磁盘满了或暂时读不了。请稍等一下再试，或重启电脑。录制已停止。",
+    rcLocked: "Mac 的钥匙串已锁定，DeskMemory 拿不到打开记录的钥匙。请点「再试一次」，输入钥匙串密码，通常和 Mac 的登录密码一样。录制已停止。",
+    rcWays: "选一种方式继续，原来的文件都会保留在电脑上。",
+    rcCloudT: "从云端恢复",
+    rcCloud: "从你的 Google Drive 下载最近的备份，需要登录。",
+    rcCloudAt: "上次备份：{0}",
+    rcCloudNone: "这个账号没有云备份。",
+    rcNewT: "重新开始",
+    rcNew: "从空白的记忆开始。",
+    rcNewAsk: "从空白的记忆开始？",
+    rcNewBody: "DeskMemory 里不会再显示原来的记录，文件仍保留在电脑上。云备份会关闭，之后可以在设置里重新开启。",
+    rcStuck: "有程序还在使用原来的文件，暂时换不了。请重启电脑，再打开 DeskMemory。",
+    rcStill: "还是打不开。",
+    rcQuit: "退出 DeskMemory",
+    rcDoneT: "原来的记忆打不开了",
+    rcDone: "已换成新的空白记忆。原来的文件没有删除，在：{0}",
   },
   "zh-Hant": {
     exT: "登入已過期",
@@ -6018,6 +6064,24 @@ const TROUBLE_TEXT = {
     stPaused: "錄製已暫停。請重新加入不想錄製的內容，再繼續錄製。",
     stCopyT: "設定檔損壞，已自動恢復",
     stCopy: "已換回上次儲存的設定，不用重新設定。",
+    rcT: "無法開啟你的記憶",
+    rcDamaged: "存放記錄的檔案或它的金鑰損壞了，常見原因是突然斷電、磁碟出錯或重設了電腦的登入密碼。錄製已停止。",
+    rcBusy: "檔案可能正被其他程式佔用，也可能是磁碟滿了或暫時無法讀取。請稍等一下再試，或重新啟動電腦。錄製已停止。",
+    rcLocked: "Mac 的鑰匙圈已鎖定，DeskMemory 拿不到開啟記錄的金鑰。請點「再試一次」，輸入鑰匙圈密碼，通常和 Mac 的登入密碼相同。錄製已停止。",
+    rcWays: "選一種方式繼續，原本的檔案都會保留在電腦上。",
+    rcCloudT: "從雲端還原",
+    rcCloud: "從你的 Google Drive 下載最近的備份，需要登入。",
+    rcCloudAt: "上次備份：{0}",
+    rcCloudNone: "這個帳號沒有雲端備份。",
+    rcNewT: "重新開始",
+    rcNew: "從空白的記憶開始。",
+    rcNewAsk: "從空白的記憶開始？",
+    rcNewBody: "DeskMemory 裡不會再顯示原本的記錄，檔案仍保留在電腦上。雲端備份會關閉，之後可以在設定裡重新開啟。",
+    rcStuck: "有程式還在使用原本的檔案，暫時無法替換。請重新啟動電腦，再開啟 DeskMemory。",
+    rcStill: "還是無法開啟。",
+    rcQuit: "結束 DeskMemory",
+    rcDoneT: "原本的記憶無法開啟",
+    rcDone: "已換成新的空白記憶。原本的檔案沒有刪除，在：{0}",
   },
 };
 for (const [lang, words] of Object.entries(TROUBLE_TEXT)) Object.assign(I18N[lang], words);
@@ -16032,6 +16096,63 @@ function showLock() {
   api("/api/lock").then(x => { if (x) { lockInfo = x; if (document.body.classList.contains("locked") && !$("lkBody")) draw(x); } }).catch(() => {});
   return lockWaiting.promise;
 }
+// The memory can't be opened (rescue.py): this screen is all there is, the rest of the page needs the memory.
+// Every way on ends in a restart, which closes this window.
+function showRescue(info) {
+  let state = info.rescue, cloud = null, still = false, asked = false;
+  document.body.classList.add("locked", "rescue");
+  const row = (title, note, id, label, cls = "", off = false) => `<div class="cbmrow"><div><b>${title}</b><div class="small">${note}</div></div>
+    <button class="btn sm${cls}" id="${id}"${off ? " disabled" : ""}>${label}</button></div>`;
+  const draw = () => {
+    if (state.leaving) { $("lock").innerHTML = `<div class="rcbox">${loading(t("rsRestarting"))}</div>`; return; }
+    const damaged = state.kind === "damaged", at = cloud?.memory?.at;
+    const none = !!cloud?.memory && !Object.keys(cloud.memory).length;
+    $("lock").innerHTML = `<div class="rcbox">${statusArt(damaged ? 45 : 49)}<h1 id="lkT">${t("rcT")}</h1>
+      <p class="lksub">${t({ damaged: "rcDamaged", locked: "rcLocked" }[state.kind] || "rcBusy")}</p>
+      ${state.stuck ? callout("warn", "", t("rcStuck")) : state.error ? callout("err", "", t("cbE_failed")) : still ? callout("warn", "", t("rcStill")) : ""}
+      ${state.ways ? `<div class="card"><div class="cbmrow small">${t("rcWays")}</div>
+        ${row(t("rcCloudT"), at ? t("rcCloudAt", fmt(at).slice(0, 16)) : t(none ? "rcCloudNone" : "rcCloud"), "rcCloud", t("rsAskGo"), damaged && !none ? " dark" : "", none)}
+        ${row(t("rsFileT"), t("rsFileNote"), "rcFile", t("rsAskGo"))}
+        ${row(t("rcNewT"), t("rcNew"), "rcNew", t("rcNewT"))}</div>` : ""}
+      <div class="rcacts"><button class="btn${damaged ? "" : " dark"}" id="rcAgain">${t("retry")}</button><button class="btn" id="rcQuit">${t("rcQuit")}</button></div>
+      <details class="cberr"><summary>${t("cbDetail")}</summary><code>${esc(state.error || state.detail)}</code></details></div>`;
+    const pick = (id, what, ask) => { if ($(id)) $(id).onclick = async (e) => {
+      if (ask && !(await confirmBox(t("rcNewAsk"), t("rcNewBody"), t("rcNewT")))) return;
+      $("lock").querySelectorAll("button").forEach(b => b.disabled = true);
+      e.target.innerHTML = loading(e.target.textContent);
+      const r = await api("/api/rescue", { do: what }).catch(x => ({ error: String(x && x.message || x) }));
+      if (what === "quit") return;
+      still = what === "retry" && !!r.rescue;
+      state = r.rescue || { ...state, error: r.error || "", leaving: !r.error };
+      draw();
+    }; };
+    pick("rcCloud", "cloud"); pick("rcFile", "file"); pick("rcNew", "new", true); pick("rcAgain", "retry"); pick("rcQuit", "quit");
+  };
+  const busy = () => !!$("lock").querySelector("button:disabled:not(#rcCloud)");      // picked, and not done yet
+  const look = async () => {               // the file is free again, the internet is back: it goes on by itself
+    if (state.ways && !asked) { asked = true; api("/api/rescue/cloud").then(x => { cloud = x; if (!busy()) draw(); }).catch(() => {}); }
+    await wait(3000);
+    const now = (await api("/api/lock").catch(() => null))?.rescue;
+    if (now && !busy() && ["kind", "ways", "stuck", "leaving"].some(k => now[k] !== state[k])) { state = now; draw(); }
+    look();
+  };
+  draw(); look();
+}
+// After that restart the memory is new and empty: go on with what was picked. signed: the sign-in window was just there
+async function rescueGo(signed) {
+  const way = settings.rescue, here = !!(me && me.signed_in);
+  if (!way || document.body.classList.contains("auth")) return;
+  if (way === "cloud" && !here && !signed)              // offline: the page is there, and the next start tries again
+    return me && me.has_token && !me.expired ? goSetting("backup", "cloudCard") : openSignIn();
+  settings.rescue = "";
+  api("/api/flag", { name: "rescue", value: "" }).catch(() => {});
+  if (way === "file") return goSetting("backup", "rsFile");
+  if (way === "new" || !here) return;
+  await goSetting("backup", "cloudCard");
+  if (!me.memory) return toast(t("rcCloudNone"));
+  const C = await api("/api/cloud").catch(() => null);
+  return C && C.drive ? autoSync() : cloudAsk(true);
+}
 function toast(text, scene, id) {
   const el = document.createElement("div");
   if (id) { $(id)?.remove(); el.id = id; }
@@ -16389,7 +16510,8 @@ async function leaveAuth() {
   await switchWindow(false, () => { setPage("today"); showToday().catch(showErr); });
   await maybeWelcome();
   mini.resume();
-  if (!resumeBuy()) setTimeout(() => cloudAsk().catch(() => {}), 1800);     // 12-09: just signed in: suggest cloud backup
+  if (settings.rescue) rescueGo(true).catch(() => {});
+  else if (!resumeBuy()) setTimeout(() => cloudAsk().catch(() => {}), 1800);     // 12-09: just signed in: suggest cloud backup
   popSoon();
   acctStart();
 }
@@ -17674,6 +17796,7 @@ const NT = {     // icon, title, text, the button to act on it again
   expired: (a) => [noticeIcon("signin"), t("exT"), t(a[0] === "backup" ? "exBody" : "exBodyAI"), [t("exGo"), () => openSignIn()]],
   settings: (a) => a[0] === "copy" ? [noticeIcon("check"), t("stCopyT"), t("stCopy")]
     : [noticeIcon("warning"), t("stT"), t("stNew"), [t("stCheck"), () => openSettings("priv")]],
+  rescued: (a) => [noticeIcon("restored"), t("rcDoneT"), t("rcDone", `<span class="ntpath">${esc(a[0] || "")}</span>`), [t("brT"), () => openSettings("backup")]],
 };
 // 12-11: open Settings right at one card, scrolled into view and lit up for a moment
 async function goSetting(sec, cardId) {
@@ -21601,6 +21724,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   const m = String((e.reason && e.reason.message) || e.reason || ""); if (!errSkip(m)) errorBox({ detail: errDetail(e.reason), where: "script:" + page }); });
 (async () => {
   const L = await api("/api/lock").catch(() => null);           // 12-09: locked? nothing loads before the PIN
+  if (L && L.rescue) { LANG = L.lang || "en"; applyLang(); setupFrame(); return showRescue(L); }
   if (L && L.on) { LANG = L.lang || "en"; applyLang(); setupFrame(); lockInfo = L; await showLock(); }
   try { settings = await api("/api/settings"); LANG = settings.lang || "en"; } catch (e) { /* stay English */ }
   applyLang();
@@ -21630,6 +21754,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   startGuides().catch(()=>{});
   setTimeout(() => cloudAsk().catch(() => {}), 9000);    // signed in, cloud backup off, never asked
   acctStart();                                            // one computer at a time
+  rescueGo().catch(() => {});
   setTimeout(() => watchTeam().catch(showErr), 3000);     // chats of a project may be at work
   setTimeout(() => jobResume().catch(() => {}), 2500);    // a backup / restore still running, or a restore waiting for the restart
   setTimeout(() => diskAsk().catch(() => {}), 40000);    // the drive is nearly full

@@ -788,7 +788,7 @@ class Api:
         s = self._settings()
         return {"offer_mac_login": self._capture is None and bool(self.recorder) and offer_mac_login(),
                 "capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
-                "settings_lost": self._settings_lost(),
+                "settings_lost": self._settings_lost(), "rescue": self.flag("rescue")["value"],
                 "clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
@@ -2267,10 +2267,21 @@ class Api:
         if r.get("status") == 409 or r.get("active") is False:
             self._claimed = False
             by = (r.get("active") or {}).get("name") if isinstance(r.get("active"), dict) else (r.get("by") or {}).get("name")
+            if by == name and self._rescued_now():
+                taken = self._takeover()
+                if taken.get("active"):
+                    return taken
             if self.recorder:
                 self.recorder.pause(True, reason="device")
             return {"active": False, "by": by or ""}
         return {"active": None}                             # offline or the server is busy
+
+    def _rescued_now(self) -> bool:
+        """This computer's memory was replaced a moment ago (rescue.py). To the server the new one is another
+        computer, and the old one, by the same name, was in use until then."""
+        with self.store.lock:
+            at = float(self.store.get_meta("rescued_at") or 0)
+        return 0 <= time.time() - at < 900
 
     def account_takeover(self) -> dict:
         with self._session_guard:
@@ -4382,7 +4393,8 @@ class Api:
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("guides", "welcomed", "luck", "bored", "game", "seen", "upd_auto", "upd_download", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
-             "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
+             "nav_order", "week_told", "week_seen", "prefs",   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
+             "rescue")                                         # what was picked when the memory couldn't be opened (rescue.py)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -4422,7 +4434,7 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired", "settings")
+                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired", "settings", "rescued")
     NOTICE_KEEP = 50
     # "bring" (12-25): the window that offers a new user to import what they have goes on in the speaker once it is
     # closed, until they say "Not now" there or import something. A week later it comes back once, and that's it.
@@ -4443,6 +4455,8 @@ class Api:
         note = getattr(self, "_restored_note", None)
         if note is not None:                                    # once, after a restore swapped in (12-09)
             self._restored_note = None
+            if note.get("rescue"):                              # a new memory for one that can't be opened (rescue.py)
+                return self.notice_op({"op": "add", "kind": "rescued", "args": [note.get("old", "")]})
             return self.notice_op({"op": "add", "kind": "restored",
                                    "args": []})
         with self.store.lock:
@@ -4478,7 +4492,7 @@ class Api:
                 kind = body.get("kind")
                 if kind not in self.NOTICE_KINDS:
                     raise ValueError("unknown notice")
-                args = [str(a)[:40] for a in (body.get("args") or [])[:3]]
+                args = [str(a)[:400 if kind == "rescued" else 40] for a in (body.get("args") or [])[:3]]    # rescued: a path
                 new_id = secrets.token_hex(4)
                 items.append({"id": new_id, "kind": kind, "args": args, "ts": time.time(), "read": False})
                 if kind == "bring":
@@ -6099,6 +6113,17 @@ def _progress(st: dict) -> dict:
             "job": st.setdefault("job", next(_JOBS)) if st else 0}
 
 
+def listen(handler, port: int):
+    """(the server, its port, the token its links carry). handler(token, port) makes what answers."""
+    token = secrets.token_urlsafe(24)             # new every start: an old link stops working
+    for p in range(port, port + 20):              # 8765 busy? try the next ones
+        try:
+            return LocalThreadingServer(("127.0.0.1", p), handler(token, p)), p, token
+        except OSError:
+            continue
+    raise OSError(f"no free port between {port} and {port + 19}")
+
+
 class WebUI:
     """Start / stop the server in a background thread (used by `ui` and the tray)."""
 
@@ -6106,17 +6131,7 @@ class WebUI:
         self.store = Store(cfg.db_path, threads=True)
         self.desktop = False
         self.api = Api(self.store, cfg.data_dir, recorder)
-        self.token = secrets.token_urlsafe(24)   # new every start: an old link stops working
-        for p in range(port, port + 20):          # 8765 busy? try the next ones
-            try:
-                self.server = LocalThreadingServer(
-                    ("127.0.0.1", p), make_handler(self.api, self.token, p))
-                self.port = p
-                break
-            except OSError:
-                continue
-        else:
-            raise OSError(f"no free port between {port} and {port + 19}")
+        self.server, self.port, self.token = listen(lambda token, p: make_handler(self.api, token, p), port)
         self.thread = threading.Thread(target=self.server.serve_forever, name="web",
                                        daemon=True)
 

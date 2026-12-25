@@ -177,13 +177,14 @@ def device(store) -> tuple[str, str]:
 
 
 # ---- the key on the relay -------------------------------------------------------------------------
-def relay_call(url: str, token: str, method: str, body: dict | None = None, path: str = "/v1/key") -> dict:
+def relay_call(url: str, token: str, method: str, body: dict | None = None, path: str = "/v1/key",
+               timeout: float = 30) -> dict:
     req = urllib.request.Request(
         f"{url.rstrip('/')}{path}", method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         if e.code == 404 and path == "/v1/device/publish":
@@ -202,9 +203,9 @@ def put_key(url: str, token: str, key: bytes, replace: bool = False, device: str
     relay_call(url, token, "PUT", body)
 
 
-def get_key(url: str, token: str, device: str | None = None) -> bytes:
+def get_key(url: str, token: str, device: str | None = None, timeout: float = 30) -> bytes:
     q = f"?device={urllib.parse.quote(device)}" if device else ""
-    return base64.b64decode(relay_call(url, token, "GET", path="/v1/key" + q)["key"])
+    return base64.b64decode(relay_call(url, token, "GET", path="/v1/key" + q, timeout=timeout)["key"])
 
 
 def delete_key(url: str, token: str, device: str | None = None) -> None:
