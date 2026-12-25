@@ -48,11 +48,27 @@ class AppWindow:
 
     def __init__(self) -> None:
         self.proc: subprocess.Popen | None = None
+        self.spare = self.gone = None
 
-    def show(self, url: str, *, panel_signal: str = "") -> None:
+    def _start(self, more):
+        folder = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
+        with busy.quiet.lifted():
+            return subprocess.Popen(child_command(), env=dict(os.environ, **more), cwd=folder,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def prepare(self, url=""):
+        from . import fast
+        if self.spare is None or self.spare.proc.poll() is not None:
+            self.spare = fast.Spare(self._start, url)
+
+    def show(self, url: str, *, panel_signal: str = "", mode: str = "full") -> None:
         if self.proc and self.proc.poll() is None:     # still open (or still starting up:
             bring_to_front(self.proc.pid)              # a window takes ~1 s to appear)
             return                                     # never a second window
+        if self.spare is not None and not panel_signal and self.spare.fits(url):
+            self.gone, self.spare = self.spare, None   # kept: its box must outlive the reading
+            self.proc = self.gone.go(url, mode)
+            return
         env = dict(os.environ, **{URL_ENV: url})       # not on the command line: other
         if getattr(sys, "frozen", False):              # programs can read those
             folder = Path(sys.executable).parent
@@ -66,6 +82,8 @@ class AppWindow:
             self.proc = subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
 
     def close(self) -> None:
+        if self.spare is not None and self.spare.proc.poll() is None:
+            self.spare.proc.terminate()
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
 
@@ -732,6 +750,10 @@ def _queue_panel_action(panel, action):
 
 def run_window(url: str, data_dir: Path) -> int:
     """Show the page in a window and block until it is closed (main thread only)."""
+    from . import fast
+    if os.environ.get(fast.SPARE):
+        return fast.run_spare(url, data_dir)
+    fast.log(data_dir, "window: python ready, born", f"{fast.born():.3f}")
     if "/clipboard?" in url and sys.platform == "darwin":
         from .mac_clipboard import show_panel
         return show_panel(url, data_dir)
@@ -805,7 +827,8 @@ def run_window(url: str, data_dir: Path) -> int:
             controller = PanelController(panel, signal, drag._hw, icon)
             panel.events.before_show += controller.prepare_hidden
             controller.start()
-        webview.start(gui="edgechromium", private_mode=True, icon=icon)
+        panel.events.loaded += lambda: fast.keep_folder()
+        webview.start(gui="edgechromium", private_mode=True, icon=icon, **fast.storage(data_dir, clipboard=True))
         return 0
     native_beta = os.environ.get("DESKMEMORY_BETA_TRAY") == "1"
     if not only_window(data_dir):
@@ -845,9 +868,14 @@ def run_window(url: str, data_dir: Path) -> int:
             frameless=frameless, easy_drag=False, shadow=True,   # our own top bar (12-08)
             background_color=page_color(data_dir), js_api=bridge,
             hidden=True)               # shown once the page is there: no white flash (see below)
+        fast.log(data_dir, "window: pywebview read")
+        fast.fewer_detours()
+        fast.log(data_dir, "window: engine read")
         from .quicksearch import WindowModes
         WindowModes(data_dir).listen(bridge._window)
         show_when_ready(bridge._window)
+        bridge._window.events.before_show += lambda: fast.log(data_dir, "window: made")
+        bridge._window.events.loaded += lambda: (fast.keep_folder(), fast.log(data_dir, "window: page loaded"))
         if sys.platform == "darwin":
             from .mac_native import style_window
             bg = page_color(data_dir)
@@ -860,7 +888,7 @@ def run_window(url: str, data_dir: Path) -> int:
         if sys.platform == "darwin":
             webview.start(private_mode=True)
         else:
-            webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
+            webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir), **fast.storage(data_dir))
         if sys.platform == "win32":
             # The window is closed: end this process now. A page call still waiting on a
             # helper thread must not keep an invisible DeskMemory process alive (12-08).

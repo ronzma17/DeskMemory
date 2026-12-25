@@ -220,7 +220,11 @@ def run(read_shortcuts: Callable[[], str], on_press: Callable[[], None] | None, 
                         callbacks[msg.wParam]()
                     except Exception as e:
                         print(f"[hotkey] {e}")
-            stop.wait(0.025)
+            from . import fast
+            if "snip" in fast.ON:
+                user32.MsgWaitForMultipleObjectsEx(0, None, 250, 0x0080, 0x0004)      # QS_HOTKEY: at once
+            else:
+                stop.wait(0.025)
     finally:
         for i in held:
             if BINDINGS[i][1]["ok"]:

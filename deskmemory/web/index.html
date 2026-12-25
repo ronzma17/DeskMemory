@@ -21496,7 +21496,9 @@ window.addEventListener("error", (e) => { if (e.message && e.message.includes(ST
   if (!errSkip(e.message)) errorBox({ detail: errDetail(e.error || e.message), where: "script:" + page }); });
 window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.message === STALE) return e.preventDefault(); report("script", e.reason);
   const m = String((e.reason && e.reason.message) || e.reason || ""); if (!errSkip(m)) errorBox({ detail: errDetail(e.reason), where: "script:" + page }); });
+const spareGo = params.get("spare") ? new Promise(go => { window.deskGo = go; }) : null;
 (async () => {
+  if (spareGo) await spareGo;
   const L = await api("/api/lock").catch(() => null);           // 12-09: locked? nothing loads before the PIN
   if (L && L.on) { LANG = L.lang || "en"; applyLang(); setupFrame(); lockInfo = L; await showLock(); }
   try { settings = await api("/api/settings"); LANG = settings.lang || "en"; } catch (e) { /* stay English */ }
@@ -21536,7 +21538,7 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   loadNotices();
   setInterval(() => { if (!document.hidden) loadNotices(); }, 2 * 60000);   // notes the recorder leaves (slowed down, ...)
 })();
-setTimeout(() => revealShell("boot"), 2500);    // never stay hidden by mistake
+Promise.resolve(spareGo).then(() => setTimeout(() => revealShell("boot"), 2500));    // never stay hidden by mistake
 
 // ==== the little brain (12-08): lives bottom-left, does things now and then, likes being petted ====
 //  Drawn in pixels on the same 16 x 16 grid as the tray icon (brainicon.py), with room around it

@@ -319,6 +319,17 @@ def draw_icon(c, name: str, cx, cy, s: float, color: str, kind: str = "rect", ta
     c.create_image(round(cx-size/2), round(cy-size/2), anchor="nw", image=c._snip_icons[key], tags=tags)
 
 
+def dim_matrix(ink):
+    """blend(ink, 0.55) and then less colour (0.85), as one step."""
+    keep, colour, luma = .45, .85, (.299, .587, .114)
+    grey = sum(l * c for l, c in zip(luma, ink))
+    rows = []
+    for i in range(3):
+        rows += [keep * ((colour if i == j else 0) + (1 - colour) * luma[j]) for j in range(3)]
+        rows.append((1 - keep) * (colour * ink[i] + (1 - colour) * grey) + .5)
+    return tuple(rows)
+
+
 # ---- the overlay -----------------------------------------------------------------------------
 class Overlay:
     """One screenshot: from the frozen, dimmed screen to the copied picture."""
@@ -330,11 +341,21 @@ class Overlay:
 
         self.tk_mod, self.ImageTk = tk, ImageTk
         self.root, self.cfg, self.lib, self.on_close = root, cfg, library, on_close
+        from . import fast
+        quick = "snip" in fast.ON
+        note = lambda *w: fast.log(cfg.data_dir, "snip:", *w)      # noqa: E731
+        note("begins")
         self._prepare(cfg, lang, library, mac_frame)
-        dim = Image.blend(self.base, Image.new("RGB", self.base.size, sd._rgb(INK)), 0.55)
-        dim = ImageEnhance.Color(dim).enhance(0.85)
+        note("looked at the screen", self.base.size)
+        if quick:
+            dim = self.base.convert("RGB", dim_matrix(sd._rgb(INK)))
+        else:
+            dim = Image.blend(self.base, Image.new("RGB", self.base.size, sd._rgb(INK)), 0.55)
+            dim = ImageEnhance.Color(dim).enhance(0.85)
+        note("dimmed")
         self.dim_ph = ImageTk.PhotoImage(dim, master=root)
-        self.bright_ph = ImageTk.PhotoImage(self.work, master=root)
+        self.bright_ph = None if quick else ImageTk.PhotoImage(self.work, master=root)
+        note("pictures handed to Tk")
         self.sel_ph = tk.PhotoImage(master=root, width=1, height=1)
         self.f_ui = tkfont.Font(root=root, family=UI_FONT, size=-round(12 * self.s), weight="bold")
         self.f_done = tkfont.Font(root=root, family=UI_FONT, size=-round(13 * self.s), weight="bold")
@@ -373,8 +394,17 @@ class Overlay:
         top.update_idletasks()
         top.lift()
         bring_forward(top)
-        px, py = top.winfo_pointerxy()
-        self.on_move(type("E", (), {"x": px - self.left, "y": py - self.top})())
+        note("window up")
+
+        def rest():
+            if self.closed:
+                return
+            if quick:
+                self.bright_ph = ImageTk.PhotoImage(self.base, master=root)
+            px, py = top.winfo_pointerxy()
+            self.on_move(type("E", (), {"x": px - self.left, "y": py - self.top})())
+            note("all there")
+        root.after(1, rest) if quick else rest()
 
     def _prepare(self, cfg, lang, library, mac_frame):
         self.cfg, self.lib = cfg, library
@@ -410,6 +440,8 @@ class Overlay:
 
     # -- what's on the canvas --
     def show_region(self, r) -> None:
+        if self.bright_ph is None:
+            return
         if not r or sd.area(r) == 0:
             self.c.itemconfigure(self.sel_item, state="hidden")
             return
@@ -1040,6 +1072,13 @@ class SnipService:
     def trigger(self):
         if sys.platform != "darwin":
             self.want.set()
+            from . import fast
+            fast.log(self.cfg.data_dir, "snip: asked")
+            if "snip" in fast.ON:
+                try:
+                    self.root.event_generate("<<Snip>>", when="tail")
+                except Exception:
+                    pass
             return True
         with self._guard:
             if self.busy:
@@ -1085,6 +1124,7 @@ class SnipService:
                     self.open()
             root.after(60, poll)
 
+        root.bind("<<Snip>>", lambda e: self.want.is_set() and not self.busy and (self.want.clear(), self.open()))
         poll()
         root.mainloop()
 

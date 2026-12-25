@@ -655,8 +655,11 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
             return False
     try:
         old = window.proc
-        window.show(url)
+        spare = getattr(window, "spare", None)
+        window.show(url, mode=mode) if spare else window.show(url)
         opened = window.proc is not None and window.proc is not old
+        if spare and opened and spare.url and mode == "mini":
+            return opened
         # Don't navigate again on startup. On macOS a command sent before
         # the new window starts listening would also be lost.
         if not opened or mode not in ("full", "phone"):
@@ -815,7 +818,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     ui: list = []   # the page server, started on first use (needs the database open)
     from .appwindow import AppWindow
     from .quicksearch import WindowModes
-    window, modes = AppWindow(), WindowModes(cfg.data_dir)
+    from . import fast
+    window, modes = fast.EARLY or AppWindow(), WindowModes(cfg.data_dir)
+    fast.log(cfg.data_dir, "tray: ready to build its menu, born", f"{fast.born():.3f}")
     phone_notices = _PhoneNotices(window)
     ui_lock = threading.Lock()
 
@@ -830,9 +835,17 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         proc.wait()
         with ui_lock:
             desktop_closed(proc)
+        prepare(1)
+
+    def prepare(after):
+        if "spare" in fast.ON and not control.stop.wait(after):
+            with ui_lock:
+                if window.proc is None:
+                    window.prepare(ui[0].url)
 
     def show_mode(mode):
         from .web import WebUI
+        fast.log(cfg.data_dir, "tray: asked for the window")
         with ui_lock:
             if not ui:
                 ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
@@ -996,6 +1009,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 st = None
 
     def setup(icon) -> None:
+        fast.log(cfg.data_dir, "tray: icon")
         icon.visible = True
         if show_event is not True:
             threading.Thread(target=listen_for_show, name="show", daemon=True).start()
@@ -1028,8 +1042,11 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                          name="hotkey", daemon=True).start()
         # started by you (double-click, Start menu): open the app too, not only a dot in
         # the tray. A second start just rings the doorbell (first_tray).
+        fast.log(cfg.data_dir, "tray: everything started")
         if not quiet:
             open_ui(icon, None)
+        elif "spare" in fast.ON:
+            threading.Thread(target=prepare, args=(5,), daemon=True).start()
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             gate.refresh()

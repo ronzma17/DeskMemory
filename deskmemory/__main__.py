@@ -162,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "window":
         from .appwindow import URL_ENV, run_window
         url = os.environ.get(URL_ENV, "")
-        if not url.startswith("http://127.0.0.1:"):
+        if not url.startswith("http://127.0.0.1:") and not os.environ.get("DESKMEMORY_WINDOW_SPARE"):
             print("Start DeskMemory from the tray icon, or use: python -m deskmemory app")
             return 2
         return run_window(url, Config().data_dir)

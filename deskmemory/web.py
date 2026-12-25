@@ -1081,8 +1081,25 @@ class Api:
             return {**base, "signed_in": False}
         session = hashlib.sha256(f"{s.ai_relay_url}\0{token}".encode()).digest()
         cached = self._me
-        if not fresh and cached and time.time() - cached[0] < 60 and cached[1] == session:
+        from . import fast
+        if "me" in fast.ON and not cached:
+            with self.store.lock:
+                try:
+                    at, who, known = json.loads(self.store.get_meta("me:last") or "null")
+                    cached = self._me = (at, bytes.fromhex(who), known)
+                except (TypeError, ValueError):
+                    pass
+        if not fresh and cached and cached[1] == session and ("me" in fast.ON or time.time() - cached[0] < 60):
             info = cached[2]
+            if time.time() - cached[0] >= 60 and not getattr(self, "_me_asking", False):
+                self._me_asking = True
+
+                def later():
+                    try:
+                        self._me_real(fresh=True)
+                    finally:
+                        self._me_asking = False
+                threading.Thread(target=later, daemon=True).start()
         else:
             try:
                 info = ask.RelayProvider(s.ai_relay_url, token).me()
@@ -1093,6 +1110,9 @@ class Api:
             if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
                 return {**base, "signed_in": False, "error": "session_changed"}
             self._me = (time.time(), session, info)
+            if "me" in fast.ON:
+                with self.store.lock:
+                    self.store.set_meta("me:last", json.dumps([time.time(), session.hex(), info]))
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
         def price(m):

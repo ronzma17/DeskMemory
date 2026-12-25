@@ -168,15 +168,18 @@ def photo(name, im):
         say(f"@@{name}@@{text[i:i + 4000]}")
 
 
-def watch(label, trigger, seconds=6.0, wants=None, picture=False):
+def watch(label, trigger, seconds=6.0, wants=None, picture=False, quiet=None):
     """From the trigger to: a new window is visible, the screen looks as it will stay."""
     cam, before = Camera(), set(shown())
     frames, new, t0 = [], {}, time.perf_counter()
     wall = time.time()
     trigger()
     fired = time.perf_counter() - t0
-    last = None
+    last = big = None
+    moved = 0
     while time.perf_counter() - t0 < seconds:
+        if quiet and time.perf_counter() - t0 > max(moved + quiet, 1.5) and any(wants is None or wants(i) for _, i in new.values()):
+            break
         now = shown()
         at = time.perf_counter() - t0
         for h, info in now.items():
@@ -186,6 +189,8 @@ def watch(label, trigger, seconds=6.0, wants=None, picture=False):
         at = time.perf_counter() - t0
         if last is None or im.tobytes() != last:
             frames.append((at, im))
+            if big is None or unlike(im, big) > .5:
+                big, moved = im, at
             last = im.tobytes()
             keep = full if picture else None
     end = frames[-1][1]
@@ -203,14 +208,25 @@ def watch(label, trigger, seconds=6.0, wants=None, picture=False):
     return dict(visible=ms(visible), settled=ms(settled), wall=wall, windows=new)
 
 
-def close_windows(result, wait=8):
+CLOSING = []
+
+
+def close_windows(result, wait=12):
+    """Close them, and wait until their program has ended too. How long that takes: CLOSING."""
+    pids = {i[0] for _, i in result["windows"].values()}
     for h in result["windows"]:
         if win32gui.IsWindow(h):
             win32gui.PostMessage(h, 0x10, 0, 0)
-    end = time.monotonic() + wait
-    while time.monotonic() < end and any(win32gui.IsWindow(h) for h in result["windows"]):
-        time.sleep(.1)
-    time.sleep(1.2)
+    t = time.monotonic()
+    gone = None
+    while time.monotonic() - t < wait:
+        if gone is None and not any(win32gui.IsWindow(h) and win32gui.IsWindowVisible(h) for h in result["windows"]):
+            gone = time.monotonic() - t
+        if gone is not None and not any(psutil.pid_exists(p) for p in pids):
+            CLOSING.append((round(gone * 1000), round((time.monotonic() - t) * 1000)))
+            break
+        time.sleep(.02)
+    time.sleep(.5)
 
 
 def press(vk, *mods):
@@ -266,6 +282,19 @@ class App:
             except psutil.Error:
                 pass
         say(f"   memory, {label}: {total / 1e6:.0f} MB of its own in {len(rows)} programs: {'; '.join(rows)}")
+
+    def idle(self, label, seconds=10):
+        """How much each program works while nobody uses it."""
+        before = {p.pid: sum(p.cpu_times()[:2]) for _, p in self.family()}
+        time.sleep(seconds)
+        rows = []
+        for name, p in self.family():
+            try:
+                if p.pid in before:
+                    rows.append(f"{name}#{p.pid}<{p.ppid()} {(sum(p.cpu_times()[:2]) - before[p.pid]) / seconds * 100:.1f}")
+            except psutil.Error:
+                pass
+        say(f"   work while idle, {label} (% of one core): {'; '.join(rows)}")
 
     def quit(self):
         """Like Quit in the tray's menu."""
@@ -497,5 +526,189 @@ def main():
     shutil.rmtree(big, ignore_errors=True)
 
 
+def steps(folder, since):
+    """The program's own notes since a moment (DM_FAST=...,log), in ms from the trigger."""
+    f = folder / "steps.log"
+    out = []
+    for line in f.read_text(encoding="utf-8").splitlines() if f.exists() else ():
+        at, pid, what = line.split(" ", 2)
+        if float(at) >= since - .02:
+            born = what.partition("born ")[2]
+            out.append(f"{round((float(at) - since) * 1000)} {what.partition(', born')[0]}" + (f" (its program began at {round((float(born) - since) * 1000)})" if born else ""))
+    return out
+
+
+def compare(exe, variants, folder):
+    """The same program with different ideas switched on, one after the other, on the same machine."""
+    table = {}
+    for name, flags in variants:
+        def one():
+            data = TEMP / ("v-" + "".join(c if c.isalnum() else "-" for c in name))
+            shutil.copytree(folder, data)
+            row = table[name] = {}
+            app = App([str(exe)], data, DM_FAST=(flags + ",log").lstrip(","))
+            firsts = []
+            for n in range(2):
+                r = watch(f"first start {n + 1}", app.start, 14, ours, quiet=1.5)
+                say("      ", steps(data, r["wall"]))
+                firsts.append(r)
+                time.sleep(3)
+                if n == 0:
+                    app.memory("window open")
+                    close_windows(r)
+                    app.quit()
+            row["first start"] = med(firsts, "settled")
+            close_windows(firsts[-1])
+            time.sleep(15)
+            app.memory("window closed")
+            app.idle("window closed")
+            CLOSING.clear()
+            rows = []
+            for n in range(6):
+                r = watch(f"from the tray {n + 1}", app.ring, 6, ours, quiet=1.3, picture=n == 0)
+                if n < 2:
+                    say("      ", steps(data, r["wall"]))
+                rows.append(r)
+                close_windows(r)
+                time.sleep(3)
+            row["from the tray"] = med(rows, "settled")
+            row["window"] = med(rows, "visible")
+            rows = []
+            for n in range(4):
+                r = watch(f"by the icon {n + 1}", app.icon, 7, ours, quiet=1.3)
+                rows.append(r)
+                close_windows(r)
+                time.sleep(3)
+            row["by the icon"] = med(rows, "settled")
+            rows = []
+            for n in range(3):
+                r = watch(f"quick search {n + 1}", lambda: press(ord("M"), 0x12), 6, ours, quiet=1.3, picture=n == 0)
+                rows.append(r)
+                close_windows(r)
+                time.sleep(3)
+            row["quick search"] = med(rows, "settled")
+            a = watch("open again right after closing: first", app.ring, 6, ours, quiet=1.3)
+            for h in a["windows"]:
+                win32gui.PostMessage(h, 0x10, 0, 0)
+            time.sleep(.4)
+            r = watch("open again right after closing", app.ring, 6, ours, quiet=1.3)
+            row["again right after closing"] = r["settled"] if r["visible"] is not None else "nothing opens"
+            close_windows(r)
+            app.quit()
+            say("   closing, (window gone, program ended) in ms:", CLOSING)
+            row["program ends after closing"] = round(statistics.median(b for _, b in CLOSING)) if CLOSING else None
+            log = data / "window.log"
+            say("   window.log:", log.read_text(encoding="utf-8", errors="replace")[-500:] if log.exists() else "none")
+        session(f"{name} [{flags or 'nothing'}]", one)
+    say("######## compared (ms until it looks final)")
+    for name, row in table.items():
+        say(f"   => {name}: {row}")
+
+
+def screenshots(exe, folder):
+    big = []
+    i = 0
+    while True:
+        try:
+            m = win32api.EnumDisplaySettings(None, i)
+        except Exception:
+            break
+        big.append((m.PelsWidth, m.PelsHeight))
+        i += 1
+    sizes = sorted(set(big), key=lambda x: x[0] * x[1])
+    say("   sizes this screen can have:", sizes[-8:])
+    pick = [(1920, 1080)] + [x for x in sizes if x[0] * x[1] > 1920 * 1080 * 1.5][-1:]
+    for name, flags in (("as it is now", ""), ("quicker", "snip")):
+        def one():
+            data = TEMP / ("s-" + "".join(c if c.isalnum() else "-" for c in name))
+            shutil.copytree(folder, data)
+            app = App([str(exe)], data, DM_FAST=(flags + ",log").lstrip(","))
+            a = watch("start", app.start, 14, ours, quiet=1.5)
+            close_windows(a)
+            for size in pick:
+                mode = win32api.EnumDisplaySettings(None, -1)
+                mode.PelsWidth, mode.PelsHeight = size
+                say(f"   {size}:", win32api.ChangeDisplaySettings(mode, 0))
+                time.sleep(4)
+                rows = []
+                for n in range(9):
+                    r = watch(f"screenshot {n + 1}", lambda: press(0xC0, 0x12), 2.0, picture=n == 1)
+                    if n:
+                        rows.append(r)
+                    if n in (1, 2):
+                        say("      ", steps(data, r["wall"]))
+                    press(0x1B)
+                    time.sleep(1.2)
+                say(f"   => {name}, screenshot at {size[0]}x{size[1]}: visible {med(rows, 'visible')} ms, final {med(rows, 'settled')} ms")
+            app.quit()
+        session(f"screenshot, {name}", one)
+
+
+def account(exe, folder):
+    """Signed in: how much opening waits for the server's answer, a minute after the last time."""
+    from deskmemory import ask, privacy
+    ask.save_relay_token(folder, "fixture")
+    s = privacy.load_settings(folder)
+    s.skip_login, s.ai_provider, s.ai_relay_url = False, "relay", f"http://127.0.0.1:{RELAY['port']}"
+    privacy.save_settings(folder, s)
+    for name, flags in (("as it is now", ""), ("what was known last, at once", "me")):
+        for delay in (.3, 1.0):
+            def one():
+                RELAY["delay"], RELAY["asked"] = delay, 0
+                data = TEMP / f"a-{flags or 'now'}-{delay}"
+                shutil.copytree(folder, data)
+                app = App([str(exe)], data, DM_FAST=(flags + ",log").lstrip(","))
+                a = watch("first start", app.start, 14, ours, quiet=2.2, picture=not flags)
+                close_windows(a)
+                b = watch("opened again at once", app.ring, 9, ours, quiet=2.2)
+                close_windows(b)
+                time.sleep(61)
+                r = watch("opened a minute later", app.ring, 9, ours, quiet=2.2)
+                close_windows(r)
+                say(f"   => {name}, server answers in {delay} s: first start {a['settled']}, again within a minute {b['settled']},"
+                    f" a minute later {r['settled']} ms (asked the server {RELAY['asked']} times)")
+                app.quit()
+            session(f"signed in, {name}, {delay} s", one)
+
+
+def second(part):
+    """What the ideas are worth, with a program built from this branch."""
+    exe = Path(sys.argv[1]) / "DeskMemory.exe"
+    mode = win32api.EnumDisplaySettings(None, -1)
+    mode.PelsWidth, mode.PelsHeight = 1920, 1080
+    say("1920x1080:", win32api.ChangeDisplaySettings(mode, 0), "| cores:", psutil.cpu_count(), "| memory:", round(psutil.virtual_memory().total / 1e9), "GB")
+    from deskmemory import config
+    from urllib.parse import urlsplit
+    hosts = Path(os.environ["SystemRoot"]) / "System32/drivers/etc/hosts"
+    with hosts.open("a") as f:
+        f.write(f"\n127.0.0.1 {urlsplit(config.DEFAULT_RELAY).hostname}\n")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+    RELAY["port"] = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    small = TEMP / "small"
+    history(small, 1800)
+    (small / "ui").mkdir(exist_ok=True)
+
+    def alone():
+        for flags in ("", "import"):
+            rows = []
+            for _ in range(8):
+                t = time.perf_counter()
+                subprocess.run([str(exe), "window"], env={**os.environ, "DESKMEMORY_UI_URL": "", "DESKMEMORY_HOME": str(small), "DM_FAST": flags})
+                rows.append(round((time.perf_counter() - t) * 1000))
+            say(f"   the window's program without a window, {flags or 'as it is now'} (ms):", rows)
+    session("starting the program alone", alone)
+    if part == "windows":
+        clips(small)
+        compare(exe, [("as it is now", ""),
+                      ("small fixes", "me,import,profile,filter"),
+                      ("small fixes, one browser for both", "me,import,shared,filter"),
+                      ("a window kept ready", "me,import,shared,filter,spare,first"),
+                      ("a window kept ready, little memory", "me,import,shared,filter,spare,first,low")], small)
+    else:
+        screenshots(exe, small)
+        account(exe, small)
+
+
 if __name__ == "__main__":
-    main()
+    second(sys.argv[2]) if sys.argv[2] in ("windows", "rest") else main()
