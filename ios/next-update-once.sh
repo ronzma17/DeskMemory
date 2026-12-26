@@ -28,12 +28,31 @@ done
 
 title "A stand-in for GitHub that has $NEXT"
 names="api.github.com github.com release-assets.githubusercontent.com"
-openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Test root of this run" -keyout "$TMP/ca.key" -out "$TMP/ca.pem" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
-openssl req -newkey rsa:2048 -nodes -subj "/CN=github.com" -keyout "$TMP/site.key" -out "$TMP/site.csr" 2>/dev/null
-printf "subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n" "$(for n in $names; do printf "DNS:%s," "$n"; done | sed 's/,$//')" > "$TMP/ext"
-openssl x509 -req -in "$TMP/site.csr" -CA "$TMP/ca.pem" -CAkey "$TMP/ca.key" -CAcreateserial -days 30 -sha256 -extfile "$TMP/ext" -out "$TMP/site.pem" 2>/dev/null
+# One file with all extensions: "-addext" next to openssl's own defaults writes some of them twice, and macOS refuses that.
+cat > "$TMP/certs.cnf" <<EOF
+[req]
+distinguished_name = dn
+prompt = no
+[dn]
+CN = Test root of this run
+[ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+[site]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = $(for n in $names; do printf "DNS:%s," "$n"; done | sed 's/,$//')
+EOF
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 30 -config "$TMP/certs.cnf" -extensions ca -keyout "$TMP/ca.key" -out "$TMP/ca.pem" 2>/dev/null
+openssl req -new -newkey rsa:2048 -nodes -config "$TMP/certs.cnf" -subj "/CN=github.com" -keyout "$TMP/site.key" -out "$TMP/site.csr" 2>/dev/null
+openssl x509 -req -in "$TMP/site.csr" -CA "$TMP/ca.pem" -CAkey "$TMP/ca.key" -CAcreateserial -days 30 -sha256 -extfile "$TMP/certs.cnf" -extensions site -out "$TMP/site.pem" 2>/dev/null
+openssl version; openssl x509 -in "$TMP/ca.pem" -noout -text | grep -A1 "X509v3"; openssl verify -x509_strict -CAfile "$TMP/ca.pem" "$TMP/site.pem"
 sudo security authorizationdb write com.apple.trust-settings.admin allow 2>&1 | tail -1
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$TMP/ca.pem" && echo "the test root is trusted"
+perl -e 'alarm shift; exec @ARGV' 60 sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain "$TMP/ca.pem" && echo "the test root is trusted"
 sudo -E "$python" tools/pretend_github.py > "$TMP/server.txt" 2>&1 &
 sleep 2
 echo "127.0.0.1 $names" | sudo tee -a /etc/hosts >/dev/null
