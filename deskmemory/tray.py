@@ -694,6 +694,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         show_event = first_tray(cfg.data_dir)
     if show_event is None:      # a tray is already running
         return 0
+    if sys.platform == "win32":
+        from .appwindow import empty_browser_folder
+        empty_browser_folder(cfg.data_dir)
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
         if not beta_label and installer_language() is None:  # Setup manages the desktop shortcut

@@ -6539,6 +6539,9 @@ function showMaintenance(message) {
   maintenanceTimer = setTimeout(refresh, 30000);
 }
 let loopWrites = 0;
+// What has to reach the database even if the window is closed right now. Its program waits for these before it ends.
+const onTheWay = new Set();
+function untilSaved(work) { const done = () => onTheWay.delete(work); onTheWay.add(work); work.then(done, done); return work; }
 async function api(path, body, signal) {
   const h = { "X-Token": TOKEN }; if (UNLOCK) h["X-Unlock"] = UNLOCK;
   const payload = body === undefined ? undefined : JSON.stringify(body);
@@ -6547,12 +6550,13 @@ async function api(path, body, signal) {
   // Keep well under the browser's 64 KiB in-flight limit, including UTF-8 expansion.
   const adding = path === "/api/loops/update" && body?.action === "add" && payload.length < 16000;
   const message = path === "/api/phone/messages" && body?.action === "send";
+  const keepalive = adding || message || (path === "/api/diagnostics/prompt" && body?.action === "dismiss");
   if (loopWrite) ++loopWrites;
   let r;
   try {
-    r = await fetch(path, body === undefined ? { headers: h, signal }
-      : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: payload, signal,
-          keepalive: adding || message || (path === "/api/diagnostics/prompt" && body?.action === "dismiss") });
+    const sent = fetch(path, body === undefined ? { headers: h, signal }
+      : { method: "POST", headers: { ...h, "Content-Type": "application/json" }, body: payload, signal, keepalive });
+    r = await (keepalive ? untilSaved(sent) : sent);
   } finally { if (loopWrite) --loopWrites; }
   if (r.status === 423) {
     UNLOCK = ""; showLock();
@@ -7305,7 +7309,7 @@ const errDetail = (e) => {
 const autoSaves = new Set();
 function autoSave(el, save, cancelEls = []) {
   let skip = false, done = false;
-  const run = () => { if (skip || done || !document.body.contains(el)) return; done = true; autoSaves.delete(run); Promise.resolve(save()).catch(showErr); };
+  const run = () => { if (skip || done || !document.body.contains(el)) return; done = true; autoSaves.delete(run); untilSaved(Promise.resolve(save()).catch(showErr)); };
   el._noSave = () => { skip = true; autoSaves.delete(run); };
   cancelEls.filter(Boolean).forEach(b => b.addEventListener("pointerdown", () => { skip = true; }));
   el.addEventListener("blur", () => setTimeout(run, 0));
@@ -7315,6 +7319,8 @@ function autoSave(el, save, cancelEls = []) {
 const flushSaves = () => [...autoSaves].forEach(f => f());
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushSaves(); });
 window.addEventListener("pagehide", flushSaves);
+// The window was closed (Windows): is everything saved, may its program end? (appwindow.end_when_closed)
+window.deskSaved = () => { if (!window.deskClosed) { window.deskClosed = true; flushSaves(); } return !onTheWay.size; };
 const drafts = {};
 function keepDraft(el, key) {           // a box that creates something: what you typed stays
   if (!el) return;
