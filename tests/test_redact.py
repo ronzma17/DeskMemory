@@ -53,6 +53,16 @@ def test_the_secret_address_of_a_calendar():
         assert redact_for_ai(text) == text
 
 
+def test_a_day_is_not_a_code():
+    """A to-do about 2FA used to hide its day, and the same day of every other to-do. So did an id that ends in "2fa"."""
+    for text in ("- content: Turn on 2FA; dueDate: 2026-12-30\n- content: Pay rent; dueDate: 2026-12-30", "[m0902fa] Wed 2026-12-30 14:00-15:00: Dentist",
+                 "id: [id c772fa]; due: 2027-01-05 10:00", "换掉旧的 OTP; due: 2027/1/5", "验证码登录 2027年1月5日上线", "安全码\n2026.12.30"):
+        assert redact_for_ai(text) == text
+    assert redact_for_ai("Your 2FA code is 482913, good until 2026-12-30") == "Your 2FA code is [CODE], good until 2026-12-30"
+    for code in ("20261230", "2026-1230", "2026-13-30", "2026 1230", "2026-12-301", "2026"):
+        assert "2026" not in redact_for_ai(f"验证码：{code}"), code
+
+
 def test_freight_numbers_untouched():
     for t in ["Container CMAU1234567 / TCNU7075028", "HBL# CNJ260800529 MBL# HLCUSHA2608GMAN5",
               "HS 9403.20.0050 / 9403200000", "Tel 562-951-6018", "FedEx 7946 1234 5678",

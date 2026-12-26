@@ -9,7 +9,7 @@ is, not WHERE it came from (week 3, step 2).
                    the password that lets one app into a mailbox: "abcd efgh ijkl mnop"
                    the address that lets anybody read a Google calendar: "…/private-0a1b2c…/basic.ics"
                    unknown random strings: long, mixed case + digits, high entropy
-    codes          a 4-8 digit number right after "验证码" / "verification code" / "OTP"
+    codes          a 4-8 digit number right after "验证码" / "verification code" / "OTP", unless it is a day
 
 Each finding is replaced by a tag ([CARD], [SECRET], [CODE]) so the index still
 shows that something was there, without what it was.
@@ -196,10 +196,12 @@ _CALENDAR_ADDRESS = re.compile(r"/private-((?:[0-9a-f]\s?){16,40})")
 _ZH_CODE = r"(?:验证码|驗證碼|校验码|校驗碼|动态码|動態碼|动态密码|動態密碼|一次性密[码碼]|安全[码碼])"
 _GAP = r"[^\S\r\n]{0,3}(?:[-‐‑–—−－][^\S\r\n]{0,3})?"
 _DIGITS = rf"(?P<value>(?<!\d)\d(?:{_GAP}\d){{3,7}}(?!\d))"
+# "Turn on 2FA; due: 2026-12-30": a day is no code. Taken for one, it would be hidden wherever else it is in the text, too.
+_DAY = r"(?:19|20)\d\d(?:-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)|[/.](?:0?[1-9]|1[0-2])[/.]|\s?年)"
 _CODE = re.compile(
     rf"(?i)(?:{_ZH_CODE}|verification code|security code|confirmation code"
     r"|one[- ]time (?:pass(?:word|code)|code)|(?<![a-z])(?:otp|2fa)(?![a-z])|your code\b|code is)"
-    r"[^\d\r\n]{0,16}?(?:\r?\n[ \t]*)?" + _DIGITS)
+    rf"[^\d\r\n]{{0,16}}?(?:\r?\n[ \t]*)?(?!{_DAY})" + _DIGITS)
 
 
 # ...and the other word order: "482913 is your one-time passcode".
