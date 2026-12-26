@@ -472,8 +472,9 @@ def test_one_that_does_not_show_is_followed_by_an_ordinary_one(app):
 
 
 # ---- the page -------------------------------------------------------------------------------
-@pytest.mark.parametrize("mode", ["full", "phone"])
-def test_the_page_waits_and_then_is_an_ordinary_page(browser, monkeypatch, tmp_path, mode):  # noqa: F811
+@pytest.fixture
+def served(browser, monkeypatch, tmp_path):  # noqa: F811
+    """A tray's page server. opened(url): that page in a browser, which notes what the page asks for and its errors."""
     monkeypatch.setattr(web.diagnostics, "start", lambda *a: None)
     settings = privacy.load_settings(tmp_path)
     settings.skip_login, settings.ui_lang, settings.theme = True, "en", "light"
@@ -494,7 +495,14 @@ def test_the_page_waits_and_then_is_an_ordinary_page(browser, monkeypatch, tmp_p
         page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(home) else r.abort())
         page.goto(url)
         return page
+    yield NS(url=ui.url, settings=settings, opened=opened)
+    for page in pages:
+        page.close()
+    ui.stop()
 
+
+@pytest.mark.parametrize("mode", ["full", "phone"])
+def test_the_page_waits_and_then_is_an_ordinary_page(served, tmp_path, mode):
     def seen(page):
         """What is on it, once nothing changes any more. Without the clocks."""
         same, last, until = 0, None, time.monotonic() + 30
@@ -505,19 +513,32 @@ def test_the_page_waits_and_then_is_an_ordinary_page(browser, monkeypatch, tmp_p
                                 " document.body.innerText.replace(/\\d+:\\d+/g, '')]")
             same, last = (same + 1 if now == last and "boot" not in now[4] else 0), now
         return last
-    try:
-        waiting = opened(ui.url + "&spare=1")
-        waiting.wait_for_timeout(500)
-        assert waiting.asked == [""]                           # the page itself, nothing else
-        assert waiting.evaluate("[typeof api, typeof I18N, document.body.className]") == ["undefined", "undefined", "boot"]
-        settings.ui_lang, settings.theme, settings.font_size = "zh-Hans", "dark", "l"
-        privacy.save_settings(tmp_path, settings)
-        url = ui.url + ("&page=phone" if mode == "phone" else "")
-        assert waiting.evaluate("([url, theme, font]) => deskGo(url, theme, font)", [url, "dark", "l"]) == "ok"
-        now = seen(waiting)
-        assert now[:3] == ["dark", "l", "zh-Hans"] and now == seen(opened(url))
-        assert [page.errors for page in pages] == [[], []]
-    finally:
-        for page in pages:
-            page.close()
-        ui.stop()
+    waiting = served.opened(served.url + "&spare=1")
+    waiting.wait_for_timeout(500)
+    assert waiting.asked == [""]                               # the page itself, nothing else
+    assert waiting.evaluate("[typeof api, typeof I18N, document.body.className]") == ["undefined", "undefined", "boot"]
+    served.settings.ui_lang, served.settings.theme, served.settings.font_size = "zh-Hans", "dark", "l"
+    privacy.save_settings(tmp_path, served.settings)
+    url = served.url + ("&page=phone" if mode == "phone" else "")
+    assert waiting.evaluate("([url, theme, font]) => deskGo(url, theme, font)", [url, "dark", "l"]) == "ok"
+    now, ordinary = seen(waiting), served.opened(url)
+    assert now[:3] == ["dark", "l", "zh-Hans"] and now == seen(ordinary)
+    assert [waiting.errors, ordinary.errors] == [[], []]
+
+
+def test_the_quick_search_bar_does_not_wait_for_the_page_behind_it(served):
+    """On the Mac the bar took a second longer after some minutes: the page behind it needed more than the 0.3 s that the
+    start allows it, and WebKit runs the clocks of a hidden page only once a second."""
+    page = served.opened(served.url + "&spare=1")
+    page.route("**/api/today*", lambda request: None)          # no answer
+    page.evaluate("""url => {
+        window.setTimeout = () => 0;                           // no clock
+        window.pywebview = {api: {compact: async height => { window.bar = height; return true; }}};
+        deskGo(url, "light", "m");
+        deskMode("mini");
+    }""", served.url)
+    until = time.monotonic() + 20
+    while not page.evaluate("window.bar") and time.monotonic() < until:
+        page.wait_for_timeout(50)
+    assert page.evaluate("[window.bar > 0, document.activeElement.id, document.body.matches('.miniMode:not(.boot)')]") == [True, "miniQuery", True]
+    assert page.errors == []
