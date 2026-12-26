@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import io
 import os
+import threading
 import time
 from pathlib import Path
 
 from . import mac_native, privacy
+from .clip_window import PANEL_ENV
 from .clipboard import (allowed_item, allowed_source, classify, excel_text, recording_session,
                         sample_change, shortcut_request)
 from .mac_keys import Bindings
+from .spare import Line
 
 PRIVATE_TYPES = {
     "org.nspasteboard.ConcealedType",
@@ -21,6 +24,9 @@ PRIVATE_TYPES = {
     "com.mydeskmemory.local",
 }
 LIMIT = 4 * 1024 * 1024
+LOADED_IN = 15        # seconds: a new panel's page. Later than that it isn't coming
+DRAWN_IN = 2          # ...and its list. Then the panel shows without it
+ANSWERS_IN = 10       # ...and then its program ends: the next time, a new one is started
 
 
 def front():
@@ -240,6 +246,29 @@ def capture(panel, board, seq, source, session=None):
             panel.history.add(app, *item, source_pid=source[0])
 
 
+class PanelLine:
+    """The tray's end of the panel's program, like clip_window.PanelSignal on Windows. Starting that program took two
+    seconds each time; now it is started once and waits hidden (12-26). Only numbers cross here, no clippings or keys."""
+
+    def __init__(self, run) -> None:
+        self.line, self.proc = Line.start(run)
+        self.mu = threading.Lock()
+        self.number, self.on = 0, False
+
+    def request(self, show: bool) -> None:
+        with self.mu:
+            self.number, self.on = self.number + 1, show
+            self.line.tell(f"{'show' if show else 'hide'} {self.number}")
+
+    def wanted(self) -> bool:
+        """Is it open? The panel itself can close too: Esc, or its X."""
+        with self.mu:
+            while closed := self.line.hear(0):
+                if closed == f"closed {self.number}":
+                    self.on = False
+            return self.on
+
+
 def run(panel):
     import objc
     from AppKit import NSPasteboard
@@ -271,10 +300,9 @@ def run(panel):
                 with objc.autorelease_pool():
                     interval = 0.06 if panel.opened() else 0.18
                     valid = panel.api.lock.valid(panel.key)
-                    if not valid and panel.opened():
-                        panel.window.close()
                     active = valid and prefs.get("enabled") == "1"
                     want = shortcut_request(panel, valid)
+                    panel._maintain(want is not None and want.paste_slots and bool(panel.clip_keys["clipboard"]))
                     if want != requested or (retry_at and time.monotonic() >= retry_at):
                         requested, retry_at = want, None
                         mapping = want.bindings(mac=True) if want else {}
@@ -311,23 +339,71 @@ def run(panel):
 
 
 def show_panel(url, data_dir):
-    """Standalone nonactivating panel. WebKit renders the existing clipboard UI."""
+    """The panel's program. A nonactivating panel, in which WebKit renders the existing clipboard page. It stays hidden
+    until the tray asks for it (PanelLine), and is hidden again when it is closed."""
     import AppKit as ak
     import objc
     import WebKit as wk
     from Foundation import NSObject, NSTimer, NSURL, NSURLRequest
+    from PyObjCTools import AppHelper
     from . import clip_size
 
+    line = Line(os.environ.pop(PANEL_ENV))
     app = ak.NSApplication.sharedApplication()
     app.setActivationPolicy_(ak.NSApplicationActivationPolicyAccessory)
-    point = ak.NSEvent.mouseLocation()
-    screen = next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)),
-                  ak.NSScreen.mainScreen())
-    area = screen.visibleFrame()
-    (w, h), minimum = clip_size.dimensions(data_dir, (int(area.size.width), int(area.size.height)))
-    x = point.x + 12 if point.x + w + 12 <= (area.origin.x + area.size.width) else point.x - w - 12
-    x = max(area.origin.x, min(x, (area.origin.x + area.size.width) - w))
-    y = max(area.origin.y, min(point.y + 32 - h, (area.origin.y + area.size.height) - h))
+    loaded, on = False, False
+    number = drawn = 0                          # what the tray asked for last, and the last one that the page has drawn
+
+    def place():
+        """Next to the pointer, on the screen it is on now."""
+        point = ak.NSEvent.mouseLocation()
+        screen = next((s for s in ak.NSScreen.screens() if ak.NSMouseInRect(point, s.frame(), False)),
+                      ak.NSScreen.mainScreen())
+        area = screen.visibleFrame()
+        (w, h), minimum = clip_size.dimensions(data_dir, (int(area.size.width), int(area.size.height)))
+        x = point.x + 12 if point.x + w + 12 <= (area.origin.x + area.size.width) else point.x - w - 12
+        x = max(area.origin.x, min(x, (area.origin.x + area.size.width) - w))
+        y = max(area.origin.y, min(point.y + 32 - h, (area.origin.y + area.size.height) - h))
+        panel.setMinSize_(ak.NSMakeSize(*minimum))
+        panel.setFrame_display_(ak.NSMakeRect(x, y, w, h), False)
+
+    def later(seconds, work):
+        NSTimer.scheduledTimerWithTimeInterval_repeats_block_(seconds, False, lambda _: work())
+
+    def turn(show):
+        """Open or close it. The page drops the old list and fetches the current one before it is seen."""
+        nonlocal on
+        on, asked = show, number
+
+        def late():
+            return on and number == asked != drawn
+        if show:
+            place()
+            later(DRAWN_IN, lambda: late() and panel.orderFrontRegardless())
+            later(ANSWERS_IN, lambda: late() and end())
+        else:
+            if panel.editing:
+                stop_typing()
+            panel.orderOut_(None)
+        view.evaluateJavaScript_completionHandler_(
+            f"document.activeElement?.blur(); window.clipVisibility({number}, {int(show)})", None)
+
+    def stop_typing():
+        panel.editing = False
+        panel.makeFirstResponder_(None)
+        panel.resignKeyWindow()
+
+    def end():
+        os._exit(0)
+
+    def listen():
+        def go(what, asked):
+            nonlocal number
+            number = int(asked)
+            turn(what == "show")
+        while said := line.hear():
+            AppHelper.callAfter(go, *said.split())
+        end()                                   # the tray is gone
 
     class DMClipPanel(ak.NSPanel):
         def canBecomeKeyWindow(self):
@@ -341,27 +417,32 @@ def show_panel(url, data_dir):
             return True
 
     class DMClipDelegate(NSObject, protocols=[objc.protocolNamed("WKScriptMessageHandler"),
+                                              objc.protocolNamed("WKNavigationDelegate"),
                                               objc.protocolNamed("NSWindowDelegate")]):
         def windowDidEndLiveResize_(self, note):
             size = note.object().frame().size
             clip_size.remember(data_dir, (round(size.width), round(size.height)))
 
-        def windowWillClose_(self, note):
-            app.stop_(None)
+        def webViewWebContentProcessDidTerminate_(self, view):
+            end()                               # WebKit's program for the page broke down
 
         def userContentController_didReceiveScriptMessage_(self, controller, message):
+            nonlocal loaded, drawn
             if not message.frameInfo().isMainFrame():
                 return
             origin = message.frameInfo().securityOrigin()
             if str(origin.host()) != "127.0.0.1" or origin.port() != int(endpoint.port()):
                 return
-            action = message.body()
-            if action == "ready":
-                if fallback.isValid():
-                    fallback.invalidate()
-                    panel.orderFrontRegardless()
-            elif action == "close":
-                panel.close()
+            action, _, asked = str(message.body()).partition(" ")
+            if action == "loaded" and not loaded:
+                loaded = True
+                threading.Thread(target=listen, name="clipboard-show", daemon=True).start()
+            elif action == "ready" and on and asked == str(number):
+                drawn = number
+                panel.orderFrontRegardless()
+            elif action == "close" and on:
+                line.tell(f"closed {number}")
+                turn(False)
             elif action == "accessibility":
                 mac_native.open_privacy("accessibility")
             elif action in ("pin", "unpin"):
@@ -371,18 +452,15 @@ def show_panel(url, data_dir):
                 panel.makeKeyWindow()
                 panel.makeFirstResponder_(view)
             elif action == "release" and panel.editing:
-                panel.editing = False
-                panel.makeFirstResponder_(None)
-                panel.resignKeyWindow()
+                stop_typing()
 
     endpoint = NSURL.URLWithString_(url)
     flags = (ak.NSWindowStyleMaskNonactivatingPanel | ak.NSWindowStyleMaskResizable |
              ak.NSWindowStyleMaskBorderless)
     panel = DMClipPanel.alloc().initWithContentRect_styleMask_backing_defer_(
-        ak.NSMakeRect(x, y, w, h), flags, ak.NSBackingStoreBuffered, False)
+        ak.NSMakeRect(0, 0, *clip_size.DEFAULT), flags, ak.NSBackingStoreBuffered, False)
     panel.editing = False
     panel.setTitle_("DeskMemory")
-    panel.setMinSize_(ak.NSMakeSize(*minimum))
     panel.setReleasedWhenClosed_(False)
     panel.setHidesOnDeactivate_(False)
     panel.setBecomesKeyOnlyIfNeeded_(True)
@@ -399,7 +477,7 @@ def show_panel(url, data_dir):
     (() => {
       const send = action => window.webkit.messageHandlers.desk.postMessage(action);
       window.pywebview = {api:{
-        ready: async () => send('ready'),
+        ready: async number => send('ready ' + number),
         pin: async on => send(on ? 'pin' : 'unpin'),
         close: () => send('close'), accessibility: () => send('accessibility')
       }};
@@ -414,7 +492,10 @@ def show_panel(url, data_dir):
     """
     controller.addUserScript_(wk.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
         bridge, wk.WKUserScriptInjectionTimeAtDocumentStart, True))
-    view = DMClipWebView.alloc().initWithFrame_configuration_(ak.NSMakeRect(0, 0, w, h), config)
+    controller.addUserScript_(wk.WKUserScript.alloc().initWithSource_injectionTime_forMainFrameOnly_(
+        "window.webkit.messageHandlers.desk.postMessage('loaded')", wk.WKUserScriptInjectionTimeAtDocumentEnd, True))
+    view = DMClipWebView.alloc().initWithFrame_configuration_(ak.NSMakeRect(0, 0, *clip_size.DEFAULT), config)
+    view.setNavigationDelegate_(delegate)
     panel.setContentView_(view)
 
     def drag(event):
@@ -426,17 +507,8 @@ def show_panel(url, data_dir):
                 return None
         return event
 
-    monitor = ak.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(ak.NSEventMaskLeftMouseDown, drag)
-    # Keep the already positioned panel hidden until its first themed list is
-    # drawn. Only fall back if WebKit never sends the ready message.
-    fallback = NSTimer.scheduledTimerWithTimeInterval_repeats_block_(
-        2.0, False, lambda _: panel.orderFrontRegardless()
-    )
-    try:
-        view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))
-        app.run()
-    finally:
-        fallback.invalidate()
-        ak.NSEvent.removeMonitor_(monitor)
-        controller.removeScriptMessageHandlerForName_("desk")
+    monitor = ak.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(ak.NSEventMaskLeftMouseDown, drag)  # noqa: F841
+    later(LOADED_IN, lambda: loaded or end())
+    view.loadRequest_(NSURLRequest.requestWithURL_(endpoint))
+    app.run()
     return 0

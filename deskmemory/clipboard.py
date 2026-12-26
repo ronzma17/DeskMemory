@@ -374,7 +374,7 @@ class Clipboard:
         self.window = AppWindow()
         self._signal = None
         self._panel_key = None
-        self._warm_after = 0.
+        self._warm_after = time.monotonic() + 10 if sys.platform == "darwin" else 0.    # on the Mac the app's window comes first
         self.mu = threading.RLock()
         self.stop = threading.Event()
         self.key = self.query = ""
@@ -427,7 +427,17 @@ class Clipboard:
         self._signal = self._panel_key = None
 
     def _launch(self, show):
-        if sys.platform == "win32":
+        if sys.platform == "darwin":
+            from .clip_window import PANEL_ENV
+            from .mac_clipboard import PanelLine
+            self._warm_after = time.monotonic() + 10
+            signal = PanelLine(lambda name, **options: self.window.start(
+                self.url + "&standby=1#" + self.key, {PANEL_ENV: name}, **options))
+            if show:
+                signal.request(True)
+            self.window.proc = signal.proc
+            self._signal, self._panel_key = signal, self.key
+        elif sys.platform == "win32":
             from .clip_window import PanelSignal
             # Only prewarm a shell for users who enabled clipboard hotkeys.
             # A unique event pair prevents delayed commands reaching the next login.
@@ -457,7 +467,7 @@ class Clipboard:
             self._dispose()
 
     def _maintain(self, keys):
-        """Called by the Windows listener. A locked or changed session loses its helper."""
+        """Called by the listener. A locked or changed session loses its helper."""
         with self.mu:
             if self.stop.is_set():
                 return

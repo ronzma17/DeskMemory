@@ -141,6 +141,7 @@ def test_mac_first_press_opens_only_then_registers_slots(panel, monkeypatch):
     panel.history.prefs.clear()
     panel.update_shortcuts("")
     panel.toggle = Mock(side_effect=lambda: panel.history.set_history(True, False))
+    panel._maintain = Mock()
     panel.history.slot_id = Mock()
     board = Mock(return_value=NS(changeCount=lambda: 1))
     monkeypatch.setitem(sys.modules, "objc", NS(autorelease_pool=nullcontext))
@@ -162,11 +163,13 @@ def test_mac_first_press_opens_only_then_registers_slots(panel, monkeypatch):
         step = next(steps)
         if step == 1:
             assert not panel.failed
+            panel._maintain.assert_called_once_with(False)
             board.assert_not_called()
             pressed[0](2)  # no paste until the full registrations are installed
             pressed[0](1)
             pressed[0](2)
         if step == 2:
+            assert panel._maintain.call_args.args == (True,)
             panel.history.set_history(False, False)
             pressed[0](1)  # a queued event must not undo an explicit opt-out
         return step == 3
@@ -244,6 +247,7 @@ def test_mac_live_rebind_disable_and_drop_stale_press(panel, monkeypatch):
     monkeypatch.setattr(mac_clipboard, "sample_change", lambda *_: None)
     paste = Mock()
     monkeypatch.setattr(mac_clipboard, "paste", paste)
+    panel._maintain = Mock()
     panel.history.slot_id = Mock(return_value=77)
     steps = iter(range(5))
 
@@ -265,6 +269,7 @@ def test_mac_live_rebind_disable_and_drop_stale_press(panel, monkeypatch):
     monkeypatch.setattr(panel.stop, "wait", wait)
     mac_clipboard.run(panel)
     assert [mapping.get(2) for mapping in mappings] == ["Ctrl+Alt+J", "Cmd+Alt+J", None]
+    assert [c.args for c in panel._maintain.call_args_list] == [(True,), (True,), (False,), (False,)]
     panel.history.slot_id.assert_called_once_with(1)
     paste.assert_called_once_with(panel, 77, direct=True)
 
@@ -298,6 +303,7 @@ def test_mac_clipboard_asks_again_until_the_key_is_free(panel, monkeypatch):
     monkeypatch.setattr(mac_clipboard, "sample_change", lambda *_: None)
     monkeypatch.setattr(mac_clipboard, "time", NS(monotonic=lambda: clock[0]))
     failed = []
+    panel._maintain = Mock()
 
     def wait(delay):
         failed.append(list(panel.failed))
