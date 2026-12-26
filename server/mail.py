@@ -29,6 +29,7 @@ T = {
         "valid": "This code expires in {minutes} minutes and can only be used once.",
         "notyou": "Never share this code. If you didn't request it, you can ignore this email.",
         "careful": "Never share this code. If you didn't request it, someone may be using your computer.",
+        "nomore": "We can't send more codes today. Try again tomorrow, or sign in with Google.",
     },
     "zh-Hans": {
         "subject": "{code} 是你的 DeskMemory 验证码",
@@ -39,6 +40,7 @@ T = {
         "valid": "验证码在 {minutes} 分钟内有效，只能使用一次。",
         "notyou": "请勿将验证码告诉他人。如果你没有申请验证码，请忽略这封邮件。",
         "careful": "请勿将验证码告诉他人。如果你没有申请验证码，可能有人正在使用你的电脑。",
+        "nomore": "今天无法再发送验证码。请明天再试，或用 Google 登录。",
     },
     "zh-Hant": {
         "subject": "{code} 是你的 DeskMemory 驗證碼",
@@ -49,6 +51,7 @@ T = {
         "valid": "驗證碼在 {minutes} 分鐘內有效，只能使用一次。",
         "notyou": "請勿將驗證碼告訴他人。如果你沒有申請驗證碼，請忽略這封郵件。",
         "careful": "請勿將驗證碼告訴他人。如果你沒有申請驗證碼，可能有人正在使用你的電腦。",
+        "nomore": "今天無法再寄送驗證碼。請明天再試，或用 Google 登入。",
     },
 }
 
@@ -62,6 +65,11 @@ def pick_lang(lang: str | None) -> str:
     if low.startswith("zh"):
         return "zh-Hant" if any(x in low for x in ("hant", "tw", "hk", "mo")) else "zh-Hans"
     return "en"
+
+
+def no_more(lang: str | None) -> str:
+    """What the app shows instead when no code goes out. Every version shows the server's own sentence."""
+    return T[pick_lang(lang)]["nomore"]
 
 
 def render(kind: str, code: str, lang: str | None = "en", minutes: int = 10) -> tuple[str, str, str]:
