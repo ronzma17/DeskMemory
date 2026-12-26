@@ -2,6 +2,7 @@
 import signal
 import sys
 import threading
+from functools import partial
 from types import SimpleNamespace as NS
 from unittest.mock import Mock
 
@@ -47,8 +48,8 @@ def desktop(monkeypatch, windows):
     icon = NS(run=lambda setup: setup(icon))
     threads = {}
 
-    def thread(*, name, target, **kwargs):
-        return NS(start=lambda: threads.update({name: target}))
+    def thread(*, name, target, args=(), **kwargs):
+        return NS(start=lambda: threads.update({name: partial(target, *args)}))
 
     monkeypatch.setattr(control.stop, "wait", Mock(side_effect=lambda seconds: control.stop.set()))
     monkeypatch.setattr(tray, "threading", NS(Thread=thread, Event=threading.Event, Lock=threading.Lock))
@@ -107,12 +108,14 @@ def test_after_logging_in_only_the_recorder_waits(tmp_path, monkeypatch, windows
 ])
 def test_existing_tray_only_notified_on_manual_open(tmp_path, monkeypatch, windows, kind, login, show):
     windows.return_value = NS(kind=kind)
-    event = Mock()
+    event, windll = Mock(), Mock()
     monkeypatch.setitem(sys.modules, "win32api", NS(GetLastError=lambda: 183, CloseHandle=Mock()))
     monkeypatch.setitem(sys.modules, "winerror", NS(ERROR_ALREADY_EXISTS=183))
     monkeypatch.setitem(sys.modules, "win32event", event)
+    monkeypatch.setattr("ctypes.windll", windll, raising=False)
     assert tray.run_tray(Config(data_dir=tmp_path), login=login) == 0
     assert event.SetEvent.called is show
+    assert windll.user32.AllowSetForegroundWindow.called is show       # the window is the other program's
     assert windows.call_count == int(not login)
 
 

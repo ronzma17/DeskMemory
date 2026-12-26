@@ -233,7 +233,7 @@ def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_pat
         # macOS makes a normal app of it first, with its own brain in the Dock, and only lets the menu bring
         # the window to the front again once it is just an icon in the menu bar (12-25)
         ours.setActivationPolicy_(0)
-        window.show.side_effect = lambda url: shown_as.append(ours.activationPolicy())
+        window.show.side_effect = lambda url, **how: shown_as.append(ours.activationPolicy())
         answer = ours.delegate().applicationShouldHandleReopen_hasVisibleWindows_
         if sys.platform == "darwin":
             assert answer.signature == b"Z@:@Z"         # a plain yes or no, not objects

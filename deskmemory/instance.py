@@ -20,6 +20,7 @@ from .config import make_parent
 NAME = "Local\\DeskMemoryRecorder"   # Local\ = per Windows login session
 OLD_NAME = "Local\\ScreenMemoryRecorder"   # before the rename (12-04): an old tray may still run
 TRAY_NAME = "Local\\DeskMemoryTray"
+BELL_NAME = "Local\\DeskMemoryShow"     # rung by a second start: show the window
 
 
 def mutex_name(data_dir: Path, base: str = NAME) -> str:
@@ -27,6 +28,24 @@ def mutex_name(data_dir: Path, base: str = NAME) -> str:
     restore or a test into a different folder (e.g. DESKMEMORY_HOME=demo)."""
     folder = str(Path(data_dir).resolve()).lower().encode("utf-8")
     return f"{base}-{hashlib.sha1(folder).hexdigest()[:12]}"
+
+
+def ring(data_dir: Path) -> bool:
+    """Windows: DeskMemory was started again. Ring the running tray's bell, and it shows the window. False: none runs."""
+    import ctypes
+
+    import win32api
+    import win32event
+    try:
+        win32api.CloseHandle(win32event.OpenMutex(0x00100000, False, mutex_name(data_dir, TRAY_NAME)))     # SYNCHRONIZE
+        bell = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, mutex_name(data_dir, BELL_NAME))
+    except win32api.error:
+        return False
+    # Windows lets a program that was just started come to the front. That is this one, and the window is another's.
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)
+    win32event.SetEvent(bell)
+    win32api.CloseHandle(bell)
+    return True
 
 
 class AlreadyRunning(RuntimeError):

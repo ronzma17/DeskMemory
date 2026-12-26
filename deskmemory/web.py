@@ -132,9 +132,28 @@ def _data_location(folder) -> str:
     return "default"
 
 
-def page_html(data_dir) -> bytes:
+SCRIPT = b'<script id="pageScript">'       # index.html: the page's own script, the last one
+# 12-26: the page of a window that is made ahead of time (spare.py). Its script is there as text only, so no clock runs,
+# nothing is asked and nothing of the user's is in it. deskGo makes it an ordinary page that was opened just now.
+HELD = b"""<script>
+window.deskGo = (url, theme, font) => {
+  history.replaceState(null, "", url);
+  document.documentElement.dataset.font = font;
+  applyTheme(theme);
+  const held = document.getElementById("pageScript"), now = document.createElement("script");
+  now.textContent = held.textContent;
+  held.replaceWith(now);
+  window.dispatchEvent(new Event("pywebviewready"));      // it was too early for the script that runs only now
+  return "ok";
+};
+</script>
+<script id="pageScript" type="text/plain">"""
+
+
+def page_html(data_dir, *, held: bool = False) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
-    asking for it afterwards would show the wrong colours for a moment."""
+    asking for it afterwards would show the wrong colours for a moment.
+    held: it does nothing yet (HELD)."""
     from .privacy import load_settings
     try:
         st = load_settings(data_dir)
@@ -152,6 +171,8 @@ def page_html(data_dir) -> bytes:
                         b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
     page = page.replace(b'<script src="../../site/plans.js"></script>',
                         b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
+    if held:
+        page = page.replace(SCRIPT, HELD, 1)
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 WEB_CONFIRM_S = 60     # how long a question waits for "may the AI search for this?"
@@ -5964,7 +5985,7 @@ def make_handler(api: Api, token: str, port: int):
                     # 12-13: the Mac's window (pywebview on WebKit) builds window.pywebview.api with
                     # new Function(), which needs 'unsafe-eval'; WebView2 on Windows doesn't.
                     evals = " 'unsafe-eval'" if sys.platform == "darwin" else ""
-                    return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
+                    return self._send(200, page_html(api.data_dir, held="spare" in qs), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" + evals})
                 if url.path == "/api/lock":       # free: the lock screen needs language + state

@@ -598,9 +598,9 @@ def first_tray(data_dir: Path, *, notify: bool = True):
     import win32api
     import win32event
     import winerror
-    from .instance import TRAY_NAME, mutex_name
+    from .instance import BELL_NAME, TRAY_NAME, mutex_name, ring
     lock_name = mutex_name(data_dir, TRAY_NAME)
-    bell_name = mutex_name(data_dir, "Local\\DeskMemoryShow")
+    bell_name = mutex_name(data_dir, BELL_NAME)
     lock = win32event.CreateMutex(None, False, lock_name)
     # GetLastError RIGHT after CreateMutex: any Windows call in between (even working out a
     # folder path) overwrites it, and then a second tray thinks it is the first (12-04)
@@ -609,12 +609,7 @@ def first_tray(data_dir: Path, *, notify: bool = True):
         win32api.CloseHandle(lock)
         if not notify:
             return None
-        try:
-            bell = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, bell_name)
-            win32event.SetEvent(bell)
-            win32api.CloseHandle(bell)
-        except win32api.error:
-            pass
+        ring(data_dir)
         return None
     _keep.append(lock)       # held until we exit; Windows frees it even after a crash
     return win32event.CreateEvent(None, False, False, bell_name)   # auto-reset, starts off
@@ -622,6 +617,8 @@ def first_tray(data_dir: Path, *, notify: bool = True):
 
 # ---- the tray ------------------------------------------------------------------------
 LOGIN_DELAY = 30     # seconds: at login, let Windows and your other apps start first
+READY_AFTER = 3      # seconds after a window was closed until the next one is made (spare.py)
+READY_AT_LOGIN = 10  # ...and after LOGIN_DELAY
 
 
 def is_store() -> bool:
@@ -659,11 +656,11 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
             return False
     try:
         old = window.proc
-        window.show(url)
+        ready = window.show(url, mode=mode)
         opened = window.proc is not None and window.proc is not old
         # Don't navigate again on startup. On macOS a command sent before
         # the new window starts listening would also be lost.
-        if not opened or mode not in ("full", "phone"):
+        if ready is not True and (not opened or mode not in ("full", "phone")):
             modes.request(mode)
         return opened
     except Exception as e:
@@ -844,10 +841,30 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if ui and ui[0].api.clips:
                 ui[0].api.clips.desktop_closed()
 
-    def watch_desktop(proc):
-        proc.wait()
+    def watch_desktop(proc, mode):
+        came = window.arrived(proc)
+        if came:
+            proc.wait()
         with ui_lock:
             desktop_closed(proc)
+        if came:
+            get_ready(READY_AFTER)
+        elif not quitting.is_set():
+            print("[tray] window failed: the one that was ready did not show")
+            show_mode(mode)
+
+    def get_ready(after) -> None:
+        """Windows: make the next window ahead of time, so that it opens in a moment. Not during a game or a call, and
+        only once for each window that was closed: one that can't start isn't tried again and again."""
+        if sys.platform != "win32" or quitting.wait(after):
+            return
+        busy.wait_until_free(quitting.is_set)
+        with ui_lock:
+            if window.proc is None and not quitting.is_set() and not closed():      # that page needs no second window
+                try:
+                    window.prepare(ui[0].url)
+                except Exception as e:      # then it opens the ordinary way
+                    print(f"[tray] window failed to get ready: {type(e).__name__}")
 
     def serve(app=True):
         """ui[0], made on first use (hold ui_lock): what the window shows. A memory that can't be opened gets
@@ -881,7 +898,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
             if _show_desktop(window, modes, ui[0].url, mode, beta_label=beta_label):
-                threading.Thread(target=watch_desktop, args=(window.proc,),
+                threading.Thread(target=watch_desktop, args=(window.proc, mode),
                                  name="desktop-exit", daemon=True).start()
 
     def quick_key() -> None:
@@ -1079,6 +1096,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         # the tray. A second start just rings the doorbell (first_tray).
         if not quiet:
             open_ui(icon, None)
+        elif ui:
+            threading.Thread(target=get_ready, args=(busy.start_up_left() + READY_AT_LOGIN,), name="ready", daemon=True).start()
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             gate.refresh()
