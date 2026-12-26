@@ -61,7 +61,8 @@ GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 MAX_BODY = 200_000            # bytes: a normal question round is 2-20 KB
 ASSISTANT_BODY = 1_500_000    # with a long chat, its files and what was looked up for the question
 ASSISTANT_OUTPUT = 20_000     # tokens, the thinking included
-TOKEN_DAYS = 90
+TOKEN_DAYS = 90               # a sign-in ends when its computer hasn't been heard from for this long
+SIGN_IN_AGAIN = "sign in again (missing, wrong or expired token)"
 
 
 def env(name: str, default: str = "") -> str:
@@ -828,19 +829,18 @@ def mint(user: str, days: int = TOKEN_DAYS) -> str:
     return f"{payload}.{_sign(payload)}"
 
 
-def check_token(token: str) -> str:
-    """The user id, or raises 401."""
+def check_token(token: str) -> tuple[str, int]:
+    """(the user id, the time written into it), or raises 401 when the token isn't one of ours.
+    That time alone doesn't end a sign-in: see user_of."""
     try:
         user_b64, exp, sig = token.split(".")
         payload = f"{user_b64}.{exp}"
         if not hmac.compare_digest(sig, _sign(payload)):
             raise ValueError("bad signature")
-        if int(exp) < time.time():
-            raise ValueError("expired")
         user_b64 = user_b64.partition("~")[0]
-        return base64.urlsafe_b64decode(user_b64 + "=" * (-len(user_b64) % 4)).decode()
+        return base64.urlsafe_b64decode(user_b64 + "=" * (-len(user_b64) % 4)).decode(), int(exp)
     except (ValueError, UnicodeDecodeError):
-        raise HTTPException(401, "sign in again (missing, wrong or expired token)") from None
+        raise HTTPException(401, SIGN_IN_AGAIN) from None
 
 
 # ---- daily usage (counts only, never content) --------------------------------------------------
@@ -1917,9 +1917,12 @@ def maintenance_status():
 def user_of(authorization: str | None) -> str:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "sign in first")
-    user = check_token(authorization[7:])
+    user, until = check_token(authorization[7:])
     issued, fingerprint = _session(authorization)
-    _check_switch(get_usage().get_account(_device_key(user)) or {}, issued, fingerprint)
+    state = get_usage().get_account(_device_key(user)) or {}
+    if max(until, _sessions(state).get(fingerprint, 0) + TOKEN_DAYS * 86400) < time.time():
+        raise HTTPException(401, SIGN_IN_AGAIN)
+    _check_switch(state, issued, fingerprint)
     if not get_auth().session_ok(user, issued):       # signed in before the password changed
         raise HTTPException(401, "sign in again (your password was changed)")
     gone = get_usage().get_account(gone_key(user))
@@ -1943,7 +1946,7 @@ def get_auth():
     if _auth is None or _auth.get.__self__ is not get_usage():   # usage swapped (tests)
         m = _authmod()
         u = get_usage()
-        _auth = m.Auth(u.get_account, u.set_account, m.Senders(env), code_update=u.code_update)
+        _auth = m.Auth(u.get_account, m.Senders(env), code_update=u.code_update)
     return _auth
 
 
@@ -1951,6 +1954,15 @@ def _invited(email: str) -> None:
     allowed = [e.strip().lower() for e in env("RELAY_ALLOWED_EMAILS").split(",") if e.strip()]
     if allowed and email.strip().lower() not in allowed:   # while testing: only invited people
         raise HTTPException(403, f"{email} isn't invited yet")
+
+
+# A request that waits for the mail server or for Stripe (up to 20 seconds) waits in one of these threads. On the
+# loop it held up everybody else's requests, and in the common threads many of them could.
+_slow_threads = anyio.CapacityLimiter(20)
+
+
+async def _aside(work, *args):
+    return await anyio.to_thread.run_sync(work, *args, limiter=_slow_threads)
 
 
 async def _body(request: Request) -> dict:
@@ -1979,8 +1991,8 @@ async def auth_email_code(request: Request):
         return notice
     if b.get("purpose") == "signup" and not get_usage().get_account(str(b.get("email", "")).strip().lower()):
         _invited(str(b.get("email", "")))      # 12-12: someone who has an account is told so instead
-    return _auth_call(lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
-                                                    str(b.get("lang", "en"))[:20]))
+    return await _aside(_auth_call, lambda: get_auth().email_code(str(b.get("email", "")), str(b.get("purpose", "")),
+                                                                  str(b.get("lang", "en"))[:20]))
 
 
 CODE_OK_S = 600       # a checked code allows deleting the account for 10 minutes
@@ -1996,7 +2008,7 @@ async def pin_code(request: Request, authorization: str | None = Header(None)):
     except HTTPException:
         b = {}
     purpose = "delete" if b.get("for") == "delete" else "pin"
-    return _auth_call(lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
+    return await _aside(_auth_call, lambda: get_auth().pin_code(user, purpose, str(b.get("lang", "en"))[:20]))
 
 
 @app.post("/v1/pin/check")
@@ -2004,10 +2016,8 @@ async def pin_check(request: Request, authorization: str | None = Header(None)):
     user, b = user_of(authorization), await _body(request)
     r = _auth_call(lambda: get_auth().pin_check(user, str(b.get("code", ""))))
     if isinstance(r, dict) and r.get("ok"):                 # remembered: deleting the account needs it
-        u = get_usage()
-        acct = u.get_account(user) or {"created": time.time()}
-        acct["code_ok_at"] = time.time()
-        u.set_account(user, acct)
+        now = time.time()
+        get_usage().code_update(user, lambda acct: ({"created": now, **acct, "code_ok_at": now}, None))
     return r
 
 
@@ -2815,11 +2825,13 @@ def _devices(user: str) -> dict:
     return devs
 
 
-def _save_devices(user: str, devs: dict) -> None:
-    u = get_usage()
-    acct = u.get_account(user) or {"created": time.time()}
-    acct["devices"] = {k: v for k, v in devs.items() if not v.get("legacy")}
-    u.set_account(user, acct)
+def _change_devices(user: str, change) -> None:
+    """change(devices) on the record as it is by then: a payment may have been noted in it since it was read."""
+    def update(acct):
+        devs = dict(acct.get("devices") or {})
+        change(devs)
+        return {"created": time.time(), **acct, "devices": devs}, None
+    get_usage().code_update(user, update)
 
 
 @app.get("/v1/key")
@@ -2851,11 +2863,10 @@ async def put_key(request: Request, authorization: str | None = Header(None)):
         raise HTTPException(409, "this computer already has a different key on the server")
     get_vault().put(name, key)
     if device and device != "main":
-        devs = _devices(user)
-        d = devs.get(device) or {"added": time.time()}
-        d.update(name=str(body.get("name") or d.get("name") or "")[:60], last=time.time())
-        devs[device] = d
-        _save_devices(user, devs)
+        def note(devs):
+            d = devs.get(device) or {"added": time.time()}
+            devs[device] = {**d, "name": str(body.get("name") or d.get("name") or "")[:60], "last": time.time()}
+        _change_devices(user, note)
     return {"stored": True}
 
 
@@ -2865,9 +2876,7 @@ def delete_key(device: str | None = None, authorization: str | None = Header(Non
     user = user_of(authorization)
     get_vault().delete(_key_name(user, device))
     if device and device != "main":
-        devs = _devices(user)
-        devs.pop(device, None)
-        _save_devices(user, devs)
+        _change_devices(user, lambda devs: devs.pop(device, None))
     return {"deleted": True}
 
 
@@ -2926,6 +2935,26 @@ def _session(authorization):
     return issued, hashlib.sha256(token.encode()).hexdigest()
 
 
+# 12-25: a sign-in used to end 90 days after the day it was made, on a computer in use every day too, and
+# its cloud backups stopped with it. It lasts as long as its computer reports, so what is kept here for each
+# sign-in is when that was last. Signing out forgets it, and so does moving the account to another computer.
+SESSIONS_MOST = 20
+
+
+def _sessions(state):
+    """{a sign-in's fingerprint: when its computer last reported}"""
+    if "sessions" in state:
+        return state["sessions"]
+    active = state.get("active") or {}               # a record from before 12-25
+    return {active["session"]: active.get("seen") or 0} if active.get("session") else {}
+
+
+def _note_session(state, fingerprint, now):
+    kept = {k: at for k, at in _sessions(state).items() if now - at < TOKEN_DAYS * 86400}
+    kept[fingerprint] = int(now)
+    state["sessions"] = dict(sorted(kept.items(), key=lambda x: x[1])[-SESSIONS_MOST:])
+
+
 def _check_switch(state, issued, fingerprint):
     if issued <= state.get("revoked_through", 0) and state.get("owner") != fingerprint:
         raise HTTPException(401, "device_switched")
@@ -2945,6 +2974,7 @@ def _device_action(authorization, body, action):
         now = time.time()
         if not state:
             state["active"] = legacy.get("active")
+        _note_session(state, fingerprint, now)
         active = state.get("active") or {}
         cur = active if now - float(active.get("seen") or 0) < ACTIVE_TTL else {}
         same = cur.get("device") == dev and cur.get("session", fingerprint) == fingerprint
@@ -2969,6 +2999,7 @@ def _device_action(authorization, body, action):
             if same and cur.get("session", fingerprint) == fingerprint:
                 _note_presence(state, now)
                 state["active"] = None
+            state["sessions"].pop(fingerprint, None)
             return {"ok": True}, None
         if action == "beat":
             if not same:
@@ -2982,7 +3013,7 @@ def _device_action(authorization, body, action):
             return JSONResponse({"error": "in_use", "active": {k: cur.get(k) for k in
                                  ("name", "since", "seen")}}, status_code=409), None
         if force or (active and (active.get("device") != dev or active.get("session", fingerprint) != fingerprint)):
-            state.update(revoked_through=now, owner=fingerprint)
+            state.update(revoked_through=now, owner=fingerprint, sessions={fingerprint: int(now)})
         state["active"] = {"device": dev, "session": fingerprint, "name": str(body.get("name", ""))[:60],
                            "since": cur["since"] if same else now, "seen": now}
         _note_presence(state, now)
@@ -3022,11 +3053,12 @@ async def rename_device(request: Request, authorization: str | None = Header(Non
     user = user_of(authorization)
     body = await _body(request)
     device = str(body.get("device", ""))
-    devs = _devices(user)
-    if device not in devs or devs[device].get("legacy"):
-        raise HTTPException(404, "no such computer")
-    devs[device]["name"] = str(body.get("name", ""))[:60]
-    _save_devices(user, devs)
+
+    def rename(devs):
+        if device not in devs:
+            raise HTTPException(404, "no such computer")
+        devs[device] = {**devs[device], "name": str(body.get("name", ""))[:60]}
+    _change_devices(user, rename)
     return {"ok": True}
 
 
@@ -3415,18 +3447,17 @@ STRIPE_STATE = ("stripe_customer", "stripe_sub", "paid_plan", "max_size", "produ
 def _forget_stripe(user: str) -> None:
     """Drop the Stripe ids Stripe no longer knows, and the paid plan that came with them.
     A plan given another way (trial, welcome gift, comped) is left as it is."""
-    u = get_usage()
-    acct = u.get_account(user) or {}
-    customer = acct.get("stripe_customer")
-    _clear_switch(acct)
-    for k in STRIPE_STATE:
-        acct.pop(k, None)
-    if acct.get("why") == "paid":
-        for k in ("plan", "why", "until"):
+    def forget(acct):
+        customer = acct.get("stripe_customer")
+        _clear_switch(acct)
+        for k in STRIPE_STATE:
             acct.pop(k, None)
-    u.set_account(user, acct)
-    if customer:
-        u.delete_account("stripe:" + customer)
+        if acct.get("why") == "paid":
+            for k in ("plan", "why", "until"):
+                acct.pop(k, None)
+        return customer
+    if customer := _update_account(user, forget):
+        get_usage().delete_account("stripe:" + customer)
     print(f"[stripe] {user}: ids unknown to Stripe, forgotten", flush=True)
 
 
@@ -3686,7 +3717,7 @@ async def promo_check(request: Request, authorization: str | None = Header(None)
         return notice
     user_of(authorization)                                  # signed in: codes are for accounts
     body = await _body(request)
-    return promo_info(str(body.get("code", "")))
+    return await _aside(promo_info, str(body.get("code", "")))
 
 
 class _PlanProblem(HTTPException):
@@ -4279,9 +4310,9 @@ async def billing_switch(request: Request, authorization: str | None = Header(No
         sub = (get_usage().get_account(user) or {}).get("stripe_sub")
         if sub:
             try:
-                stripe_get("subscriptions/" + urllib.parse.quote(sub, safe=""))
+                await _aside(stripe_get, "subscriptions/" + urllib.parse.quote(sub, safe=""))
             except StripeGone:
-                _forget_stripe(user)
+                await _aside(_forget_stripe, user)
                 return {"gone": True}
         raise HTTPException(409, "Verify the subscription before trying again")
     except HTTPException as exc:
@@ -4707,8 +4738,11 @@ def _first_invoice(u, invoice, customer, sub, now):
 
 @app.post("/v1/stripe/webhook")
 async def stripe_webhook(request: Request):
-    raw = await request.body()
-    ev = stripe_event(raw, request.headers.get("stripe-signature", ""), env("STRIPE_WEBHOOK_SECRET"))
+    return await _aside(_stripe_notice, await request.body(), request.headers.get("stripe-signature", ""))
+
+
+def _stripe_notice(raw, signature):
+    ev = stripe_event(raw, signature, env("STRIPE_WEBHOOK_SECRET"))
     kind, obj, now = ev.get("type", ""), (ev.get("data") or {}).get("object") or {}, time.time()
     u = get_usage()
     customer = _stripe_id(obj.get("customer"))
@@ -5655,13 +5689,13 @@ async def delete_account(request: Request, authorization: str | None = Header(No
     if acct.get("dup_refund_jobs") or acct.get("pending_upgrade") or (acct.get("reload") or {}).get("job"):
         raise HTTPException(409, "Wait until the pending payment or refund has been resolved")
     _cancel_feedback(body)  # Validate before any billing or account changes.
-    refunded = _end_membership(user, acct, now, body)
+    refunded = await _aside(_end_membership, user, acct, now, body)
     u.set_account(gone_key(user), {"at": time.time(), "ever_subscribed": not intro_eligible(acct),
                                    "reset": "reset" in acct})
     get_vault().delete(user)
     for dev in list((acct.get("devices") or {})):           # 12-09: every computer's key
         get_vault().delete(_key_name(user, dev))
-    u.delete_user(user)
+    await run_in_threadpool(u.delete_user, user)            # one by one: a second or more for a long history
     u.delete_account(_device_key(user))
     if acct.get("stripe_customer"):
         u.delete_account("stripe:" + acct["stripe_customer"])

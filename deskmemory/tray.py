@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import busy
+from . import busy, rescue
 from .config import Config, installer_language
 from .privacy import load_settings
 
@@ -432,6 +432,7 @@ WINDOW_SKIPPED = ("Skips screenshots and OCR while this window is in front",
 HOVER_SAY = {
     "colon": (": ", "：", "："),
     "off": ("Recording off", "录制未开启", "錄製未開啟"),
+    "closed": ("Your memory can't be opened", "打不开你的记忆", "無法開啟你的記憶"),      # see rescue.py
     "paused": ("Paused", "已暂停", "已暫停"),
     "recording": ("Recording", "正在录制", "正在錄製"),
     "kept": ("{0} kept since it started", "本次启动以来存了 {0} 屏", "本次啟動以來存了 {0} 屏"),
@@ -480,7 +481,7 @@ HOVER_SAY = {
 }
 
 
-def hover_text(name: str, settings, control, enabled: bool, failed: bool) -> str:
+def hover_text(name: str, settings, control, enabled: bool, failed: bool, closed: bool = False) -> str:
     """What the icon says when you point at it: "DeskMemory: Recording · 12 kept since it started"."""
     lang, status = settings.ui_lang, control.status
 
@@ -490,6 +491,8 @@ def hover_text(name: str, settings, control, enabled: bool, failed: bool) -> str
 
     if failed:
         return STOPPED.get(lang, STOPPED["en"])[0]
+    if closed:
+        return name + say("colon") + say("closed")
     kept = say("kept").format(f"{control.kept:,}")
     if not enabled:
         parts = [say("off")]
@@ -709,8 +712,12 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 if control.stop.wait(.25):
                     return
             record(cfg, control=control)
-        keep_recording(collect, control,
-                       lambda e, fatal: crash.record(cfg.data_dir, e, "recorder", fatal=fatal), error)
+
+        def report(e, fatal):
+            crash.record(cfg.data_dir, e, "recorder", fatal=fatal)
+            if fatal and rescue.is_damage(e):
+                rescue.note(cfg.data_dir, e)
+        keep_recording(collect, control, report, error)
 
     def safe_now() -> bool:
         return load_settings(cfg.data_dir).safe_mode
@@ -732,7 +739,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 icon.update_menu()
             except Exception:
                 pass
-        st = state_of(control, safe, error[0] if error else None)
+        st = state_of(control, safe, error[0] if error else "closed" if closed() else None)
         if st != shown[0]:
             show_state(icon, shown[0], st)
             shown[0] = st
@@ -740,7 +747,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         elif brainicon_size() != shown[1]:      # scaling changed in Settings: redraw at the new size
             shown[1] = brainicon_size()
             show_state(icon, None, st)
-        title = hover_text(name, settings, control, gate.enabled, bool(error))
+        title = hover_text(name, settings, control, gate.enabled, bool(error), closed())
         icon.title = title[:127]  # the most Windows allows here
 
     # -- menu actions (pystray calls them with (icon, item)) --
@@ -831,11 +838,32 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         with ui_lock:
             desktop_closed(proc)
 
+    def serve(app=True):
+        """ui[0], made on first use (hold ui_lock): what the window shows. A memory that can't be opened gets
+        a page that says so and helps (rescue.py). app=False: only look if it opens."""
+        if not ui:
+            found = rescue.trouble(cfg.data_dir)
+            if not found and app:
+                from .web import WebUI
+                try:
+                    ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+                except Exception as e:
+                    if not rescue.is_damage(e):
+                        raise
+                    rescue.note(cfg.data_dir, e)
+                    found = rescue.trouble(cfg.data_dir)
+            if found:
+                ui.append(rescue.Page(cfg.data_dir, found, lambda: quit_(icon, None)).start())
+
+    def closed() -> bool:
+        """The memory can't be opened: nothing records, and the window has only that page."""
+        return bool(ui) and isinstance(ui[0], rescue.Page)
+
     def show_mode(mode):
-        from .web import WebUI
         with ui_lock:
-            if not ui:
-                ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            serve()
+            if closed():
+                mode = "full"
             running = window.proc and window.proc.poll() is None
             if window.proc and not running:
                 desktop_closed(window.proc)
@@ -905,10 +933,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         return text
 
     def open_clips(icon, item):
-        from .web import WebUI
         with ui_lock:
-            if not ui:
-                ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
+            serve()
             clips = ui[0].api.clips
         if clips and clips.api.lock.valid(clips.key):
             clips.toggle()
@@ -1005,15 +1031,16 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if control.stop.is_set():
                 return
         from .ask import RELAY_TOKEN_FILE
-        if sys.platform in ("win32","darwin") and (getattr(sys, "frozen", False) or any((cfg.data_dir / marker).exists()
-                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE, "phone-sync-v1.dpapi"))):
-            from .web import WebUI
-            try:
-                with ui_lock:
-                    if not ui:
-                        ui.append(WebUI(cfg, recorder=RecorderHooks()).start())
-            except Exception as exc:
-                print("[tray] clipboard unavailable:", type(exc).__name__)
+        try:
+            with ui_lock:
+                serve(sys.platform in ("win32","darwin") and (getattr(sys, "frozen", False) or any((cfg.data_dir / marker).exists()
+                                                        for marker in ("clipboard.enabled", RELAY_TOKEN_FILE, "phone-sync-v1.dpapi"))))
+        except Exception as exc:
+            print("[tray] clipboard unavailable:", type(exc).__name__)
+        if closed():                  # say so, also at login. Nothing else starts: every way on is a restart
+            refresh(icon)
+            open_ui(icon, None)
+            return
         gate.refresh()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
         from . import hotkey
@@ -1037,7 +1064,11 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if not quitting.is_set():
                 phone_notices.refresh(icon, name, cfg.data_dir)
             if error:      # recording can't work: say so plainly and close, rather than
-                stopped_box(cfg.data_dir, error[0])   # sit in the tray looking fine
+                if rescue.noted(cfg.data_dir):        # sit in the tray looking fine
+                    from .restore import relaunch
+                    relaunch()                        # the memory is damaged: the next start has a page for it
+                else:
+                    stopped_box(cfg.data_dir, error[0])
                 quit_(icon, None)
                 return
             control.stop.wait(REFRESH_SEC)

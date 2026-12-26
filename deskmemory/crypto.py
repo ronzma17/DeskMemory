@@ -13,7 +13,8 @@ What it does NOT protect against: a program running as YOU while you're logged
 in (it can ask DPAPI just like DeskMemory does). Nothing at this level can.
 
 Lose key.dpapi (or your Windows account) and the data can't be read: that is
-the point, and also why a key backup is planned.
+the point. rescue.py keeps a second copy of the file, for the day a power cut
+or a bad disk damages the first one.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ import tempfile
 from pathlib import Path
 
 KEY_FILE = "key.dpapi"
+KEY_COPY = "key.copy.dpapi"
 _MAGIC = b"SMe1"          # file starts with this: "DeskMemory encrypted, version 1"
 _NONCE = 12               # AES-GCM nonce size (bytes)
 
@@ -50,6 +52,17 @@ def _unprotect(blob: bytes) -> bytes:
     return blob
 
 
+class KeyMissing(RuntimeError):
+    """A memory is here, and the key it was made with is not."""
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
 def load_key(data_dir: Path | str, create: bool = True) -> bytes:
     """The master key. Made on first use; afterwards always the same one."""
     path = Path(data_dir) / KEY_FILE
@@ -57,6 +70,12 @@ def load_key(data_dir: Path | str, create: bool = True) -> bytes:
         return _unprotect(path.read_bytes())
     if not create:
         raise FileNotFoundError(path)
+    # 12-25: never beside a memory that is already encrypted. A new key can't open it, and would only
+    # make a lost key look like a damaged memory. (The path is looked at again last: another first
+    # launch may be making both right now, the key first.)
+    db = path.with_name("screenmemory.db")
+    if _size(db) and not is_plain_sqlite(db) and not path.exists():
+        raise KeyMissing(f"{path} is gone. Only that key opens {db.name}.")
     key = os.urandom(32)  # the operating system's cryptographic random generator
     path.parent.mkdir(parents=True, exist_ok=True)
     # Publish a complete key exactly once, even across concurrent first launches.
@@ -67,6 +86,8 @@ def load_key(data_dir: Path | str, create: bool = True) -> bytes:
     try:
         with f:
             f.write(wrapped)
+            f.flush()
+            os.fsync(f.fileno())       # on the disk before it gets the name: else a power cut leaves zeros
         try:
             if sys.platform == "win32":
                 tmp.rename(path)
@@ -79,6 +100,12 @@ def load_key(data_dir: Path | str, create: bool = True) -> bytes:
     if sys.platform not in ("win32", "darwin"):
         print(f"[crypto] no DPAPI on this OS: key saved UNPROTECTED in {path}")
     return key
+
+
+def save_key(data_dir: Path | str, key: bytes) -> None:
+    """Put a key that comes from somewhere else in place: a backup, a copy, the account."""
+    from .privacy import _put
+    _put(Path(data_dir) / KEY_FILE, _protect(key))
 
 
 def subkey(master: bytes, purpose: str) -> bytes:

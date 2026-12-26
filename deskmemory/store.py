@@ -364,6 +364,13 @@ class Store:
         # threads=True: the web UI shares ONE connection between request threads (it
         # keeps the 64 MB cache warm); it then takes self.lock around every use.
         self._attach(sqlcipher3.connect(str(self.db_path), timeout=30, check_same_thread=not threads))
+        try:
+            self._open(plain)
+        except BaseException:          # 12-26: Windows can't move or replace a file that is still open
+            self.conn.close()
+            raise
+
+    def _open(self, plain: bool) -> None:
         self.todo_changed = threading.Event()
         # The key MUST be the first thing said to the database, before any read.
         if not plain:
@@ -1111,7 +1118,7 @@ class Store:
         return n
 
     def delete_everything(self) -> list[str]:
-        """Every recording (screens, text, files, browser history, day notes, chats, what the AI remembers) and import.
+        """Every recording (screens, text, files, browser history, day notes, chats, projects, what the AI remembers) and import.
         Settings, sign-in and the app's own flags stay. Returns image paths to delete."""
         from . import slim
         with self.conn:
@@ -1128,7 +1135,8 @@ class Store:
                 self.conn.execute("DELETE FROM uploads")
                 self.conn.execute("INSERT INTO uploads_fts (uploads_fts) VALUES ('delete-all')")
             for t in ("shot_refs", "shot_hashes", "captures", "lines", "file_events", "web_visits",
-                      "web_downloads", "runs", "pauses", "chats", "memories", "outside_events", "outside_todos"):
+                      "web_downloads", "runs", "pauses", "chats", "projects", "project_items", "memories", "outside_events",
+                      "outside_todos"):
                 self.conn.execute(f"DELETE FROM {t}")
             if self.has_legacy_table():
                 self.conn.execute("DELETE FROM captures_fts")

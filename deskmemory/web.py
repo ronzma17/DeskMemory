@@ -368,6 +368,29 @@ def guard_refresh(fn):
     return run
 
 
+# The corner notice when the server no longer accepts the sign-in: the title, with cloud backup on, without.
+# The speaker says the same (exT, exBody, exBodyAI on the page).
+SIGNIN_OVER = {
+    "en": ("Your sign-in has expired",
+           "Cloud backup and AI are paused. Sign in again and they carry on. Your records on this computer are safe.",
+           "AI is paused. Sign in again to keep using it. Your records on this computer are safe."),
+    "zh-Hans": ("登录已过期",
+                "云备份和 AI 已暂停，重新登录后会自动恢复。本机的记录不受影响。",
+                "AI 已暂停，重新登录后可以继续使用。本机的记录不受影响。"),
+    "zh-Hant": ("登入已過期",
+                "雲端備份和 AI 已暫停，重新登入後會自動恢復。本機的記錄不受影響。",
+                "AI 已暫停，重新登入後可以繼續使用。本機的記錄不受影響。"),
+}
+
+
+# The corner notice when settings.json was damaged and nothing was left of it (stT, stBody on the page).
+SETTINGS_LOST = {
+    "en": ("Your settings file was damaged", "Recording is paused. Open DeskMemory to check your settings and resume."),
+    "zh-Hans": ("设置文件损坏，已恢复默认设置", "录制已暂停。请打开 DeskMemory，检查设置后再继续录制。"),
+    "zh-Hant": ("設定檔損壞，已恢復預設設定", "錄製已暫停。請開啟 DeskMemory，檢查設定後再繼續錄製。"),
+}
+
+
 class Api:
     """The logic, without any HTTP: easy to test."""
 
@@ -385,6 +408,7 @@ class Api:
         self._update_guard = threading.RLock()
         self._queued_update: tuple[dict, bool] | None = None  # release and whether the user requested it
         self._switched = False
+        self._corners: dict[str, tuple[str, str]] = {}  # what the corner of the screen still has to say (_corner)
         self._gift_seen = None
         self._gift_unsaved = 0.0
         from .applock import AppLock
@@ -440,6 +464,7 @@ class Api:
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
+        self.settings_mended()
         # Off by default. Only an explicit local opt-in creates this file.
         if (Path(data_dir) / "phone-sync-v1.dpapi").is_file():
             threading.Thread(target=self.phone, name="phone-resume", daemon=True).start()
@@ -462,6 +487,39 @@ class Api:
             elif forget:
                 (Path(self.data_dir) / "phone-sync-v1.dpapi").unlink(missing_ok=True)
 
+    # ---- something stopped, and the user has to know (12-25) ---------------------------------
+    def _corner(self, kind: str = "", title: str = "", message: str = "") -> None:
+        """A notice in the corner of the screen. Not now (a talk, a game)? Then WebUI._sessions tries again."""
+        if kind:
+            self._corners[kind] = (title, message)
+        show = getattr(self.recorder, "notify", None)
+        for kind, (title, message) in list(self._corners.items()):
+            if show and not show(message, title):
+                return
+            self._corners.pop(kind, None)
+
+    def settings_mended(self) -> None:
+        """settings.json was damaged and privacy.py put it right: say so, once. When nothing was left of it, recording
+        waits until the user has answered: what they never want recorded is gone, too."""
+        from . import privacy
+        how = privacy.take_mended(self.data_dir)
+        if not how:
+            return
+        capture = consent.choice(self.data_dir)
+        if capture is not self._capture:
+            self._capture = capture
+            if self._sync_clips:
+                self._sync_clips()
+        if how == "defaults" and capture is None:
+            with self.store.lock:
+                self.store.set_meta("settings:lost", "1")
+            self._corner("settings", *(SETTINGS_LOST.get(self._settings().ui_lang) or SETTINGS_LOST["en"]))
+        self.notice_op({"op": "add", "kind": "settings", "args": [how]})
+
+    def _settings_lost(self) -> bool:
+        with self.store.lock:
+            return self._capture is None and self.store.get_meta("settings:lost") == "1"
+
     # ---- account and settings (12-03) -------------------------------------------------------
     def _settings(self):
         from .privacy import load_settings
@@ -477,6 +535,10 @@ class Api:
         with self._settings_lock:
             consent.configure(self.data_dir, enabled)
             self._capture = enabled
+            with self.store.lock:
+                if self.store.get_meta("settings:lost"):
+                    self.store.set_meta("settings:lost", "")
+            self._corners.pop("settings", None)
             if self.recorder:
                 self.recorder.consent_changed()
             if self._sync_clips:
@@ -735,6 +797,7 @@ class Api:
         s = self._settings()
         return {"offer_mac_login": self._capture is None and bool(self.recorder) and offer_mac_login(),
                 "capture_enabled": self._capture, "capture_supported": bool(self.recorder or self._sync_clips),
+                "settings_lost": self._settings_lost(), "rescue": self.flag("rescue")["value"],
                 "clipboard": self.clips is not None, "lang": s.ui_lang or "en", "ai_enabled": s.ai_enabled,
                 "provider": s.ai_provider, "diary_model": s.diary_model, "skip_login": s.skip_login,
                 "theme": s.theme if s.theme in THEMES else "system", "auto_todos": s.auto_todos,
@@ -1154,6 +1217,49 @@ class Api:
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
+
+    # ---- the server no longer accepts this computer's sign-in (12-25) ---------------------------
+    # It ends after 90 days without use, or when the password is changed on another computer. Backups and AI wait
+    # for the user then, and nobody would notice: the corner of the screen and the speaker say it, once.
+    def _signin_id(self) -> str:
+        """Different for every sign-in, "" when signed out. The token stays closed: the backup page asks often."""
+        from . import ask
+        try:
+            st = (Path(self.data_dir) / ask.RELAY_TOKEN_FILE).stat()
+        except OSError:
+            return ""
+        return f"{st.st_mtime_ns}:{st.st_size}"
+
+    def _signin_over(self) -> bool:
+        """Still true after a restart, before the server has been asked again."""
+        mine = self._signin_id()
+        with self.store.lock:
+            return bool(mine) and self.store.get_meta("signin:over") == mine
+
+    def _signin_refused(self) -> None:
+        mine, s = self._signin_id(), self._settings()
+        if not mine:
+            return
+        self._me = None
+        backup = s.cloud_mode == "convenient"
+        with self.store.lock:
+            told = self.store.get_meta("signin:over") == mine
+            if not told:
+                self.store.set_meta("signin:over", mine)
+                self.notice_op({"op": "add", "kind": "expired", "args": ["backup"] if backup else []})
+        if not told:
+            title, *body = SIGNIN_OVER.get(s.ui_lang) or SIGNIN_OVER["en"]
+            self._corner("expired", title, body[0] if backup else body[1])
+
+    def _signin_settled(self) -> None:
+        """Signed in again, or out on purpose: the note goes, and the backup needn't sit out its hour."""
+        from . import cloud
+        with self.store.lock:
+            if self.store.get_meta("signin:over"):
+                self.store.set_meta("signin:over", "")
+                self.store.set_meta(cloud.RETRY_AT, "")
+                self.store.set_meta("notices", json.dumps([x for x in self._notices_raw() if x["kind"] != "expired"]))
+        self._corners.pop("expired", None)
 
     @staticmethod
     def _version_of(account: dict, model: str) -> str:
@@ -1638,6 +1744,7 @@ class Api:
                 full = self.store.get_meta(cloud.FULL_AT)
                 dev, dev_name = cloud.device(self.store)
                 behind = self.store.get_meta("acct_behind") == "1"
+                expired = self._signin_over()
                 try:
                     st = self.storage()
                     estimate = int(st.get("drive_files", st.get("shots_key", 0)) + st.get("data", 0))
@@ -1646,10 +1753,11 @@ class Api:
             finally:
                 self.store.lock.release()
             self._cloud_seen = {"last": float(last) if last else None, "device": dev, "device_name": dev_name,
-                                "behind": behind, "full": bool(full) and (not last or float(full) > float(last)),
+                                "behind": behind, "expired": expired,
+                                "full": bool(full) and (not last or float(full) > float(last)),
                                 "last_bytes": int(size) if size else None, "estimate": estimate}
         seen = getattr(self, "_cloud_seen", None) or {"last": None, "device": "", "device_name": "", "behind": False,
-                                                      "full": False, "last_bytes": None, "estimate": None}
+                                                      "expired": False, "full": False, "last_bytes": None, "estimate": None}
         return {"on": s.cloud_mode == "convenient", "drive": (Path(self.data_dir) / cloud.REFRESH_FILE).exists(), **seen,
                 "busy": bool(self._cloud.get("running")), "step": self._cloud.get("step"), "kind": self._cloud.get("kind"),
                 "error": self._cloud.get("error"), "detail": self._cloud.get("detail"), "done": self._cloud.get("done"),
@@ -2161,11 +2269,17 @@ class Api:
         if r.get("status") == 401 and r.get("error") == "device_switched":
             self.logout(remote=True)
             return {"active": None, "signed_in": False, "switched": True}
+        if r.get("status") == 401:
+            if self.recorder:
+                self.recorder.pause(False, reason="device")     # as after signing out
+            self._signin_refused()
+            return {"active": None, "signed_in": False, "expired": True}
         if claimed and r.get("active") is False and not r.get("by"):
             self._claimed = False
             return self._check_device(background)
         if r.get("ok") or r.get("active") is True:
             self._claimed = True
+            self._signin_settled()
             if self.recorder:
                 self.recorder.pause(False, reason="device")
             if background:
@@ -2177,10 +2291,21 @@ class Api:
         if r.get("status") == 409 or r.get("active") is False:
             self._claimed = False
             by = (r.get("active") or {}).get("name") if isinstance(r.get("active"), dict) else (r.get("by") or {}).get("name")
+            if by == name and self._rescued_now():
+                taken = self._takeover()
+                if taken.get("active"):
+                    return taken
             if self.recorder:
                 self.recorder.pause(True, reason="device")
             return {"active": False, "by": by or ""}
         return {"active": None}                             # offline or the server is busy
+
+    def _rescued_now(self) -> bool:
+        """This computer's memory was replaced a moment ago (rescue.py). To the server the new one is another
+        computer, and the old one, by the same name, was in use until then."""
+        with self.store.lock:
+            at = float(self.store.get_meta("rescued_at") or 0)
+        return 0 <= time.time() - at < 900
 
     def account_takeover(self) -> dict:
         with self._session_guard:
@@ -3025,6 +3150,8 @@ class Api:
                 # On a partial Drive failure keep the local source intact for retry.
                 if body.get("cloud") and self._drive_backups_gone() is None:
                     return {"error": "cloud_delete"}
+                for job in self.team.jobs():
+                    self.team.let_go(job["chat"], deleted=True)
                 paths = st.delete_everything()
                 self.memory.was.clear()
                 self.memory.leave_old()
@@ -3288,6 +3415,7 @@ class Api:
         if p.exists():
             p.unlink()
         self._me = None
+        self._signin_settled()
         return {"signed_in": False}
 
     def search(self, q: str) -> dict:
@@ -4307,7 +4435,8 @@ class Api:
     # upd_toast: the newer version we've already announced (the corner notice shows once per version)
     FLAGS = ("guides", "welcomed", "luck", "bored", "game", "seen", "upd_auto", "upd_download", "upd_beta", "upd_toast", "boot_ask", "signin_ask", "nudge", "mute_boot", "mute_signin",
              "trial3", "trial1", "lowdisk", "cloud_ask", "owner_kept",
-             "nav_order", "week_told", "week_seen", "prefs")   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
+             "nav_order", "week_told", "week_seen", "prefs",   # prefs (12-11): the pages' choices, JSON; game: a test override (`deskmemory game soccer`)
+             "rescue")                                         # what was picked when the memory couldn't be opened (rescue.py)
 
     def flag(self, name: str) -> dict:
         if name not in self.FLAGS:
@@ -4347,34 +4476,54 @@ class Api:
     # (you closed the window on it, or a corner notice faded by itself) stays unread: the red
     # dot is how you hear about it, instead of being asked again and again.
     NOTICE_KINDS = ("signin", "boot", "whatsnew", "update", "folder", "trial", "lowdisk", "drivefull", "drivelow", "restored", "weekly", "pace",
-                    "tidyday", "diskfull", "pcfit", "learned")
+                    "tidyday", "diskfull", "pcfit", "learned", "bring", "expired", "settings", "rescued")
     NOTICE_KEEP = 50
+    # "bring" (12-25): the window that offers a new user to import what they have goes on in the speaker once it is
+    # closed, until they say "Not now" there or import something. A week later it comes back once, and that's it.
+    BRING_AGAIN = 7 * 86400
 
     def _notices_raw(self) -> list:
         try:
             items = json.loads(self.store.get_meta("notices") or "[]")
         except ValueError:
             items = []
-        return [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS
-                # Older versions suggested uploading less often. That choice is gone (12-23).
-                and not (x["kind"] == "pcfit" and "cloud_every_min" in (x.get("args") or []))]
+        items = [x for x in items if isinstance(x, dict) and x.get("kind") in self.NOTICE_KINDS
+                 # Older versions suggested uploading less often. That choice is gone (12-23).
+                 and not (x["kind"] == "pcfit" and "cloud_every_min" in (x.get("args") or []))]
+        bring = [x for x in items if x["kind"] == "bring" and self._due(x)]
+        return [x for x in items if x not in bring[:-1]]        # the second time takes the place of the first
 
     def notices(self) -> dict:
         note = getattr(self, "_restored_note", None)
         if note is not None:                                    # once, after a restore swapped in (12-09)
             self._restored_note = None
+            if note.get("rescue"):                              # a new memory for one that can't be opened (rescue.py)
+                return self.notice_op({"op": "add", "kind": "rescued", "args": [note.get("old", "")]})
             return self.notice_op({"op": "add", "kind": "restored",
                                    "args": []})
         with self.store.lock:
-            items = self._shown(self._notices_raw())
+            items = self._notices_raw()
+            bring = any(x["kind"] == "bring" for x in items)
+            if bring:
+                from . import importing
+                if importing.anything(self.store):                      # done: nothing more to say
+                    items = [x for x in items if x["kind"] != "bring"]
+                    self.store.set_meta("notices", json.dumps(items))
+            items = sorted(self._shown(items), key=lambda x: float(x.get("ts") or 0))
+        if bring and self.outside_status()["job"].get("running"):       # it's on its way
+            items = [x for x in items if x["kind"] != "bring"]
         return {"items": items[::-1], "unread": sum(1 for x in items if not x.get("read"))}
 
     @staticmethod
-    def _shown(items: list) -> list:
+    def _due(x: dict) -> bool:
         """12-11: a note held back ("after": a new user, see jobs.settled_at) shows from then on."""
+        return float(x.get("after") or 0) <= time.time()
+
+    @classmethod
+    def _shown(cls, items: list) -> list:
         now = time.time()
-        return [x for x in items if float(x.get("after") or 0) <= now
-                and now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400]
+        return [x for x in items if cls._due(x) and (x.get("kind") == "bring"
+                or now - max(float(x.get("after") or 0), float(x.get("ts") or 0)) < 14*86400)]
 
     def notice_op(self, body: dict) -> dict:
         op = body.get("op")
@@ -4385,15 +4534,23 @@ class Api:
                 kind = body.get("kind")
                 if kind not in self.NOTICE_KINDS:
                     raise ValueError("unknown notice")
-                args = [str(a)[:40] for a in (body.get("args") or [])[:3]]
+                args = [str(a)[:400 if kind == "rescued" else 40] for a in (body.get("args") or [])[:3]]    # rescued: a path
                 new_id = secrets.token_hex(4)
                 items.append({"id": new_id, "kind": kind, "args": args, "ts": time.time(), "read": False})
+                if kind == "bring":
+                    again = time.time() + self.BRING_AGAIN
+                    items.append({"id": secrets.token_hex(4), "kind": kind, "args": [], "ts": again, "after": again, "read": False})
                 items = items[-self.NOTICE_KEEP:]
-            elif op == "read":
+            elif op in ("read", "popped"):                    # popped: its bubble was shown, that happens once
                 ids = set(map(str, body.get("ids") or []))
                 for x in self._shown(items):                  # one still held back stays unread
                     if body.get("all") or x["id"] in ids:
-                        x["read"] = True
+                        x[op] = True
+            elif op == "later":                               # "bring" only: the second time is a week from now
+                items = [x for x in items if x["kind"] != "bring" or not self._due(x)]
+                for x in items:
+                    if x["kind"] == "bring":
+                        x["ts"] = x["after"] = time.time() + self.BRING_AGAIN
             else:
                 raise ValueError("unknown op")
             self.store.set_meta("notices", json.dumps(items))
@@ -6002,6 +6159,17 @@ def _progress(st: dict) -> dict:
             "job": st.setdefault("job", next(_JOBS)) if st else 0}
 
 
+def listen(handler, port: int):
+    """(the server, its port, the token its links carry). handler(token, port) makes what answers."""
+    token = secrets.token_urlsafe(24)             # new every start: an old link stops working
+    for p in range(port, port + 20):              # 8765 busy? try the next ones
+        try:
+            return LocalThreadingServer(("127.0.0.1", p), handler(token, p)), p, token
+        except OSError:
+            continue
+    raise OSError(f"no free port between {port} and {port + 19}")
+
+
 class WebUI:
     """Start / stop the server in a background thread (used by `ui` and the tray)."""
 
@@ -6009,17 +6177,7 @@ class WebUI:
         self.store = Store(cfg.db_path, threads=True)
         self.desktop = False
         self.api = Api(self.store, cfg.data_dir, recorder)
-        self.token = secrets.token_urlsafe(24)   # new every start: an old link stops working
-        for p in range(port, port + 20):          # 8765 busy? try the next ones
-            try:
-                self.server = LocalThreadingServer(
-                    ("127.0.0.1", p), make_handler(self.api, self.token, p))
-                self.port = p
-                break
-            except OSError:
-                continue
-        else:
-            raise OSError(f"no free port between {port} and {port + 19}")
+        self.server, self.port, self.token = listen(lambda token, p: make_handler(self.api, token, p), port)
         self.thread = threading.Thread(target=self.server.serve_forever, name="web",
                                        daemon=True)
 
@@ -6076,6 +6234,8 @@ class WebUI:
                 with self.api._session_guard:
                     if self.sessions_stop.is_set():
                         return
+                    self.api.settings_mended()
+                    self.api._corner()
                     self.api.account_beat(background=True)
             except Exception as exc:
                 print("[session] check deferred:", type(exc).__name__)

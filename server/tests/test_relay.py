@@ -140,7 +140,7 @@ def test_iphone_google_client_is_exact_and_server_selected(relay, monkeypatch):
     for client in (desktop, iphone):
         res = login(client)
         assert res.status_code == 200 and res.json()["user"] == "member@gmail.com"
-        assert r.check_token(res.json()["token"]) == "member@gmail.com"
+        assert r.check_token(res.json()["token"])[0] == "member@gmail.com"
     assert login(other).status_code == 401  # another client in the same project
     monkeypatch.setenv("GOOGLE_IOS_CLIENT_ID", "")
     assert status() == {"desktop": True, "iphone": False}
@@ -203,7 +203,7 @@ def test_iphone_google_checks_two_step_before_creating_session(relay, monkeypatc
     assert "token" not in missing.json()
     assert login("invalid").status_code == 400
     code = a.totp_at(secret, 10)
-    assert r.check_token(login(code).json()["token"]) == email
+    assert r.check_token(login(code).json()["token"])[0] == email
     assert r.usage.get_account(email)["plan"] == "pro"
     assert login(code).status_code == 400  # a used code cannot create a second session
     for _ in range(a.FAILS_ALLOWED - 1):
@@ -712,7 +712,7 @@ def test_concurrent_code_send_and_consumption(tmp_path):
     from server import auth as a, relay as r
     stores = [r.Usage(str(tmp_path / "codes.db")) for _ in range(2)]
     outbox = a.Senders(lambda _: "")
-    workers = [a.Auth(u.get_account, u.set_account, outbox, now=lambda: 10, code_update=u.code_update)
+    workers = [a.Auth(u.get_account, outbox, now=lambda: 10, code_update=u.code_update)
                for u in stores]
     gate = Barrier(2, timeout=5)
 

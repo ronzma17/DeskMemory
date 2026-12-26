@@ -71,6 +71,13 @@ def configure(folder, enabled: bool):
             Path(name).unlink(missing_ok=True)
 
 
+def ask_again(folder) -> None:
+    """The settings are lost, and what the user never wants recorded with them (privacy.py). The app asks as it did
+    at the start, and records nothing until then."""
+    with _mutex:
+        (Path(folder) / FILE).unlink(missing_ok=True)
+
+
 class RecordingGate:
     """Start one worker only after affirmative consent. Pause/resume cannot grant permission."""
     def __init__(self, folder, control, start):

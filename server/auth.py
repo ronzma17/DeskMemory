@@ -194,10 +194,10 @@ class Senders:
             raise AuthError(503, "We couldn't send the email just now. Try again in a few minutes.", need="mail") from None
 
 
-# ---- the logic, given a place to keep records (get/set) and senders -----------------------------
+# ---- the logic, given a place to keep records (get/code_update) and senders ----------------------
 class Auth:
-    def __init__(self, get, put, senders: Senders, now=time.time, *, code_update):
-        self.get, self.put, self.send, self.now = get, put, senders, now
+    def __init__(self, get, senders: Senders, now=time.time, *, code_update):
+        self.get, self.send, self.now = get, senders, now
         self.code_update = code_update
 
     # -- records --
@@ -207,10 +207,23 @@ class Auth:
     def _auth(self, email: str) -> dict:
         return dict((self._acct(email) or {}).get("auth") or {})
 
+    # Only the sign-in part is written, into the record as it is by then: a payment may have been noted in it
+    # since it was read.
     def _save_auth(self, email: str, auth: dict, new_account) -> None:
-        acct = self._acct(email) or new_account(email)
-        acct["auth"] = auth
-        self.put(email, acct)
+        new = {} if self._acct(email) else new_account(email)
+        self.code_update(email, lambda acct: ({**(acct or new), "auth": auth}, None))
+
+    def _change_auth(self, email: str, change) -> None:
+        def update(acct):
+            if not acct:                                  # deleted since
+                return None, None
+            change(acct.setdefault("auth", {}))
+            return acct, None
+        self.code_update(email, update)
+
+    def _wrong_try(self, email: str, now: float) -> None:
+        self._change_auth(email, lambda auth: auth.update(
+            fails=[t for t in auth.get("fails", []) if now - t < LOCK_MINUTES * 60] + [now]))
 
     # -- one-time codes --
     def _send_code(self, who: str, purpose: str, deliver) -> None:
@@ -383,26 +396,17 @@ class Auth:
         if not auth.get("pw"):
             raise AuthError(409, "This account signs in with Google. It has no password yet.", need="google")
         if not password_ok(password, auth["pw"]):
-            if self._acct(email) is not None:
-                auth["fails"] = fails + [now]
-                acct = self._acct(email)
-                acct["auth"] = auth
-                self.put(email, acct)
+            self._wrong_try(email, now)
             raise AuthError(401, "That password isn't right.")
         try:
             changed = self._need_2fa(email, auth, totp)
         except AuthError as e:
             if e.status == 400:                       # a wrong app code counts as a wrong try
-                auth["fails"] = fails + [now]
-                acct = self._acct(email)
-                acct["auth"] = auth
-                self.put(email, acct)
+                self._wrong_try(email, now)
             raise
         if fails or changed:
-            auth["fails"] = []
-            acct = self._acct(email)
-            acct["auth"] = auth
-            self.put(email, acct)
+            used = {k: auth[k] for k in ("totp_last", "backup") if k in auth}
+            self._change_auth(email, lambda auth: auth.update(used, fails=[]))
         return {"user": email, "token": mint(email)}
 
     def change_password(self, email: str, old: str, new: str, totp: str, new_account, mint) -> dict:

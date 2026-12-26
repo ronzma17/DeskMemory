@@ -53,6 +53,26 @@ def test_delete_everything_keeps_settings(data):
     assert api.settings()["theme"] == "dark"
 
 
+def test_delete_everything_leaves_no_table_out(data):
+    """A row in each of them, also in those that come with a later version: Store.delete_everything has to know it."""
+    from deskmemory import uploads
+    tmp_path, ids = data
+    api = api_of(tmp_path)
+    uploads.ensure(api.store)
+    conn = api.store.conn
+    tables = [name for name, sql in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+              if name != "meta" and "_fts" not in name and not name.startswith("sqlite_")]
+    assert {"captures", "chats", "projects", "project_items", "memories", "talks"} < set(tables)
+    for table in tables:
+        kinds = [row[2] for row in conn.execute(f"PRAGMA table_info({table})")]
+        conn.execute(f"INSERT OR IGNORE INTO {table} VALUES ({','.join('?' * len(kinds))})",
+                     [ids[0] if kind in ("INTEGER", "REAL") else "{}" for kind in kinds])
+    conn.commit()
+    assert all(conn.execute(f"SELECT 1 FROM {table}").fetchone() for table in tables)
+    api.forget({"all": True})
+    assert [table for table in tables if conn.execute(f"SELECT 1 FROM {table}").fetchone()] == []
+
+
 def test_exclude_an_app_and_delete_its_past(data):
     tmp_path, ids = data
     api = api_of(tmp_path)
