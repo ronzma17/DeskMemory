@@ -8,10 +8,11 @@ pages for the former prices too. Run it in Cloud Shell, from the root of the rep
     python3 -m server.tools.stripe_plans live --facts  # only how the account bills its members. Changes nothing
 
 It reads the Stripe key and the links sold so far from the Cloud Run service. A new link copies the settings of the one
-that sells the same kind of thing now. At the end it says what the server's key isn't allowed, how this account bills and
-what it tells the server, and prints RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here
-is on sale. It can run again at any time: it finds what it made and adds only what is missing. What Stripe refuses doesn't
-stop the rest, so one run shows all of it.
+that sells the same kind of thing now, and a sentence there like "Renews automatically at $16.99/month" gets the new
+price. At the end it says what the server's key isn't allowed, how this account bills and what it tells the server, and
+prints RELAY_STRIPE_SETUP, one setting for Cloud Run. Until that is there, nothing made here is on sale. It can run again
+at any time: it finds what it made and adds only what is missing. What Stripe refuses doesn't stop the rest, so one run
+shows all of it.
 """
 from __future__ import annotations
 
@@ -230,8 +231,9 @@ class Setup:
             "currency": "usd", "unit_amount": cents, "product": product, "lookup_key": key, **flat("recurring", renews),
             **flat("tax_behavior", None if tax == "unspecified" else tax)})) or {}).get("id")
 
-    def link(self, name, label, price, like, *, every=None, codes=True):
-        """The Payment Link. codes: whether it may take promotion codes, if the one it copies does."""
+    def link(self, name, label, price, like, was, now, *, every=None, codes=True):
+        """The Payment Link. codes: whether it may take promotion codes, if the one it copies does. was, now: the price as
+        a sentence on that page says it, "$16.99/month", and this one's."""
         found = price and next((row for row in self.links if row["active"] and marked(row) == name), None)
         if found:
             _, sells = self.read_link(found["id"])
@@ -250,15 +252,17 @@ class Setup:
                       *(() if every else ("invoice_creation",))):
             if (like.get(field) or {}).get("enabled"):
                 form[f"{field}[enabled]"] = "true"
-        look = []
+        lines = []
         for field, text in (like.get("custom_text") or {}).items():
-            if "$" in ((text or {}).get("message") or ""):           # it names a price, and this one is another
-                look.append(text["message"])
-            else:
-                form.update(flat(f"custom_text[{field}]", text))
+            message = ((text or {}).get("message") or "").replace(was, now)
+            if "$" in message.replace(now, ""):                      # it still names a price, and this one is another
+                lines.append("look at  this text isn't on the new payment page, since it names a price: " + message)
+            elif message:
+                form[f"custom_text[{field}][message]"] = message
+                lines.append("it says  " + message)
         made = self.have("link     " + label, found, price and (lambda: call("POST", "payment_links", form)))
-        for text in look if not found else ():
-            print("  look at  this text isn't on the new payment page, since it names a price: " + text)
+        for line in lines if not found else ():
+            print("  " + line)
         return made
 
     def coupon(self, product):
@@ -319,7 +323,8 @@ class Setup:
         def sell(what, name, label, product, cents, every, model, **more):
             like, sold = self.model[model]
             price = self.price(name, label, product, cents, every, sold)
-            row = self.link(what, label, price, like, every=every, **more)
+            row = self.link(what, label, price, like, *(f"{dollars(one)}/{every}" for one in (sold["unit_amount"], cents)),
+                            every=every, **more)
             if row:
                 self.known[row["id"]] = what
             return price, (row or {}).get("url")

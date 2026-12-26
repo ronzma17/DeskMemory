@@ -237,6 +237,19 @@ def test_new_links_copy_the_settings_of_the_former_ones(run):
             assert features["subscription_update"]["schedule_at_period_end"] == {"conditions": {"0": {"type": "shortening_interval"}}}
 
 
+def test_a_sentence_that_names_the_price_gets_the_new_one(run):
+    says = "Renews automatically at {} until you cancel."
+    for name, price in (("pro", "$16.99/month"), ("pro_year", "$179.88/year"), ("max", "$100/month"), ("max_year", "$1,068/year")):
+        run.stripe.rows["payment_links"]["plink_" + name]["custom_text"] = {"submit": {"message": says.format(price)}, "after_submit": None}
+    said, _ = run("beta", "--make")
+    pages = {row["metadata"]["deskmemory"]: row["custom_text"] for path, row in run.stripe.made if path == "payment_links"}
+    new = {"pro20": "$20/month", "pro20_year": "$204/year", "max200": "$200/month", "max200_year": "$2,136/year",
+           "max500": "$500/month", "max500_year": "$5,340/year"}
+    assert {name: pages.pop(name) for name in new} == {name: {"submit": {"message": says.format(price)}} for name, price in new.items()}
+    assert len(pages) == 4 and all(text == {"submit": {"message": "Questions? support@example.com"}} for text in pages.values())
+    assert "  it says  Renews automatically at $5,340/year until you cancel.\n" in said and "look at" not in said
+
+
 def test_goes_on_after_a_refusal(run, monkeypatch, capsys):
     known = run.stripe.call
 
