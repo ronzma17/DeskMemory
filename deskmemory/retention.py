@@ -178,15 +178,40 @@ def _expanded_size(key, src, preview_costs):
     return size
 
 
-def _worth_keeping(store, candidates, room, pixels, preview_days):
-    """The pictures of one day to keep. The choices of a preview (keep 7, 3 or 1 days) share most of
-    their days, and comparing a day's pictures by their text takes seconds: each day is worked out once."""
-    if preview_days is None:
-        return keyframes.select(store.conn, candidates, room, pixels=pixels)
-    day = hashlib.sha256(repr((candidates, room, sorted(pixels.items()))).encode()).digest()
-    if day not in preview_days:
-        preview_days[day] = frozenset(keyframes.select(store.conn, candidates, room, pixels=pixels))
-    return set(preview_days[day])
+def _worth_keeping(store, candidates, pixels, remaining, full, held):
+    """The pictures of one day to keep, and the bytes they may take. full is the budget of a day,
+    remaining what earlier key pictures left of it, and held the half hours these are from."""
+    room = max(0, remaining)
+    chosen = keyframes.select(store.conn, candidates, room, pixels=pixels)
+    if not held:
+        # No previous keys and nothing fits. Preserve a representative
+        # rather than removing a whole day's pictures.
+        return chosen or {min(candidates, key=lambda row: row[5])[0]}, room
+    # The memories of two computers can be in one day (12-25). If the pictures of one were cleaned up
+    # before, its keys may have used up the budget, and nothing would be left of the other's whole
+    # evening. So the half hours without a single picture get a small budget of their own.
+    half_hour = {row[0]: int(row[1] // 1800) for row in candidates}
+    seen = held | {half_hour[cid] for cid in chosen}
+    bare = [row for row in candidates if half_hour[row[0]] not in seen]
+    if bare:
+        smallest = {}
+        for cid, *_, cost in bare:
+            smallest[half_hour[cid]] = min(cost, smallest.get(half_hour[cid], cost))
+        extra = min(max(len(smallest) * full // 25, sum(smallest.values())), full * 2 // 5)
+        chosen |= keyframes.select(store.conn, bare, extra, pixels=pixels)
+        room += extra
+    return chosen, room
+
+
+def _once(known, work, store, *about):
+    """work(store, *about), or what it gave before. The choices of a preview (keep 7, 3 or 1 days) share
+    most of their days, and comparing a day's pictures by their text takes seconds."""
+    if known is None:
+        return work(store, *about)
+    key = hashlib.sha256(repr(about).encode()).digest()
+    if key not in known:
+        known[key] = work(store, *about)
+    return known[key]
 
 
 def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float("-inf"), preview_costs=None,
@@ -209,7 +234,8 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
         batch = [r for r in day if r[0] not in protected]
         if not any(ts < cutoff and not is_keyframe_path(rel) for _, ts, rel, *_ in batch):
             continue
-        remaining = key_mb * budget.MB
+        full = remaining = key_mb * budget.MB
+        held = set()                                  # half hours with key pictures
         candidates, due, pixels, files = [], {}, {}, {}
         for cid, ts, rel, app, title, dhash, w, h in batch:
             path = managed_media(data_dir, rel)
@@ -221,6 +247,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
             if is_keyframe_path(rel):
                 if ts >= expires:
                     remaining -= cost
+                    held.add(int(ts // 1800))
                 continue
             # Never discard an unfamiliar file on the strength of a budget.
             if not rel.lower().endswith((".jpg.enc", ".jpeg.enc", ".webp.enc", ".avif.enc", ".dmr.enc", ".dmd.enc")):
@@ -257,11 +284,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
             continue
         sizes = {}                                    # of the ones opened. None: damaged
         while candidates:
-            chosen = _worth_keeping(store, candidates, max(0, remaining), pixels, preview_days)
-            if not chosen and remaining == key_mb * budget.MB:
-                # No previous keys and nothing fits. Preserve a representative
-                # rather than removing a whole day's pictures.
-                chosen = {min(candidates, key=lambda row: row[5])[0]}
+            chosen, room = _once(preview_days, _worth_keeping, store, candidates, pixels, remaining, full, held)
             for cid in chosen - sizes.keys():
                 if cid in due and due[cid][0].endswith(".dmd.enc"):
                     sizes[cid] = _expanded_size(store.key, files[cid], preview_costs)
@@ -276,14 +299,15 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
             candidates = [row for row in candidates if row[0] not in bad]
             for cid in bad & due.keys():
                 plan.bytes_now -= due.pop(cid)[1]
-        patch_room = remaining - sum(cost for cid, *_, cost in candidates
-                                     if cid in chosen and not due.get(cid, ("",))[0].endswith(".dmd.enc"))
+        chosen = set(chosen)
+        patch_room = room - sum(cost for cid, *_, cost in candidates
+                                if cid in chosen and not due.get(cid, ("",))[0].endswith(".dmd.enc"))
         for cid, (rel, size) in due.items():
             if cid in chosen and rel.endswith(".dmd.enc"):
                 size = sizes[cid]
                 actual = SMALL_COST if small else budget._round(size)
                 plan.expanded_cost[cid] = actual
-                if actual > patch_room and (len(chosen) > 1 or remaining != key_mb * budget.MB):
+                if actual > patch_room and (len(chosen) > 1 or held):
                     chosen.remove(cid)
                 else:
                     patch_room -= actual

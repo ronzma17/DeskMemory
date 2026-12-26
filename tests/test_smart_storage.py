@@ -94,6 +94,57 @@ def test_expiring_keys_release_budget(api, monkeypatch):
     assert paths(api)[key] == "" and retention.is_keyframe_path(paths(api)[recent])
 
 
+@pytest.fixture
+def day_of_25_mb(monkeypatch):
+    monkeypatch.setattr(budget, "project_for_store", lambda *args: {"effective_key_mb": 25})      # on any disk
+
+
+def test_an_evening_from_another_computer_keeps_a_few_pictures(api, day_of_25_mb, monkeypatch):
+    """12-25: two computers' memories in one day. The key pictures of the first had used up the budget,
+    and nothing was left of the evening on the other one."""
+    monkeypatch.setattr(budget, "allocated", lambda path: 2_600_000 if path.name.startswith("desk") else 550_000)
+    for i in range(12):
+        shot(api, f"desk-{i}", at=OLD - timedelta(minutes=17 * i), title=f"Plan {i}")
+    retention.run(api.store, api.data_dir, SMART)
+    before = {cid for cid, rel in paths(api).items() if rel}
+    assert len(before) == 9                                   # 23.4 of 25 MB
+    evening = {}
+    for i in range(60):
+        at = OLD + timedelta(hours=6, minutes=3 * i)
+        evening[shot(api, f"laptop-{i}", at=at, title=f"Trip {i}")[0]] = int(at.timestamp() // 1800)
+    retention.run(api.store, api.data_dir, SMART)
+    after = paths(api)
+    kept = {cid for cid in evening if after[cid]}
+    assert {evening[cid] for cid in kept} == set(evening.values())      # something of every half hour
+    assert 9 <= len(kept) <= 12 and all(retention.is_keyframe_path(after[cid]) for cid in kept)
+    assert before < {cid for cid, rel in after.items() if rel}          # and the first one's all stay
+    assert len(api.store.conn.execute("SELECT 1 FROM captures").fetchall()) == 72
+    retention.run(api.store, api.data_dir, SMART)
+    assert paths(api) == after                                # the next clean-ups neither add nor remove
+
+
+def test_pictures_of_a_covered_half_hour_do_not_get_more(api, day_of_25_mb, monkeypatch):
+    monkeypatch.setattr(budget, "allocated", lambda path: 5_000_000 if path.name.startswith("desk") else 550_000)
+    for i in range(5):
+        shot(api, f"desk-{i}", at=OLD + timedelta(minutes=30 * i), title=f"Plan {i}")
+    retention.run(api.store, api.data_dir, SMART)
+    assert all(retention.is_keyframe_path(rel) for rel in paths(api).values())           # 25 of 25 MB
+    same = {shot(api, f"laptop-{i}", at=OLD + timedelta(minutes=5 + 10 * i), title=f"Trip {i}")[0] for i in range(14)}
+    assert {cid for cid, _ in retention.make_plan(api.store, api.data_dir, SMART).to_drop} == same
+
+
+def test_what_another_computer_adds_to_a_day_is_limited(api, day_of_25_mb, monkeypatch):
+    size = {"desk": 25_000_000, "laptop": 1_900_000, "huge": 11_000_000}
+    monkeypatch.setattr(budget, "allocated", lambda path: size[path.name.split("-")[0]])
+    shot(api, "desk-0", at=OLD - timedelta(hours=3))
+    retention.run(api.store, api.data_dir, SMART)
+    for i in range(20):
+        shot(api, f"laptop-{i}", at=OLD + timedelta(minutes=30 * i), title=f"Trip {i}")
+    shot(api, "huge-0", at=OLD + timedelta(hours=10, minutes=30), title="Map")
+    plan = retention.make_plan(api.store, api.data_dir, SMART)
+    assert len(plan.to_keyframe) == 5 and len(plan.to_drop) == 16       # 9.5 MB: at most 10 more than the 25
+
+
 def test_stale_plan_preserves_favorites_kept_and_reassigned_images(api):
     first, one, _ = shot(api)
     second, two, _ = shot(api, "two")
