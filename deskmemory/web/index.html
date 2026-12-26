@@ -999,6 +999,7 @@
   #modalBody > .mscroll { min-height: 0; overflow-y: auto; border-block: 1px solid var(--line); }
   #modalBody:has(> .vlist) { max-height: min(600px, calc(100vh / var(--z, 1) - 36px)); }
   #modalBody > .vlist { margin-top: 12px; padding-block: 8px; }
+  #modalBody .keys tr:last-child td { border-bottom: 0; }
   #diagQuestion summary { font-size:18px; font-weight:650; line-height:1.55; text-wrap:balance; cursor:pointer; list-style:none; }
   #diagQuestion summary::-webkit-details-marker { display:none; }
   #diagQuestion summary span { white-space:nowrap; color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
@@ -22026,8 +22027,8 @@ async function showAbout() {
 // ---- keyboard shortcuts: the list (?) ----
 function showKeys() {
   $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 12px">${t("skT")}</h1>
-    <table class="keys">${KEYDEF.filter(([a]) => keyOf(a) && (settings.clipboard || !isClipKey(a))).map(([a, , label]) => `<tr><td>${actionKeyLabel(a)}</td><td>${keyActionName(a,label)}</td></tr>`).join("")}
-      <tr><td>${keyLabel("Esc")}</td><td>${t("skEsc")}</td></tr></table>
+    <div class="mscroll"><table class="keys">${KEYDEF.filter(([a]) => keyOf(a) && (settings.clipboard || !isClipKey(a))).map(([a, , label]) => `<tr><td>${actionKeyLabel(a)}</td><td>${keyActionName(a,label)}</td></tr>`).join("")}
+      <tr><td>${keyLabel("Esc")}</td><td>${t("skEsc")}</td></tr></table></div>
     <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn" id="skEdit">${t("kyCustom")}</button>
       <button class="btn dark" id="skOk">${t("welGo")}</button></div>`;
   $("modal").classList.add("on"); $("skOk").onclick = () => $("modal").classList.remove("on"); $("skOk").focus();

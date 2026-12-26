@@ -446,3 +446,13 @@ def test_short_update_notes_need_no_scrolling(updates):
     see(p.locator("#modalBody li").last).to_be_in_viewport(ratio=.95)
     assert p.locator("#modalBody .vlist").evaluate("e => e.scrollHeight <= e.clientHeight")
     assert p.locator("#modalBody").bounding_box()["height"] < 300
+
+
+@pytest.mark.parametrize("width,height,font", WINDOWS)
+def test_the_list_of_shortcuts_can_be_read_to_the_end(updates, width, height, font):
+    p = updates
+    p.set_viewport_size({"width": width, "height": height})
+    p.evaluate("font => { applyFont(font); settings.clipboard=true; showKeys(); }", font)
+    read_to_the_end(p, "#modalBody h1", "#modalBody .mscroll", "#modalBody .keys tr:last-child td >> nth=-1", ("#skEdit", "#skOk"))
+    p.click("#skOk")
+    see(p.locator("#modal")).to_be_hidden()
