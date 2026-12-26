@@ -211,24 +211,28 @@ def test_single_click_window_shows_toolbar_before_copy():
     assert calls[-1] == "toolbar"
 
 
-def test_the_trays_hidden_window_leaves_the_keyboard_alone(monkeypatch):
-    """Tk makes its first window the active one, even a hidden one: after logging in, typing went nowhere (12-26)."""
+@pytest.mark.parametrize("login", [True, False])
+def test_the_trays_hidden_window_and_the_keyboard(monkeypatch, login):
+    """Tk makes its first window the active one, even a hidden one. After logging in, typing went nowhere (12-26). But when
+    you open DeskMemory yourself, that is how its own window gets to the front."""
     import sys
     import threading
+    import time
     from unittest.mock import Mock, call
-    from deskmemory import appwindow, snip
+    from deskmemory import busy, snip
     now, service = Mock(), snip.SnipService.__new__(snip.SnipService)
     service.ready, service.want = now.ready, threading.Event()
     monkeypatch.setitem(sys.modules, "tkinter", now)
-    monkeypatch.setattr(appwindow, "front_stays", now.front_stays)
+    monkeypatch.setattr("ctypes.windll", now, raising=False)
+    monkeypatch.setattr(busy, "start_up_ends", time.monotonic() + 60 if login else 0.0)
+    lock, unlock = map(call.user32.LockSetForegroundWindow, (1, 2))
     service._run()
-    begin, there, end, ready = map(now.mock_calls.index, (
-        call.front_stays(True), call.Tk().update_idletasks(), call.front_stays(False), call.ready.set()))
-    assert begin == 0 < there < end < ready
-    now.Tk.side_effect = RuntimeError("no Tcl")
+    steps = [x for x in now.mock_calls if x in (lock, unlock, call.Tk().update_idletasks(), call.ready.set())]
+    assert steps == [*([lock] if login else []), call.Tk().update_idletasks(), *([unlock] if login else []), call.ready.set()]
+    now.Tk().update_idletasks.side_effect = RuntimeError("no screen")
     with pytest.raises(RuntimeError):
         service._run()
-    assert now.mock_calls[-3:] == [call.front_stays(True), call.Tk(), call.front_stays(False)]
+    assert (now.mock_calls[-1] == unlock) is login                 # never left locked
 
 
 def test_static_notice_only_after_successful_capture(tmp_path, monkeypatch):

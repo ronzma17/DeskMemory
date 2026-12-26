@@ -13,7 +13,7 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
-WAYS = ("none", "lock", "style", "pos", "child", "message", "keep", "allow", "back", "show4", "show7", "show0")
+WAYS = ("none", "size", "back")
 u = ctypes.WinDLL("user32")
 u.GetForegroundWindow.restype = wintypes.HWND
 u.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -107,7 +107,7 @@ def one(way, traced):
         look("built")
     form_class.__init__ = quietly
 
-    window = webview.create_window("A window that waits", html="<p>hello</p>", width=1180, height=760, resizable=True, min_size=(760, 520),
+    window = webview.create_window("A window that waits", html="<p>hello</p>", width=1180, height=760, resizable=True, min_size=(0, 0) if way == "size" else (760, 520),
                                    text_select=True, frameless=True, easy_drag=False, shadow=True, background_color="#ffffff", hidden=True)
 
     def hide():
@@ -137,6 +137,10 @@ def one(way, traced):
 
         def show():
             hwnd = form.Handle.ToInt64()
+            if way == "size":
+                from System.Drawing import Size
+                form.MinimumSize = Size(int(760 * form._scale), int(520 * form._scale))
+                look("MinimumSize")
             win32gui.SetWindowLong(hwnd, -20, (win32gui.GetWindowLong(hwnd, -20) | 0x40000) & ~0x08000080)
             form.Show()
             form.Activate()
@@ -146,7 +150,7 @@ def one(way, traced):
         time.sleep(.5)
         hwnd = form.Handle.ToInt64()
         seen.append(f"then opened: visible {win32gui.IsWindowVisible(hwnd)}, in front {u.GetForegroundWindow() == hwnd}, {win32gui.GetWindowRect(hwnd)}, "
-                    f"styles {win32gui.GetWindowLong(hwnd, -16) & 0xffffffff:#x} {win32gui.GetWindowLong(hwnd, -20) & 0xffffffff:#x}, parent {win32gui.GetParent(hwnd)}")
+                    f"smallest {form.MinimumSize}, styles {win32gui.GetWindowLong(hwnd, -16) & 0xffffffff:#x} {win32gui.GetWindowLong(hwnd, -20) & 0xffffffff:#x}, parent {win32gui.GetParent(hwnd)}")
         print("\n".join([*(f"        {x}" for x in seen), *([f"        messages: {messages[:40]}"] if messages else [])]), flush=True)
         ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)
     threading.Thread(target=later, daemon=True).start()
@@ -162,7 +166,7 @@ def compare():
     small = "import tkinter as t; r = t.Tk(); r.title('Closed a moment ago'); r.geometry('300x200+80+80'); r.after(50, r.focus_force); r.mainloop()"
     for when in ("the window with the last click has ended", "it has just started"):
         for way in WAYS:
-            for traced in (1, 0) if way in ("none", "style", "pos") else (0, 0):
+            for traced in (1, 1, 0, 0, 0, 0):
                 if when.startswith("the"):
                     other = subprocess.Popen([sys.executable, "-c", small])
                     time.sleep(1)

@@ -228,10 +228,9 @@ def first_start(base, rounds=5):
 
 
 def proof(base):
-    if not t.EXE:
-        import ci_ways
-        session("a waiting window alone, without the app", ci_ways.compare)
-    if "alone" == "alone":                    # the rest has been tried
+    import ci_life
+    ci_life.life(base)
+    if "life" == "life":                    # the rest has been tried
         return
     ways(base)
     session("opened by a person for the first time", lambda: first_start(base))
