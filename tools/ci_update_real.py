@@ -80,7 +80,7 @@ def install(version):
 
 def settings():
     DATA.mkdir(parents=True)
-    (DATA / "settings.json").write_text(json.dumps({"skip_login": True, "ui_lang": "zh-Hans", "theme": "light"}), "utf-8")
+    (DATA / "settings.json").write_text(json.dumps({"version": 2, "skip_login": True, "ui_lang": "zh-Hans", "theme": "light"}), "utf-8")
     from deskmemory import consent
     consent.configure(DATA, False)
 
@@ -235,6 +235,9 @@ def quiet_flags(url, download, version):
 
 def ready(p):
     p.wait_for_function("() => !document.body.matches('.boot,.prewel') && !!document.querySelector('#gearBtn')", timeout=40000)
+    p.wait_for_timeout(400)
+    if p.query_selector(".auth-page"):
+        raise RuntimeError("the sign-in page is up")
 
 
 def bell(p, name):
@@ -312,6 +315,7 @@ def click(pw, version):
         send(Image.open(WORK / "x.png"), f"{version}-toast")
         p.wait_for_selector("#updToast", state="detached", timeout=30000)      # nobody clicked it
         say("   the corner note 'is out' faded away unclicked")
+        bell(p, f"{version} knows about {NEWEST}, note not clicked")
     p.evaluate("() => { document.querySelector('#modal').classList.remove('on', 'top'); openSettings('upd'); }")
     p.wait_for_selector("#updGo")
     p.wait_for_timeout(2500)
@@ -416,11 +420,19 @@ def clean():
 
 
 def main():
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "playwright", "pywin32", "psutil", "Pillow", "cryptography"], check=True)
+    if os.environ.get("DM_AGAIN") != "1":        # a fresh Python, so it finds what was just installed
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "playwright", "pywin32", "psutil", "Pillow", "cryptography"], check=True)
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", __file__], env={**os.environ, "DM_AGAIN": "1"}).returncode)
     with open(r"C:\Windows\System32\drivers\etc\hosts", "a", encoding="ascii") as f:
         f.write("\n127.0.0.1 screenmemory-relay-652175643972.us-west1.run.app\n")
     page_from_outside()
     WORK.mkdir(exist_ok=True)
+    if (ROOT / "tools" / "ci_defender.txt").exists():        # like a real computer: every new file is looked at
+        got = subprocess.run(["powershell", "-NoProfile", "-Command",
+            "Set-MpPreference -DisableRealtimeMonitoring $false; Set-MpPreference -DisableIOAVProtection $false; "
+            "(Get-MpPreference).ExclusionPath | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }; Start-Sleep 5; "
+            "(Get-MpPreference).ExclusionPath"], capture_output=True, text=True)
+        say("Defender:", got.stdout.strip()[:300], got.stderr.strip()[:500])
     say(subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-MpComputerStatus).RealTimeProtectionEnabled"],
                        capture_output=True, text=True).stdout.strip(), "= Windows Defender looks at every file")
     from playwright.sync_api import sync_playwright
