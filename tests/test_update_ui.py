@@ -24,7 +24,7 @@ def updates(browser, tmp_path):
         window.fetch = async (url, opts) => {
             if (url==="/api/lock") return new Promise(r=>window.bootDesktop=()=>r(Response.json({on:false})));
             if (url==="/api/settings") return Response.json({lang:"zh-Hans",skip_login:!!opts?.body});
-            if (url==="/api/me") return Response.json({signed_in:false,has_token:false});
+            if (url.split("?")[0]==="/api/me") return Response.json({signed_in:false,has_token:false});
             if (url==="/api/changelog") return Response.json(testLog);
             if (url==="/api/flag" && opts?.body) {
                 const {name,value}=JSON.parse(opts.body);

@@ -9360,7 +9360,9 @@ function diaryMessage() {
   return localPrice(`Today's AI organization limit is used up. It resets at ${at}.`,
     `今日 AI 整理次数已用完，${at} 恢复。`, `今日 AI 整理次數已用完，${at} 恢復。`);
 }
+let catchingUp = null;                                // see catchUp
 async function diaryCall(request, manual = false) {
+  await catchingUp;                                   // the window has just opened: first what the plan includes now
   const account = me?.user;
   if (creditsOnly(me)) {
     if (manual) needPro();
@@ -9467,12 +9469,12 @@ function typeSummary(key, writing) {
   draw();
 }
 async function showToday(d, again = false) {
-  let r = await api(`/api/today${d ? "?d=" + d : ""}`);
+  let r = await api(atOpening(`/api/today${d ? "?d=" + d : ""}`));
   // just switched the PC on: today is still empty, so open on the last day you worked;
   // after ~45 min of work it opens on today
   const prev = r.days.filter(x => x < r.facts.day).pop();
   if (!d && r.facts.day === iso(new Date()) && r.facts.active_s < EARLY && prev) {
-    r = await api(`/api/today?d=${prev}`); r.early = true;
+    r = await api(atOpening(`/api/today?d=${prev}`)); r.early = true;
   }
   const f = r.facts, s = r.summary; todayDay = f.day;
   const early = f.day === iso(new Date()) && f.active_s < DAY_MIN_S;
@@ -10483,7 +10485,7 @@ let loopsSeq = 0, loopsApplied = 0;
 function loopsFresh(seen) { return seen === loopsApplied && !loopBusy.size; }
 async function loadLoops() {
   const seen = loopsApplied;
-  const x = await api("/api/loops").catch(() => null);
+  const x = await api(atOpening("/api/loops")).catch(() => null);
   if (!loopsFresh(seen) || !$("loops")) return;
   if (!x || x.error) return showLoadFailure($("loops"), loadLoops);
   loopData = x;
@@ -12624,7 +12626,7 @@ function makeComposer(inp, box, onChange, defaultDay="") {
 
 async function showTodos() {
   const seen = loopsApplied;
-  const x = await api("/api/loops");
+  const x = await api(atOpening("/api/loops"));
   if (!loopsFresh(seen)) return;
   loopData = x;
   paintTodoCount();
@@ -15465,10 +15467,10 @@ function modelMenu(btn, own) {
 }
 $("model").addEventListener("change", paintModel);
 let polling = null;
-async function loadMe(fresh = false) {
+async function loadMe(fresh = false, opening = false) {
   const previous = me, seq = billingSeq;
   try {
-    const account = await api(fresh ? "/api/me?fresh=1" : "/api/me");
+    const account = await api("/api/me" + (fresh ? "?fresh=1" : opening ? "?open=1" : ""));
     if (fresh && (previous !== me || account?.error || seq !== billingSeq || billingAction)) return;
     me = account;
   } catch (e) { if (fresh) return; me = null; }
@@ -15483,6 +15485,16 @@ async function loadMe(fresh = false) {
       else if (me.login.error && $("lgErr")) $("lgErr").textContent = friendly(me.login.error, "google");
     }, 2000);
   }
+}
+// 12-25: the window opens with what the server said about the account last time (me.old), and so do the first
+// things in it. Its answer now comes in behind.
+const atOpening = (path) => me?.old ? path + (path.includes("?") ? "&" : "?") + "open=1" : path;
+function catchUp() {
+  if (!me?.old || catchingUp) return;
+  const was = me;
+  catchingUp = loadMe(true).then(() => {
+    if (me !== was && page === "today" && ["signed_in", "plan", "why", "ai"].some(k => me?.[k] !== was[k])) return showToday(todayDay);
+  }).catch(() => {}).finally(() => { catchingUp = null; });
 }
 function openSignIn() { $("modal").classList.remove("on"); const m = $("menu"); if (m) m.classList.remove("on"); showLogin(); }
 function alertBox(text) {
@@ -20816,6 +20828,7 @@ async function acctBeat() {
     loadNotices().catch(() => {}); drawCloudCard();
   }
   if (!r || r.active === null) return;                    // offline: never block the user for that
+  catchUp();                                              // it was, when the window opened
   if (r.active === false || !r.cloud || r.other_owner) {
     ++incomingSeq; clearTimeout(incomingTimer); incomingState = {}; drawIncoming();
   } else pollIncoming();
@@ -21732,10 +21745,10 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   await loadPrefs();
   setupFrame();                       // inside our window: no Windows title bar, our own
   if (params.get("view") === "problems") return showProblems();
-  await loadMe();
+  await loadMe(false, true); catchUp();
   loadFavs().catch(() => {});
   loadNotes().catch(() => {});
-  api("/api/loops").then(x => { if (x && !loopData) { loopData = x; paintTodoCount(); } }).catch(() => {});
+  api(atOpening("/api/loops")).then(x => { if (x && !loopData) { loopData = x; paintTodoCount(); } }).catch(() => {});
   // not signed in on this PC, and didn't choose "use without an account": the sign-in window
   if (!(me && (me.signed_in || me.has_token)) && !settings.skip_login) await showLogin();
   else {
