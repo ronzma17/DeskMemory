@@ -36,9 +36,11 @@ def verify(platform, version):
     if platform == "windows":
         names = ["DeskMemory-Setup.exe", f"DeskMemory-{version}-windows-x64.zip", f"DeskMemory-{version}.msix"]
         manifest = names[1] + ".sha256"
+        if tuple(map(int, version.split("."))) < (1, 0, 8):
+            manifest = "SHA256SUMS.txt"        # those releases have their checksums there, and keep it
         # Up to 1.0.7 an update that finds this file closes the app and never opens it again.
         # Without it, those versions offer the installer. See release_asset in deskmemory/changelog.py.
-        if published(base + "SHA256SUMS.txt"):
+        elif published(base + "SHA256SUMS.txt"):
             raise ValueError("Take SHA256SUMS.txt off the release")
     else:
         names = [f"DeskMemory-{version}-macos-{platform}.dmg"]

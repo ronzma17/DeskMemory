@@ -44,3 +44,18 @@ def test_only_enable_verified_download(monkeypatch, tmp_path, platform):
     assert [s for s in updated.splitlines() if 'storePublic:' in s] == [s for s in original.splitlines() if 'storePublic:' in s]
     if platform == "windows":
         assert "beta: false" in updated and 'version: "8.1.2"' in updated
+
+
+def test_releases_from_before_1_0_8_are_checked_with_the_file_they_have(monkeypatch):
+    """The website is checked again each time it is published, also while it still offers 1.0.7."""
+    names = ["DeskMemory-Setup.exe", "DeskMemory-1.0.7-windows-x64.zip", "DeskMemory-1.0.7.msix"]
+    sums = "".join(f"{hashlib.sha256(b'checked').hexdigest()}  {name}\n" for name in names)
+    def fake_fetch(url, timeout):
+        name = url.rsplit("/", 1)[1]
+        if name == "SHA256SUMS.txt":
+            return io.BytesIO(sums.encode())
+        if name in names:
+            return io.BytesIO(b"checked")
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(downloads.urllib.request, "urlopen", fake_fetch)
+    assert downloads.verify("windows", "1.0.7").endswith("/v1.0.7/DeskMemory-Setup.exe")
