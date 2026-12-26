@@ -18752,7 +18752,7 @@ function drawIncoming() {
   const panel = $("npanel"), s = incomingState, ready = s.phase === "ready", failed = s.phase === "error";
   const show = s.phase && me?.signed_in && me.user === incomingOwner && !applyingVersion;
   $("cloudIncoming")?.remove();
-  if (panel && ready) localStorage.setItem("dmRecordsSeen", s.version);
+  if (panel && ready && pref("recordsSeen") !== s.version) setPref("recordsSeen", s.version);
   markBell();
   if ($("emptyNotices")) $("emptyNotices").hidden = !!show || releaseState.phase==="ready";
   if (!show || !$("bellBtn")) return;
@@ -18799,7 +18799,7 @@ const noticeShown = n => n.kind!=="update" || (releaseState.phase!=="ready" && u
 // that haven't been seen in the speaker. Their card stays until it is used or closed.
 function markBell() {
   const records = incomingState.phase === "ready" && incomingOwner === me?.user && !!me?.signed_in
-    && localStorage.getItem("dmRecordsSeen") !== incomingState.version;
+    && pref("recordsSeen") !== incomingState.version;
   $("bellBtn")?.classList.toggle("hasnew", releaseState.phase==="ready" || records
     || !!notices.items?.some(n => !n.read && noticeShown(n)));
 }

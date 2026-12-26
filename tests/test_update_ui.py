@@ -392,8 +392,14 @@ def test_the_dot_for_records_from_another_computer_goes_out_once_seen(updates, l
     p.evaluate("closeNotices()")
     see(p.locator("#cloudIncoming")).to_be_visible()                               # still there to use
     dot(p).to_have_count(0)
+    p.wait_for_function("() => updWrites.includes('prefs')")                       # kept by the app: the window forgets
+    kept = p.evaluate("updFlags.prefs")
     p.reload()                                                                     # the next time the window opens
-    p.evaluate("() => { UNLOCK='test'; document.body.classList.remove('boot'); }")
+    p.evaluate("""async kept => {
+        UNLOCK='test'; document.body.classList.remove('boot'); updFlags.prefs=kept;
+        localStorage.clear(); for (const k in PREFS) delete PREFS[k];
+        await loadPrefs();
+    }""", kept)
     arrives("one")
     dot(p).to_have_count(0)
     arrives("two")
