@@ -618,7 +618,7 @@ def first_tray(data_dir: Path, *, notify: bool = True):
 # ---- the tray ------------------------------------------------------------------------
 LOGIN_DELAY = 30     # seconds: at login, let Windows and your other apps start first
 READY_AFTER = 3      # seconds after a window was closed until the next one is made (spare.py)
-READY_AT_LOGIN = 10  # ...and after LOGIN_DELAY
+READY_AT_LOGIN = 10  # ...and after LOGIN_DELAY. On the Mac, for the screenshot, after every start
 
 
 def is_store() -> bool:
@@ -854,9 +854,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             show_mode(mode)
 
     def get_ready(after) -> None:
-        """Windows: make the next window ahead of time, so that it opens in a moment. Not during a game or a call, and
-        only once for each window that was closed: one that can't start isn't tried again and again."""
-        if sys.platform != "win32" or quitting.wait(after):
+        """Make the next window ahead of time, so that it opens in a moment. Not during a game or a call, and only
+        once for each window that was closed: one that can't start isn't tried again and again."""
+        if sys.platform not in ("win32", "darwin") or quitting.wait(after):
             return
         busy.wait_until_free(quitting.is_set)
         with ui_lock:
@@ -865,6 +865,17 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                     window.prepare(ui[0].url)
                 except Exception as e:      # then it opens the ordinary way
                     print(f"[tray] window failed to get ready: {type(e).__name__}")
+
+    def snip_ready(after) -> None:
+        """The same for the next screenshot, which has a program of its own on the Mac."""
+        if quitting.wait(after):
+            return
+        busy.wait_until_free(quitting.is_set)
+        if not quitting.is_set():
+            try:
+                snips[0].get_ready()
+            except Exception as e:
+                print(f"[tray] screenshot failed to get ready: {type(e).__name__}")
 
     def serve(app=True):
         """ui[0], made on first use (hold ui_lock): what the window shows. A memory that can't be opened gets
@@ -1089,6 +1100,10 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 snips.append(SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start())
             except Exception as e:      # noqa: BLE001 (everything else still works)
                 print(f"[tray] screenshots: {e}")
+            if snips and sys.platform == "darwin":
+                snips[0].closed = lambda: snip_ready(READY_AFTER)
+                threading.Thread(target=snip_ready, args=(busy.start_up_left() + READY_AT_LOGIN,), name="snip-ready",
+                                 daemon=True).start()
         threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key,
                                                   snip_now if snips else None),
                          name="hotkey", daemon=True).start()

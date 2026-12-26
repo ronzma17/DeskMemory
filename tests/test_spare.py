@@ -1,6 +1,8 @@
 """The next window, made ahead of time (spare.py, 12-26). The tray's end and the window's end run here in one process, with
-stand-ins for Windows and pywebview. The page tests need Chromium, like test_phone_ui.py."""
+stand-ins for Windows, Cocoa and pywebview. The page tests need Chromium, like test_phone_ui.py."""
 import json
+import os
+import socket
 import subprocess
 import sys
 import threading
@@ -10,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from deskmemory import appwindow, busy, consent, privacy, quicksearch, rescue, spare, tray, web
+from deskmemory import appwindow, busy, consent, mac_native, privacy, quicksearch, rescue, snip, spare, tray, web
 from deskmemory.config import Config
 from test_earlier_memories import browser  # noqa: F401
 from test_windows_launch_intent import desktop, windows  # noqa: F401
@@ -69,13 +71,13 @@ class Handlers(list):
         return self
 
 
-@pytest.fixture
-def desk(monkeypatch, tmp_path):
+@pytest.fixture(params=["win32", "darwin"])
+def desk(monkeypatch, tmp_path, request):
     """`window`: what the tray has. `log`: what happened in the program of the window, in order. The rest: how things are."""
     log, events = [], Events()
     now = NS(log=log, events=events, window=appwindow.AppWindow(), programs=[], styles={-20: 0x40000}, visible=False,
              page="ok", whole=False, screens="1920x1080@100%", loaded=threading.Event(), patience=None,
-             test_over=threading.Event())
+             test_over=threading.Event(), mac=request.param == "darwin")
     now.loaded.set()
 
     def settings(**new):
@@ -110,13 +112,23 @@ def desk(monkeypatch, tmp_path):
         before_show=Handlers(), loaded=NS(wait=lambda seconds: now.loaded.wait(now.patience or seconds))))
     bridge = NS(_window=window, _mini=NS(saved=None), _placer=placer, _on_ui_thread=lambda work: work() or True)
 
-    def start(url, more):
+    def start(url, more, pass_fds=()):
         now.programs.append(Program())
         if spare.SPARE_ENV in more:
             assert url == URL
-            spare.Waiting(more[spare.SPARE_ENV], bridge, url, tmp_path).attach()
+            name = more[spare.SPARE_ENV]
+            if now.mac:                                   # Popen hands the program its own copy of that end
+                assert pass_fds == [int(name)]
+                name = str(socket.dup(int(name)))
+            (spare.WaitingOnMac if now.mac else spare.Waiting)(name, bridge, url, tmp_path).attach()
             window.events.before_show[0]()
         return now.programs[-1]
+
+    def on_main(work):
+        if now.page == "never shows":
+            threading.Thread(target=lambda: now.test_over.wait(10) and work(), daemon=True).start()
+        else:
+            work()
 
     now.front = Mock()
     monkeypatch.setattr("ctypes.windll", NS(user32=NS(AllowSetForegroundWindow=now.front)), raising=False)
@@ -128,7 +140,11 @@ def desk(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "Microsoft.Web.WebView2.Core", NS(
         CoreWebView2MemoryUsageTargetLevel=NS(Low="little", Normal="as usual")))
     monkeypatch.setitem(sys.modules, "System.Drawing", NS(ColorTranslator=NS(FromHtml=str)))
-    monkeypatch.setattr(now.window, "_start", start)
+    monkeypatch.setattr(mac_native, "ns_window", lambda w: w.native)
+    monkeypatch.setattr(mac_native, "come_forward", lambda ns: ns.Show())
+    monkeypatch.setattr(mac_native, "_on_main", on_main)
+    monkeypatch.setattr(spare, "sys", NS(platform=request.param))
+    monkeypatch.setattr(now.window, "start", start)
     monkeypatch.setattr(appwindow, "end_now", lambda: now.programs[0].over.set())
     monkeypatch.setattr(appwindow, "only_window", lambda folder: log.append("the only one") or True)
     monkeypatch.setattr(appwindow, "screens_line", lambda: now.screens)
@@ -136,21 +152,37 @@ def desk(monkeypatch, tmp_path):
     monkeypatch.setattr(quicksearch, "WindowModes", lambda folder: NS(listen=lambda window: log.append("listens")))
     monkeypatch.setattr(spare, "LATEST", .4)
     now.settings(skip_login=True, theme="light", font_size="m")
+
+    def tray_ends():
+        events.SetEvent("the tray is gone")
+        if now.mac:
+            for waiting in filter(None, (now.window.spare, now.window.opened)):
+                waiting.signal.end.close()
+    now.tray_ends = tray_ends
     yield now
     now.test_over.set()
-    events.SetEvent("the tray is gone")
+    tray_ends()
     for t in threading.enumerate():
         if t.name == "spare":
             t.join(5)
             assert not t.is_alive()
 
 
+only_windows = pytest.mark.parametrize("desk", ["win32"], indirect=True)
+
+
 def prepared(desk):
     desk.window.prepare(URL)
-    end = time.monotonic() + 3
-    while not desk.engine.ProcessFailed and time.monotonic() < end:
-        time.sleep(.005)
+    assert desk.window.spare.signal.told("ready", 3)
     return desk.window.spare
+
+
+def soon(is_so, seconds=10):
+    """What the window's program does next. A test that waits for ever would hold up all the others."""
+    until = time.monotonic() + seconds
+    while not is_so():
+        assert time.monotonic() < until, "it never came"
+        time.sleep(.005)
 
 
 def go(url=URL, theme="light", font="m"):
@@ -161,9 +193,10 @@ def go(url=URL, theme="light", font="m"):
 def test_it_waits_out_of_sight(desk):
     waiting = prepared(desk)
     assert waiting.waits() and desk.window.proc is None and desk.log == []       # nothing ran in the page, nothing shown
-    # pywebview shows a hidden window once, see-through: not in the taskbar, and without taking the keyboard
-    assert desk.form.Opacity == 0 and desk.styles[-20] == 0x08000080
-    assert desk.engine.MemoryUsageTargetLevel == "little"
+    if not desk.mac:
+        # pywebview shows a hidden window once, see-through: not in the taskbar, and without taking the keyboard
+        assert desk.form.Opacity == 0 and desk.styles[-20] == 0x08000080
+        assert desk.engine.MemoryUsageTargetLevel == "little"
     desk.window.prepare(URL)
     assert desk.window.spare is waiting and len(desk.programs) == 1              # one is enough
 
@@ -171,13 +204,15 @@ def test_it_waits_out_of_sight(desk):
 def test_a_click_shows_it(desk):
     program = prepared(desk).proc
     assert desk.window.show(URL) is True and desk.window.proc is program and desk.window.spare is None
-    desk.front.assert_called_once_with(program.pid)                              # it may come to the front
-    assert desk.window.arrived(program)
-    while "guarded" not in desk.log:
-        time.sleep(.005)
-    assert desk.log == ["the only one", go(), "shown", "keyboard", "listens", "guarded"]
-    assert desk.styles[-20] == 0x40000 and len(desk.programs) == 1               # an ordinary window from now on
-    assert desk.engine.MemoryUsageTargetLevel == "as usual"
+    assert desk.window.arrived(program) and len(desk.programs) == 1
+    steps = ["the only one", go(), "shown", "listens"] if desk.mac else [
+        "the only one", go(), "shown", "keyboard", "listens", "guarded"]
+    soon(lambda: len(desk.log) >= len(steps))
+    assert desk.log == steps
+    if not desk.mac:
+        desk.front.assert_called_once_with(program.pid)                          # it may come to the front
+        assert desk.styles[-20] == 0x40000                                       # an ordinary window from now on
+        assert desk.engine.MemoryUsageTargetLevel == "as usual"
 
 
 def test_a_click_while_it_is_still_getting_ready(desk):
@@ -195,7 +230,8 @@ def test_everything_is_as_it_is_now_not_as_it_was_then(desk):
     desk.window.show(URL, mode="phone")
     assert desk.window.arrived(desk.window.proc)
     assert desk.log[1:4] == [go(URL + "&page=phone", "dark", "l"), appwindow.LOGIN_SIZE, "shown"]
-    assert desk.form.BackColor == desk.form.browser.webview.DefaultBackgroundColor == appwindow.DARK_BG
+    if not desk.mac:                                                             # there the page tells its colours itself
+        assert desk.form.BackColor == desk.form.browser.webview.DefaultBackgroundColor == appwindow.DARK_BG
 
 
 @pytest.mark.parametrize("mode", ["mini", "toggle"])
@@ -231,13 +267,16 @@ def test_a_window_that_does_not_come_is_ended(desk, monkeypatch, why):
     assert desk.window.proc is desk.programs[1] and desk.window.arrived(desk.programs[1])
 
 
-@pytest.mark.parametrize("why", ["the tray is gone", "the browser engine broke down"])
-def test_one_that_ended_while_waiting_is_not_used(desk, why):
+def test_it_ends_with_the_tray(desk):
     prepared(desk)
-    if why == "the tray is gone":
-        desk.events.SetEvent(why)
-    else:
-        desk.engine.ProcessFailed[0](None, None)
+    desk.tray_ends()
+    desk.programs[0].wait(3)
+
+
+@only_windows
+def test_one_that_broke_down_while_waiting_is_not_used(desk):
+    prepared(desk)
+    desk.engine.ProcessFailed[0](None, None)
     desk.programs[0].wait(3)
     assert desk.window.show(URL) is False and len(desk.programs) == 2
     desk.window.close()
@@ -256,12 +295,12 @@ def test_closed_right_after_it_came(desk):
     """Shown, and closed before the tray looked: that is no window that didn't come."""
     program = prepared(desk).proc
     desk.window.show(URL)
-    while "shown" not in desk.log or not any(".shown" in x for x in desk.events.on):
-        time.sleep(.005)
+    soon(lambda: "listens" in desk.log)
     program.kill()
     assert desk.window.arrived(program) and len(desk.programs) == 1
 
 
+@only_windows
 def test_a_shown_window_outlives_a_breakdown(desk):
     """WebView2 starts its graphics program again by itself: nobody loses an open window."""
     program = prepared(desk).proc
@@ -278,10 +317,64 @@ def test_quit_ends_both(desk):
     assert other.poll() == desk.programs[0].poll() == 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the Mac's way")
+def test_two_programs_on_a_line():
+    """With a real program at the other end."""
+    code = """if True:
+        import os, sys
+        from deskmemory.spare import Line
+        line = Line(os.environ["END"])
+        line.tell("ready")
+        while said := line.hear():
+            line.tell(said + "!")
+        sys.exit(7)"""
+    line, proc = spare.Line.start(lambda name, **options: subprocess.Popen(
+        [sys.executable, "-c", code], env={**os.environ, "END": name}, cwd=os.path.dirname(os.path.dirname(spare.__file__)), **options))
+    try:
+        assert not line.told("full!") and line.hear(0) is None
+        assert line.told("ready", 20) and line.told("ready")
+        line.tell("mini")
+        line.tell("full")
+        assert line.told("full!", 20) and line.told("mini!") and not line.told("phone!", .05)
+        line.end.shutdown(socket.SHUT_WR)               # like a tray that has ended
+        assert line.hear(20) == "" and proc.wait(20) == 7
+        line.tell("nobody is there")                    # no error
+    finally:
+        proc.kill()
+        proc.wait()
+        line.end.close()
+
+
+@pytest.mark.parametrize("waiting", [True, False])
+def test_the_windows_program_on_the_mac(monkeypatch, tmp_path, waiting):
+    """One that waits must not come to the front, take an icon in the Dock or count as the open window."""
+    log = []
+    window = NS(events=NS(shown=Handlers()))
+    webview = NS(settings={}, create_window=lambda title, url, **how: log.append((url, how["hidden"])) or window,
+                 start=lambda **how: log.append("runs"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setitem(sys.modules, "webview", webview)
+    monkeypatch.setattr(mac_native, "wait_quietly", lambda: log.append("quiet"))
+    monkeypatch.setattr(spare, "WaitingOnMac", lambda name, bridge, url, folder: NS(attach=lambda: log.append((name, url))))
+    monkeypatch.setattr(appwindow, "only_window", lambda folder: log.append("the only one") or True)
+    monkeypatch.setattr(appwindow, "log_window", lambda folder: None)
+    monkeypatch.setattr(appwindow, "screens_line", lambda: "")
+    monkeypatch.setattr(appwindow, "show_when_ready", lambda w: log.append("shows"))
+    monkeypatch.setattr(quicksearch, "WindowModes", lambda folder: NS(listen=lambda w: log.append("listens")))
+    if waiting:
+        monkeypatch.setenv(spare.SPARE_ENV, "5")
+    assert appwindow.run_window(URL, tmp_path) == 0
+    assert spare.SPARE_ENV not in os.environ
+    assert log == (["quiet", (URL + "&spare=1", True), ("5", URL), "runs"] if waiting else
+                   ["the only one", (URL, True), "listens", "shows", "runs"])
+
+
 # ---- the tray -------------------------------------------------------------------------------
-@pytest.fixture
-def app(desktop, windows, monkeypatch, tmp_path):  # noqa: F811
+@pytest.fixture(params=["win32", "darwin"])
+def app(desktop, windows, monkeypatch, tmp_path, request):  # noqa: F811
     """`run(login)`: the whole tray, with a window that opens at once. `waits`: how long it waited before each new window."""
+    monkeypatch.setattr(tray, "sys", NS(platform=request.param))
+    monkeypatch.setitem(sys.modules, "webview", NS(__spec__=Mock()))          # it's there
     now = desktop
     now.waits, now.modes, windows.return_value = [], [], None
     now.quitting = False
@@ -348,6 +441,23 @@ def test_a_memory_that_cannot_be_opened_needs_no_second_window(app, monkeypatch)
     app.threads["desktop-exit"]()
     assert app.modes == ["full"] and set(app.threads) <= {"desktop-exit", "show", "quit"}
     app.window.prepare.assert_not_called()
+
+
+@pytest.mark.parametrize("login", [False, True])
+@pytest.mark.parametrize("app", ["darwin"], indirect=True)
+def test_on_the_mac_the_next_screenshot_gets_ready_too(app, login):
+    app.run(login=login)
+    screenshots = snip.SnipService.return_value.start.return_value
+    app.threads["snip-ready"]()
+    first = tray.READY_AT_LOGIN + (tray.LOGIN_DELAY if login else 0)
+    assert app.waits == [pytest.approx(first, abs=5), "free"] and screenshots.get_ready.call_count == 1
+    screenshots.closed()                                       # one was taken
+    assert app.waits[2:] == [tray.READY_AFTER, "free"] and screenshots.get_ready.call_count == 2
+    screenshots.get_ready.side_effect = OSError("no such program")
+    screenshots.closed()                                       # then it opens the ordinary way
+    app.quitting = True
+    screenshots.closed()
+    assert screenshots.get_ready.call_count == 3
 
 
 def test_one_that_does_not_show_is_followed_by_an_ordinary_one(app):

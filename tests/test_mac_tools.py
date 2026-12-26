@@ -1,7 +1,9 @@
 """Mac adapter contracts without requiring access to a user's desktop or clipboard."""
 
 import contextlib
+import os
 import signal
+import socket
 import sys
 import threading
 from types import SimpleNamespace as NS
@@ -14,7 +16,7 @@ from deskmemory import mac_clipboard as clips
 from deskmemory import mac_keys as keys
 from deskmemory import mac_native as native
 from deskmemory import (appwindow, busy, crash, diagnostics, display, hotkey, mac_snip, privacy, quicksearch,
-                        sessionlog, tray, tray_menu, updater, web)
+                        sessionlog, spare, tray, tray_menu, updater, web)
 from deskmemory.config import Config
 
 
@@ -268,6 +270,45 @@ def test_a_double_click_on_the_running_app_opens_its_window(monkeypatch, tmp_pat
     assert shown_as == [1]
 
 
+def test_a_waiting_window_comes_to_the_front_only_when_it_is_wanted(monkeypatch):
+    did = []
+
+    class Application:
+        ours = None
+
+        @classmethod
+        def sharedApplication(cls):
+            Application.ours = Application.ours or cls()          # one for each program, the first one asked for
+            return Application.ours
+
+        def setActivationPolicy_(self, policy):
+            did.append(policy)
+            return True
+
+        def activateIgnoringOtherApps_(self, others):
+            did.append("front")
+
+    monkeypatch.setitem(sys.modules, "objc", NS(super=super))
+    monkeypatch.setitem(sys.modules, "AppKit", NS(NSApplication=Application, NSApplicationActivationPolicyRegular="in the Dock",
+                                                  NSApplicationActivationPolicyAccessory="out of the Dock"))
+    monkeypatch.setattr(native, "_waits", False)
+
+    def like_pywebview():
+        app = Application.sharedApplication()
+        assert app.setActivationPolicy_("in the Dock")
+        app.activateIgnoringOtherApps_(True)
+
+    native.wait_quietly()
+    like_pywebview()
+    assert did == ["out of the Dock"]
+    window = Mock()
+    window.makeKeyAndOrderFront_.side_effect = lambda _: did.append("shown")
+    native.come_forward(window)
+    assert did[1:] == ["in the Dock", "shown", "front"]
+    like_pywebview()                                              # an ordinary window from now on
+    assert did[4:] == ["in the Dock", "front"]
+
+
 def test_clipboard_checks_all_items(cocoa):
     child = NS(types=lambda: ["org.nspasteboard.ConcealedType"])
     assert (
@@ -369,14 +410,142 @@ def test_mac_editor_exit_and_native_fallback(monkeypatch, code, allowed, expecte
 
     def run(args, **kwargs):
         calls.append(args)
-        return code if len(calls) == 1 else 0
+        return 0
 
+    monkeypatch.setattr(mac_snip, "_program", lambda: NS(wait=lambda: calls.append("editor") or code))
     monkeypatch.setattr(mac_snip.subprocess, "call", run)
     monkeypatch.setattr(native, "screen_access", lambda: allowed)
     assert mac_snip.launch() == expected
-    assert len(calls) == (2 if expected == "clipboard" else 1)
-    if len(calls) == 2:
-        assert calls[-1] == ["/usr/sbin/screencapture", "-i", "-c"]
+    assert calls == ["editor"] + [["/usr/sbin/screencapture", "-i", "-c"]] * (expected == "clipboard")
+
+
+@pytest.fixture
+def editors(monkeypatch):
+    """The programs that mac_snip starts. `does(line, program)`: what one that was made ahead of time does once its tray
+    has asked for it; without an answer it goes on waiting."""
+    now = NS(programs=[], does=lambda line, program: None, allowed=True)
+
+    class Program:
+        def __init__(self, more={}, **options):
+            now.programs.append(self)
+            self.code, self.over = None, threading.Event()
+            if spare.SPARE_ENV in more:
+                assert options["pass_fds"] == [int(more[spare.SPARE_ENV])]
+                line = spare.Line(str(socket.dup(int(more[spare.SPARE_ENV]))))
+                line.tell("ready")
+                threading.Thread(target=lambda: line.click() and now.does(line, self), daemon=True).start()
+            else:
+                self.end(0)
+
+        def end(self, code):
+            if self.code is None:
+                self.code = code
+                self.over.set()
+
+        def poll(self):
+            return self.code
+
+        def wait(self):
+            assert self.over.wait(5)
+            return self.code
+
+        def kill(self):
+            self.end(-9)
+
+    monkeypatch.setattr(mac_snip, "_program", Program)
+    monkeypatch.setattr(mac_snip, "_next", None)
+    monkeypatch.setattr(spare, "sys", NS(platform="darwin"))
+    monkeypatch.setattr(spare, "LATEST", .3)
+    monkeypatch.setattr(native, "screen_access", lambda: now.allowed)
+    return now
+
+
+def test_the_next_screenshot_is_made_ahead_of_time(editors):
+    def does(line, program):
+        line.tell("shown")
+        threading.Timer(.7, program.end, (0,)).start()           # the user takes longer than any patience here
+    editors.does = does
+    mac_snip.prepare()
+    mac_snip.prepare()                                           # one is enough
+    assert len(editors.programs) == 1
+    assert mac_snip.edit() == 0 and len(editors.programs) == 1
+    assert mac_snip.edit() == 0 and len(editors.programs) == 2   # nothing was prepared: the ordinary way
+    mac_snip.prepare()
+    editors.programs[2].kill()                                   # ended while it waited
+    mac_snip.prepare()
+    assert mac_snip.edit() == 0 and len(editors.programs) == 4
+    editors.allowed = False                                      # it would only ask for the permission
+    mac_snip.prepare()
+    assert len(editors.programs) == 4 and mac_snip._next is None
+
+
+@pytest.mark.parametrize("why, code, programs", [("hangs", 0, 2), ("breaks down", 0, 2), ("no permission", 77, 1)])
+def test_a_waiting_screenshot_that_does_not_come(editors, why, code, programs):
+    if why != "hangs":
+        editors.does = lambda line, program: program.end({"breaks down": 1, "no permission": 77}[why])
+    mac_snip.prepare()
+    assert mac_snip.edit() == code and len(editors.programs) == programs
+    assert editors.programs[0].poll() == {"hangs": -9, "breaks down": 1, "no permission": 77}[why]
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_a_waiting_screenshot_looks_at_nothing(monkeypatch, tmp_path, wanted):
+    from deskmemory import snip
+
+    events, ours = [], []
+
+    def capture():
+        events.append("capture")
+        return "the screen"
+
+    def editor(cfg, lang, lib, frame):
+        events.append((lang, frame))
+        return NS(run=lambda: events.append(ours[0].told("shown", 5)))
+
+    for name in ("Quartz", "ScreenCaptureKit"):
+        monkeypatch.setitem(sys.modules, name, NS())
+    monkeypatch.setitem(sys.modules, "deskmemory.mac_overlay", NS(Editor=editor))
+    monkeypatch.setattr(native, "screen_access", lambda **kw: events.append("access") or True)
+    monkeypatch.setattr(mac_snip, "acquire", capture)
+    monkeypatch.setattr(snip, "Library", lambda cfg: NS(wait=lambda: events.append("saved")))
+    code = []
+
+    def program(name, pass_fds):
+        monkeypatch.setenv(spare.SPARE_ENV, str(socket.dup(int(name))))
+        t = threading.Thread(target=lambda: code.append(mac_snip.run(NS(data_dir=tmp_path), "en")))
+        t.start()
+        return t
+    line, waiting = spare.Line.start(program)
+    ours.append(line)
+    assert line.told("ready", 5) and events == [] and spare.SPARE_ENV not in os.environ
+    if wanted:
+        settings = privacy.load_settings(tmp_path)
+        settings.ui_lang = "zh-Hant"                             # changed since
+        privacy.save_settings(tmp_path, settings)
+        line.tell("full")
+    else:
+        line.end.close()                                         # the tray has ended
+    waiting.join(5)
+    assert code == [0]
+    assert events == (["access", "capture", ("zh-Hant", "the screen"), True, "saved"] if wanted else [])
+
+
+def test_after_a_screenshot_the_next_one_gets_ready(monkeypatch):
+    from deskmemory import snip
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    prepared, closed, going = Mock(), threading.Event(), threading.Event()
+    monkeypatch.setattr(mac_snip, "prepare", prepared)
+    monkeypatch.setattr(mac_snip, "launch", lambda: going.wait(5) and "")
+    service = snip.SnipService(None, None).start()
+    service.closed = closed.set
+    assert service.trigger()
+    service.get_ready()
+    prepared.assert_not_called()                                 # not while one is open
+    going.set()
+    assert closed.wait(5)
+    service.get_ready()
+    prepared.assert_called_once_with()
 
 
 def test_screenshot_service_handles_busy_and_delivers_error_once(monkeypatch):
@@ -473,7 +642,8 @@ def test_system_capture_cancel_does_not_report_old_clipboard(monkeypatch):
     monkeypatch.setitem(sys.modules, "AppKit", NS(NSPasteboard=NS(generalPasteboard=lambda: board)))
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(native, "screen_access", lambda: True)
-    monkeypatch.setattr(mac_snip.subprocess, "call", lambda args, **kw: 78 if kw else 0)
+    monkeypatch.setattr(mac_snip, "edit", lambda: 78)
+    monkeypatch.setattr(mac_snip.subprocess, "call", lambda args: 0)
     assert mac_snip.launch() == "cancelled"
     changes = iter([4, 5])
     board.changeCount = lambda: next(changes)

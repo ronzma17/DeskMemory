@@ -3,26 +3,55 @@
 from __future__ import annotations
 
 import io
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from . import mac_native, snipdraw
+from .spare import SPARE_ENV, Line, Spare
+
+NO_ACCESS = 77        # how the editor's program ends without the screen recording permission
+_next = None          # the program of the next screenshot, waiting
 
 
-def launch():
+def _program(more={}, **options):
     args = (
         [sys.executable, "snip"]
         if getattr(sys, "frozen", False)
         else [sys.executable, "-m", "deskmemory.mac_snip"]
     )
+    return subprocess.Popen(args, cwd=Path(__file__).resolve().parent.parent, env={**os.environ, **more}, **options)
+
+
+def prepare():
+    """Start the program of the next screenshot ahead of time (12-26): loading it is most of the wait. It looks at
+    nothing before it is wanted, neither the screens nor the settings."""
+    global _next
+    if not (_next and _next.waits()) and mac_native.screen_access():
+        _next = Spare(lambda name, **options: _program({SPARE_ENV: name}, **options))
+
+
+def edit():
+    """Let the user take a screenshot. How the editor's program ended."""
+    global _next
+    ready, _next = _next, None
+    if ready and ready.waits():
+        proc = ready.open("full")
+        if ready.came() or proc.poll() == NO_ACCESS:
+            return proc.wait()
+        proc.kill()                       # it doesn't react any more, or it has just ended: start one the ordinary way
+    return _program().wait()
+
+
+def launch():
     try:
-        code = subprocess.call(args, cwd=Path(__file__).resolve().parent.parent)
+        code = edit()
     except OSError:
         code = -1
     if code == 0:  # includes Esc in the editor
         return ""
-    if code == 77 or not mac_native.screen_access():
+    if code == NO_ACCESS or not mac_native.screen_access():
         return "permission"
     # Aqua Tk is optional in several Python distributions. Offer the built-in
     # selector instead of leaving a dead button. No temporary screenshot on disk.
@@ -210,9 +239,20 @@ def focus_overlay(win):
 
 
 def run(cfg, lang):
+    line = os.environ.pop(SPARE_ENV, "")
+    if line:                              # made ahead of time (prepare)
+        import Quartz                     # noqa: F401
+        import ScreenCaptureKit           # noqa: F401
+        from . import mac_overlay, snip   # noqa: F401
+        from .privacy import load_settings
+        line = Line(line)
+        line.tell("ready")
+        if not line.click():              # the tray is gone
+            return 0
+        lang = load_settings(cfg.data_dir).ui_lang
     if not mac_native.screen_access() and not mac_native.screen_access(ask=True):
         mac_native.open_privacy("screen")
-        return 77
+        return NO_ACCESS
     from .snip import Library, Overlay
     # Capture before Tk can become frontmost or put an empty root window on the display.
     frame = acquire()
@@ -223,6 +263,8 @@ def run(cfg, lang):
     except Exception as exc:
         print("[snip] native setup failed:", type(exc).__name__, flush=True)
     else:
+        if line:
+            line.tell("shown")
         editor.run()
         if getattr(editor, "confirmation", None):
             try:

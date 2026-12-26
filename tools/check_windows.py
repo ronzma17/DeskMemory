@@ -38,11 +38,13 @@ CASES = (
     "tests/test_windows_preflight.py",
 )
 
-# macOS tray/update primitives, Apple's own EventKit and the Bash-only Mac packaging
-# fixture cannot run on Windows. Keep checking the portable pairing runtime test in that file.
+# macOS tray/update primitives (its line to the next window too), Apple's own EventKit and
+# the Bash-only Mac packaging fixture cannot run on Windows. Keep checking the portable
+# pairing runtime test in that file.
 # All other skips, including missing tools or dependencies, block publication.
 POSIX_ONLY = {
     ("tests.test_mac_tools", "test_mac_tray_reopen"),
+    ("tests.test_spare", "test_two_programs_on_a_line"),
     ("tests.test_mac_eventkit", "test_apple_still_calls_it_that"),
     ("tests.test_updater", "test_mac_quit_swap_without_reopening"),
     ("tests.test_update_staging", "test_mac_private_volume_and_cleanup"),
