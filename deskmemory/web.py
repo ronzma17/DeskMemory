@@ -413,6 +413,7 @@ class Api:
         import collections
         self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, bytes, dict] | None = None  # 60 s cache per relay session
+        self._offered: list | None = None               # the apps that may be connected, as the server said last
         from .incoming import Incoming
         self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
@@ -452,6 +453,7 @@ class Api:
         self._looked = -1e9                             # when the user had the app in front of them (time.monotonic)
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
+        self._signing_in: dict = {}                     # 12-24: a sign-in to an app that waits for the browser
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
@@ -717,7 +719,7 @@ class Api:
     def outside_status(self) -> dict:
         from . import google, microsoft, outside
         from .phone_sync import APP_STORE_ID
-        here = {"apple": sys.platform == "darwin", "microsoft": bool(microsoft.CLIENT_ID), "google": google.READY,
+        here = {"apple": sys.platform == "darwin", "microsoft": microsoft.READY, "google": google.READY,
                 "iphone": self._phone_paired()}
         offer = [x for x in outside.SOURCES if here.get(x, x not in outside.UNTRIED)]
         connected, job = outside.summary(self.store), self._outside
@@ -778,6 +780,46 @@ class Api:
                 self._outside_tried[source] = now
                 changed |= outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en")["changed"]
         return changed
+
+    # ---- Settings > Connections (12-24): mailboxes, calendars and apps, where the AI may look when you ask something (connect.py)
+    def connect(self, body: dict) -> dict:
+        from . import connect, microsoft
+        action, id, error = body.get("action"), str(body.get("id") or ""), ""
+        if action == "open":
+            return connect.open_item(self.data_dir, id, str(body.get("ref") or ""))
+        if action == "add":
+            error = connect.add(self.data_dir, *(str(body.get(k) or "") for k in ("source", "address", "password", "like")))
+        elif action == "connect":
+            self._sign_in_to(str(body.get("source")))
+        elif action == "cancel":
+            self._signing_in = {}
+        elif action == "disconnect":
+            connect.disconnect(self.data_dir, id)
+            with self.store.lock:
+                self._paused.forget_app(self.store.key, id)
+        elif action != "list":
+            raise ValueError("unknown action")
+        offered = connect.scope.OFFERED if self._offered is None else self._offered
+        return {"offer": [x for x in connect.SOURCES if x in offered and (x != "outlook" or microsoft.CLIENT_ID)],
+                "connected": connect.connected(self.data_dir), "job": self._signing_in, **({"error": error} if error else {})}
+
+    def _sign_in_to(self, source: str) -> None:
+        """In the background: the browser asks the person first. The page polls "list"."""
+        from . import connect
+        if source not in connect.LOGINS:
+            raise ValueError("unknown app")
+        job = self._signing_in = {"source": source, "running": True, "state": ""}
+
+        def work() -> None:
+            try:
+                connect.add_app(self.data_dir, source, lambda: self._signing_in is job)
+                job["state"] = "ok"
+            except Exception as e:                               # noqa: BLE001 (said on the page)
+                print(f"[connect] {source}: {type(e).__name__}")
+                job["state"] = "error"
+            finally:
+                job["running"] = False
+        threading.Thread(target=work, name=f"connect-{source}", daemon=True).start()
 
     def events(self, first: str, last: str, words: str = "") -> dict:
         from . import outside
@@ -1156,6 +1198,8 @@ class Api:
             if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
                 return {**base, "signed_in": False, "error": "session_changed"}
             self._me = (time.time(), session, info)
+        if isinstance(info.get("apps"), list):
+            self._offered = info["apps"]
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
         def price(m):
@@ -1202,6 +1246,7 @@ class Api:
                 "team": info.get("team") if isinstance(info.get("team"), dict) else None,     # team.py
                 # how much one question may look up online
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
+                "apps": info.get("apps") if isinstance(info.get("apps"), list) else None,       # where the AI may look (connect.py)
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
@@ -3113,9 +3158,10 @@ class Api:
                 paths = st.delete_everything()
                 self.memory.was.clear()
                 self.memory.leave_old()
-                from . import outside
+                from . import connect, outside
                 for source in outside.ACCOUNTS:
                     outside.account(source).forget(self.data_dir)
+                connect.forget_all(self.data_dir)
                 start = end = None
                 if body.get("cloud"):
                     st.set_meta("acct_synced", "")
@@ -3973,7 +4019,7 @@ class Api:
     def _go_on(self, chat: str, items: list[dict]) -> dict:
         """Ask what came too late for the last answer, all of it as one question."""
         first, *more = items
-        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages") if first.get(k)}}
+        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages", "timed") if first.get(k)}}
         turn = self._with(turn, more)
         work = self._begin(chat, turn, model=items[-1]["model"], web=items[-1]["web"], attach=[x["attach"] for x in items if x["attach"]])
         threading.Thread(target=work, name="ask", daemon=True).start()
@@ -4029,12 +4075,12 @@ class Api:
 
     def _with(self, turn: dict, items: list[dict]) -> dict:
         """A turn with what was added to the question. "q" has all of it, "added" the later parts once more.
-        by, pages: of what the main chat of the project has added (team.py)."""
+        by, timed, pages: of what the main chat of the project has added (team.py)."""
         turn = dict(turn)
         for x in items:
             more = self._new_turn(x["text"], x["attach"])
             turn["q"] += "\n\n" + x["text"]
-            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **({"by": x["by"]} if x.get("by") else {})}]
+            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **{k: x[k] for k in ("by", "timed") if x.get(k)}}]
             if x.get("pages"):
                 turn["pages"] = turn.get("pages", []) + x["pages"]
             if more.get("file"):
@@ -4069,13 +4115,13 @@ class Api:
             self.team.ended()
 
     def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun, notes):
-        from . import addresses, conversation
+        from . import addresses, connect, conversation
         from .__main__ import make_asker
         from .ask import Answer, ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
         from .learn import FIRST
-        from .team import Orders, asks
+        from .team import Orders, asked, asks
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -4209,6 +4255,9 @@ class Api:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
+        # The user knows that the AI looks there only when they ask something. So never for a scheduled task (team.py).
+        if asker.assistant and asked(ours) and (cfg.ai_provider != "relay" or account.get("apps") is not None):
+            asker.apps = connect.Lookup(self.data_dir, turns, account.get("apps"))
         asker.chat = chat
         number = len(turns) + 1
         if saved and chat:
@@ -4298,6 +4347,9 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
+        finally:
+            if asker.apps:
+                asker.apps.close()
         # What the user added has reached the AI, or else it is the next question. When they stopped the answer
         # it stays where it is, except for what they wrote after that.
         rest = live.finish()
@@ -4336,6 +4388,8 @@ class Api:
             out["choices"] = a.choices
         if orders and orders.chats and not a.stopped:
             out["team"] = orders.chats         # the chats it gives work to
+        if a.apps:
+            out["apps"] = a.apps
         mem = {}
         if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
             mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
@@ -4357,6 +4411,8 @@ class Api:
                 turn["did"] = a.did
             if a.choices:
                 turn["choices"] = a.choices
+            if a.apps:
+                turn["apps"] = a.apps
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
@@ -4370,7 +4426,7 @@ class Api:
                 if done and how and not a.stopped:
                     projects.note(self.store, chat, asks=needs_user)
                 if done and out.get("team"):
-                    self.team.begin(how["project"]["id"], turn["ts"], orders)
+                    self.team.begin(how["project"]["id"], turn, orders)
             if done and asker.assistant and explicit and number <= FIRST and not by:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
             if done and explicit and not online and a.steps and not a.stopped:
@@ -5781,6 +5837,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.memories_set(body))
                 if url.path == "/api/import":
                     return self._json(api.import_data(body))
+                if url.path == "/api/connect":
+                    return self._json(api.connect(body))
                 if url.path == "/api/history/import-past":
                     return self._json(api.import_past(body))
                 if url.path == "/api/error/preview":

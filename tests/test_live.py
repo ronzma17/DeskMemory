@@ -716,6 +716,8 @@ def test_the_page_gets_the_answer_as_it_is_written(telling):
     ("At noon [#1", "At noon"), ("At noon [#1]", "At noon"), ("At noon [", "At noon"), ("Oat milk (mem1", "Oat milk"),
     ("Oat milk [mem1, mem2] is", "Oat milk is"), ("燕麦奶【mem1】，还有（mem", "燕麦奶，还有"),
     ("See https://example.com/[link 3f", "See https://example.com/"), ("See https://example.com/[link 3fa92c]", "See https://example.com/a?key=1"),
+    ("Pay [here](https://example.com/[link ", "Pay"), ("Pay [here](https://example.com/[link 3f", "Pay"),
+    ("Pay [here](https://example.com/[link 3fa92c]", "Pay"), ("Pay [here](https://example.com/[link 3fa92c])", "Pay [here](https://example.com/a?key=1)"),
     ("The menu (see the second page", "The menu (see the second page"), ("- one\n- [two](https://exa", "- one"), ("- **two", "- **two**"),
     ("```\nx = [mem1]\n", "```\nx = [mem1]"), ("Noon\n[DeskMemory activity for this past turn] {}", "Noon")])
 def test_marks_show_once_they_are_whole(written, shown):

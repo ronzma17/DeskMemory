@@ -5313,7 +5313,7 @@ def _assistant_tools(features):
     """What the assistant may ask the app to run, besides the searches of this computer."""
     return ((scope.WEB_TOOLS + scope.PAGE_TOOLS if "auto_web" in features else [])
             + (scope.MEMORY_TOOLS if "memory" in features else [])
-            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS
+            + (scope.CHAT_TOOLS if "past_chats" in features else []) + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS + scope.USE_TOOLS
             + (scope.ASK_TOOLS if "choices" in features else [])
             + (scope.PROJECT_TOOLS if "projects" in features else []) + (scope.TEAM_TOOLS if "team" in features else []))
 
@@ -5329,8 +5329,8 @@ def _web_lookups(plan):
 
 def _assistant_offer(plan, choices):
     """What /v1/me tells the apps that can use it: the names of the newer models, who answers when the
-    choice is left to us, how much of a chat to send along, how much one question may look up online, and how many
-    chats of a project may work at once."""
+    choice is left to us, how much of a chat to send along, how much one question may look up online, how many chats
+    of a project may work at once, and which apps the user may connect."""
     if "assistant" not in _features(plan):
         return {}
     chat, web = chat_tokens(plan), _web_lookups(plan)
@@ -5338,7 +5338,7 @@ def _assistant_offer(plan, choices):
             "assistant_model": listed(m := assistant_model(plan, {}, choices), choices) or m,
             **({"chat": chat} if chat else {}),
             **({"web": {"searches": web, "pages": web}} if web else {}),
-            **({"team": {"at_once": team}} if (team := _team(plan)) else {})}
+            **({"team": {"at_once": team}} if (team := _team(plan)) else {}), "apps": list(scope.OFFERED)}
 
 
 def _web_queries(grounding):
@@ -5406,9 +5406,9 @@ def _organization_payload(contents):
         isinstance(row, dict) and {"id", "item", "evidence"} <= row.keys() for row in facts)
 
 
-def _memory_request(upstream, tz, features=(), lookups=0, project=None):
+def _memory_request(upstream, tz, features=(), lookups=0, project=None, apps=None):
     """Build Ask/Chat instructions and function definitions here, including for old clients.
-    project: what the user wrote for the project this chat is in."""
+    project: what the user wrote for the project this chat is in. apps: the ones they have connected."""
     assistant = "assistant" in features
     if isinstance(project, dict) and project.get("role") and "team" not in features:
         project = {**project, "role": ""}      # turned off: the main chat is one like the others
@@ -5446,7 +5446,8 @@ def _memory_request(upstream, tz, features=(), lookups=0, project=None):
         # Rebuild only the requested, known functions. Never expand the client's capabilities.
         names = set()
         known = scope.TOOLS + (scope.WEB_TOOLS + scope.PAGE_TOOLS + scope.MEMORY_TOOLS + scope.CHAT_TOOLS
-                               + scope.LONG_CHAT_TOOLS + scope.ASK_TOOLS + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
+                               + scope.LONG_CHAT_TOOLS + scope.APP_TOOLS + scope.USE_TOOLS + scope.ASK_TOOLS
+                               + scope.PROJECT_TOOLS + scope.TEAM_TOOLS if assistant else [])
         known_names = {t["name"] for t in known}
         for group in tools:
             declarations = group["functionDeclarations"]
@@ -5479,7 +5480,8 @@ def _memory_request(upstream, tz, features=(), lookups=0, project=None):
                                         pages=bool(tools) and scope.PAGE_TOOL in names,
                                         chats=bool(tools) and scope.CHATS_TOOL in names,
                                         long=bool(tools) and scope.THIS_CHAT_TOOL in names,
-                                        choices=bool(tools) and scope.ASK_TOOL in names)
+                                        choices=bool(tools) and scope.ASK_TOOL in names,
+                                        apps=[a for a in scope.OFFERED if a in apps] if isinstance(apps, list) else None)
     upstream["systemInstruction"] = {"parts": [{"text": system}]}
     if project is not None:
         if "projects" not in features:
@@ -5805,7 +5807,7 @@ async def step(request: Request, authorization: str | None = Header(None),
             "If uncertain, say what cannot be verified and ask for the missing details.")}]}
     elif not diary or not _organization_payload(upstream.get("contents")):
         turn = _memory_request(upstream, tz_of(x_tz_offset), _features(plan) if assistant else (), _web_lookups(plan),
-                               body.get("project") if assistant else None)
+                               body.get("project") if assistant else None, body.get("apps"))
     if turn:
         notice = scope.preflight(turn.question, supplied=turn.supplied, prior=turn.previous, online=online,
                                  assistant=turn.assistant)

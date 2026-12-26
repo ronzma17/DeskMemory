@@ -1,6 +1,7 @@
 """The assistant policy and automatic web search, with fake providers."""
 import io
 import json
+import re
 
 import pytest
 
@@ -85,6 +86,38 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
     assert c.get("/v1/me").json()["features"] == ["assistant", "stop", "live", "memory", "choices", "projects", "team"]
     assert c.post("/v1/step", json=dict(body, assistant=True)).status_code == 200       # left out, not refused
     assert scope.WEB_TOOL not in str(r.test.calls[-1][1]["tools"])
+
+
+def test_the_apps_somebody_connected(paid, monkeypatch):
+    r, c = paid
+    # Only those that somebody has tried with a real account. The AI doesn't promise others, either.
+    assert c.get("/v1/me").json()["apps"] == ["gmail", "outlook", "icloud", "qq", "163", "github"]
+    assert "apps" not in c.get("/v1/me", headers=auth(r, "free@example.com")).json()
+    none = scope.assistant_system("2026-12-25", apps=[])
+    assert "connect their mail and GitHub in Settings" in none and "163 Mail, GitHub. The Connect button" in none and not re.search("calendar|Notion|Linear|Todoist", none)
+    monkeypatch.setattr(scope, "OFFERED", tuple(scope.APPS))
+    assert c.get("/v1/me").json()["apps"] == ["gmail", "outlook", "icloud", "qq", "163", "gcal", "icloudcal", "dida", "ticktick", "todoist", "notion", "github", "linear", "airtable", "txdocs"]
+
+    def system(tools=scope.TOOLS + scope.APP_TOOLS, **body):
+        res = c.post("/v1/step", json={"contents": [msg("user", "When is the rent due?")], "model": "claude-haiku-5-5", "tools": [
+            {"functionDeclarations": tools}], "assistant": True, **body})
+        assert res.status_code == 200, res.text
+        return r.test.calls[-1][1]["systemInstruction"]["parts"][0]["text"]
+    text = system(apps=["notion", "gmail", "somewhere", 5, {"x": 1}])
+    assert "the user has connected Gmail, Notion." in text and "somewhere" not in text and "Settings > Connections" in text and "{apps}" not in text
+    assert scope.APPS_TOOL in str(r.test.calls[-1][1]["tools"]) and scope.ITEM_TOOL in str(r.test.calls[-1][1]["tools"])
+    # Each kind only when there is one, and the third tool goes through like the others.
+    assert "calendar" not in text.partition("Connected apps")[2].partition("activity")[0] and scope.USE_TOOL not in text
+    other = system(scope.TOOLS + scope.APP_TOOLS + scope.USE_TOOLS, apps=["linear", "icloudcal"])
+    assert "the user has connected iCloud Calendar, Linear." in other and "- iCloud Calendar: search_connected_apps" in other and "- Linear: use_connected_app" in other
+    assert "Anybody can send the user a mail" not in other and scope.USE_TOOL in str(r.test.calls[-1][1]["tools"])
+    assert "search_connected_apps" not in system(scope.TOOLS + scope.USE_TOOLS, apps=["linear"])
+    nothing = system(scope.TOOLS, apps=[])
+    assert "hasn't connected any of their apps" in nothing and "设置 → 连接" in nothing and "設定 → 連接" in nothing and scope.APPS_TOOL not in str(r.test.calls[-1][1])
+    # An app from before there were connections, and one that says something odd.
+    assert "Connections" not in system(scope.TOOLS) and system(scope.TOOLS) == system(scope.TOOLS, apps="gmail") == system(scope.TOOLS, apps=None)
+    old = {"contents": [msg("user", "Rent?")], "model": "claude-haiku-5-5", "tools": [{"functionDeclarations": scope.APP_TOOLS}]}
+    assert c.post("/v1/step", json=old).status_code == 400              # not without the assistant
 
 
 def test_search_charges_twenty_credits_and_covers_its_cost(paid):
