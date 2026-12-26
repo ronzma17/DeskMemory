@@ -275,10 +275,12 @@ APPS = {"gmail": "Gmail", "outlook": "Outlook Mail", "icloud": "iCloud Mail", "q
 MAIL_APPS, CALENDAR_APPS = ("gmail", "outlook", "icloud", "qq", "163"), ("gcal", "icloudcal")
 TASK_APPS = ("dida", "ticktick", "todoist")
 OWN_TOOLS = (*TASK_APPS, "github", "linear", "airtable", "txdocs")
-# Not offered: nobody has connected one of these with a real account yet. The server tells the app which ones there are, so
-# adding one here ends it for everybody, and taking one out brings it to everybody.
-NOT_YET = ("gcal", "icloudcal", *TASK_APPS, "notion", "linear", "airtable", "txdocs")
+# Not offered. The server tells the app which ones there are, so adding one here ends it for everybody, and taking one out
+# brings it to everybody.
+NOT_YET = ()
 OFFERED = tuple(a for a in APPS if a not in NOT_YET)
+# Version 1.0.8 doesn't hear of these. It takes the day of some events and to-dos for a code, and hides it from the AI.
+SINCE_1_0_9 = ("gcal", "icloudcal", *TASK_APPS, "notion", "linear", "airtable", "txdocs")
 APPS_TOOL, ITEM_TOOL, USE_TOOL = "search_connected_apps", "read_connected_item", "use_connected_app"
 APP_TOOLS = [
     {"name": APPS_TOOL,
@@ -649,14 +651,22 @@ an appointment, a task, what somebody wrote), look there{", together with a sear
 """
 
 
-_KINDS = [kind for kind, apps in (("mail", MAIL_APPS), ("calendar", CALENDAR_APPS), ("to-dos", TASK_APPS), ("Notion", ("notion",)), ("GitHub", ("github",)))
-          if set(apps) & set(OFFERED)]
+_KINDS = {**dict.fromkeys(MAIL_APPS, "mail"), **dict.fromkeys(CALENDAR_APPS, "calendar"), **dict.fromkeys(TASK_APPS, "to-dos"),
+          "notion": "Notion", "github": "GitHub"}
+
+
+def _offer(names):
+    """"Gmail, GitHub, and since version 1.0.9 Notion". names: what each app is called here."""
+    before, since = (", ".join(dict.fromkeys(names[a] for a in OFFERED if a in names and (a in SINCE_1_0_9) is new)) for new in (False, True))
+    return before + (f", and since version 1.0.9 {since}" if since else "")
+
+
 _ASSISTANT_NO_APPS = f"""
 The user hasn't connected any of their apps. If they ask for something that would be there, say in one sentence that they can
-connect their {", ".join(_KINDS[:-1])} and {_KINDS[-1]} in {CONNECTIONS}.
+connect it in {CONNECTIONS}: {_offer(_KINDS)}.
 """
 
-_ASSISTANT_APPS_HELP = f"""{CONNECTIONS}: {", ".join(APPS[a] for a in OFFERED)}. The Connect button next to each of them shows
+_ASSISTANT_APPS_HELP = f"""{CONNECTIONS}: {_offer(APPS)}. The Connect button next to each of them shows
 the steps. The AI can search and read there, nothing else, and only when the user asks something. The sign-in is
 encrypted on this computer and never sent to us. What a question needs from there goes to Claude or Gemini with it,
 like the rest of a question, and is not kept. The chat keeps the answer, and the sender, subject and day of what was

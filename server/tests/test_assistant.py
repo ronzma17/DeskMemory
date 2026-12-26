@@ -106,13 +106,18 @@ def test_web_tool_needs_the_assistant_policy(paid, monkeypatch):
 
 def test_the_apps_somebody_connected(paid, monkeypatch):
     r, c = paid
-    # Only those that somebody has tried with a real account. The AI doesn't promise others, either.
-    assert c.get("/v1/me").json()["apps"] == ["gmail", "outlook", "icloud", "qq", "163", "github"]
-    assert "apps" not in c.get("/v1/me", headers=auth(r, "free@example.com")).json()
+    # Version 1.0.8 only looks at "apps". The AI knows what one needs a newer one for.
+    me = c.get("/v1/me").json()
+    assert me["apps"] == ["gmail", "outlook", "icloud", "qq", "163", "github"]
+    assert me["more_apps"] == ["gcal", "icloudcal", "dida", "ticktick", "todoist", "notion", "linear", "airtable", "txdocs"]
+    assert not {"apps", "more_apps"} & set(c.get("/v1/me", headers=auth(r, "free@example.com")).json())
     none = scope.assistant_system("2026-12-25", apps=[])
-    assert "connect their mail and GitHub in Settings" in none and "163 Mail, GitHub. The Connect button" in none and not re.search("calendar|Notion|Linear|Todoist", none)
-    monkeypatch.setattr(scope, "OFFERED", tuple(scope.APPS))
-    assert c.get("/v1/me").json()["apps"] == ["gmail", "outlook", "icloud", "qq", "163", "gcal", "icloudcal", "dida", "ticktick", "todoist", "notion", "github", "linear", "airtable", "txdocs"]
+    assert ": mail, GitHub, and since version 1.0.9 calendar, to-dos, Notion.\n" in none
+    assert "163 Mail, GitHub, and since version 1.0.9 Google Calendar, iCloud Calendar, 滴答清单, TickTick, Todoist, Notion, Linear, Airtable, Tencent Docs. The Connect" in none
+    with monkeypatch.context() as some:                                 # we can switch one off for everybody
+        some.setattr(scope, "OFFERED", tuple(a for a in scope.OFFERED if a not in ("qq", "gcal")))
+        less = c.get("/v1/me").json()
+        assert (set(me["apps"]) - set(less["apps"]), set(me["more_apps"]) - set(less["more_apps"])) == ({"qq"}, {"gcal"})
 
     def system(tools=scope.TOOLS + scope.APP_TOOLS, **body):
         res = c.post("/v1/step", json={"contents": [msg("user", "When is the rent due?")], "model": "claude-haiku-5-5", "tools": [

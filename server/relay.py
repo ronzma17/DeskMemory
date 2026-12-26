@@ -6137,7 +6137,8 @@ def _assistant_offer(plan, choices):
             "assistant_model": listed(m := assistant_model(plan, {}, choices), choices) or m,
             **({"chat": chat} if chat else {}),
             **({"web": {"searches": web, "pages": web}} if web else {}),
-            **({"team": {"at_once": team}} if (team := _team(plan)) else {}), "apps": list(scope.OFFERED)}
+            **({"team": {"at_once": team}} if (team := _team(plan)) else {}),
+            "apps": [a for a in scope.OFFERED if a not in scope.SINCE_1_0_9], "more_apps": [a for a in scope.OFFERED if a in scope.SINCE_1_0_9]}
 
 
 def _web_queries(grounding):

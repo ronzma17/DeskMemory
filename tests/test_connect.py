@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from deskmemory import accounts, connect, mailbox, mcp, notion, restore, web
+from deskmemory import accounts, ask, connect, mailbox, mcp, notion, privacy, restore, web
 from deskmemory.ask import APP_CHARS, Asker, _tool_json, _what_was_checked
 from deskmemory.store import Store
 from server import memory_scope as scope
@@ -523,10 +523,17 @@ def api(tmp_path):
 def test_what_the_page_asks_for(api, mails, pages, monkeypatch):
     mails(gmail=some_mails())
     everything = ["gmail", "outlook", "icloud", "qq", "163", "gcal", "icloudcal", "dida", "ticktick", "todoist", "notion", "github", "linear", "airtable", "txdocs"]
-    # The server says which ones there are. Until it has: those that were tried with a real account.
-    assert api.connect({"action": "list"}) == {"offer": ["gmail", "outlook", "icloud", "qq", "163", "github"], "connected": [], "job": {}}
-    api._offered = [*reversed(everything), "a new one"]
+    # The server says which ones there are. Until it has: all that we know.
     assert api.connect({"action": "list"}) == {"offer": everything, "connected": [], "job": {}}
+    said = {"plan": "pro", "models": ["m"], "apps": ["github", "gmail"]}
+    privacy.save_settings(api.data_dir, privacy.Settings(ai_provider="relay", ai_relay_url="https://example.invalid"))
+    monkeypatch.setattr(ask, "load_ai_key", lambda *_: "login")
+    monkeypatch.setattr(ask.RelayProvider, "me", lambda self: said)
+    for more, offer in (({}, ["gmail", "github"]), ({"more_apps": ["a new one", "gcal"]}, ["gmail", "gcal", "github"]), ({"apps": None}, None)):
+        said.update(more)
+        assert (api.me(fresh=True)["apps"] is None) is (offer is None)
+        assert offer is None or api.connect({"action": "list"})["offer"] == offer
+    api._offered = everything
     mine = {"action": "add", "source": "gmail", "address": "mia@example.com"}
     assert api.connect({**mine, "password": "wrong"})["error"] == "password"
     out = api.connect({**mine, "password": "secret-key"})

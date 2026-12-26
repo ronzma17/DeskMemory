@@ -216,7 +216,6 @@ def world(paid, tmp_path, monkeypatch):  # noqa: F811
     for name, value in {"RELAY_SECRET": "test-secret-test-secret", "ANTHROPIC_API_KEY": "test", "GEMINI_API_KEY": "test",
                         "RELAY_WELCOME_DAYS": "0"}.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(scope, "OFFERED", tuple(scope.APPS))             # also what nobody has tried with a real account yet
     r.usage = r.Usage(str(tmp_path / "relay.db"))
     token = r.mint(USER)
 
@@ -503,11 +502,11 @@ def test_without_a_connection_only_a_word_about_it(world):
 
 
 def test_the_server_can_take_an_app_out(world, mailbox_of, monkeypatch):
-    monkeypatch.setattr(scope, "OFFERED", [a for a in scope.OFFERED if a != "gmail"])
+    monkeypatch.setattr(scope, "OFFERED", [a for a in scope.OFFERED if a not in ("gmail", "gcal")])
     world._me = None
     entry, = asked(world.say("第1题"))
     assert "hasn't connected" in entry["system"][0]["text"] and "search_connected_apps" not in entry["tools"]
-    assert "gmail" not in world.connect({"action": "list"})["offer"]
+    assert world.connect({"action": "list"})["offer"] == [x for x in connect.SOURCES if x not in ("gmail", "gcal")]
 
 
 @pytest.mark.parametrize("disconnected", [False, True])

@@ -217,10 +217,11 @@ back.
 It costs nothing by itself. A question that reads one mail costs about 2 Credits more with a gift or a pack, 25 with Pro
 and 50 with Max, for what the AI has to read and the rounds it takes.
 
-`/v1/me` says in `apps` what may be connected, and the app says in `/v1/step` what is: the names, nothing else. An app
-that doesn't send it gets the instructions without a word about connections. What is in `NOT_YET` in `memory_scope.py`
-isn't offered: those that nobody has connected with a real account so far. Adding one there ends it for everybody, and
-taking one out brings it to everybody, without a new version of the app.
+`/v1/me` says in `apps` and `more_apps` what may be connected, and the app says in `/v1/step` what is: the names, nothing
+else. An app that doesn't send it gets the instructions without a word about connections. What is in `NOT_YET` in
+`memory_scope.py` isn't offered. Adding one there ends it for everybody, and taking one out brings it to everybody, without
+a new version of the app. `more_apps` is for version 1.0.9 and later. Version 1.0.8 doesn't look at it, and that is good:
+it takes the day of some events and to-dos for a code, and hides it from the AI.
 
 The mailboxes differ. Gmail, Outlook and iCloud search the text of all mails themselves. Outlook knows whole words only: when
 it finds nothing, the app asks for words that begin like these, then for any of them, and at last goes through the latest

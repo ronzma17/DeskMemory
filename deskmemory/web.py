@@ -1251,8 +1251,9 @@ class Api:
                 return {**base, "signed_in": False, "error": "session_changed"}
             self._me = (time.time(), session, info)
             self._me_known(session, info)
+        offered = None                            # the apps where the AI may look (connect.py). "more_apps": those that 1.0.8 doesn't hear of
         if isinstance(info.get("apps"), list):
-            self._offered = info["apps"]
+            offered = self._offered = info["apps"] + (info.get("more_apps") or [])
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
         def price(m):
@@ -1303,7 +1304,7 @@ class Api:
                 "team": info.get("team") if isinstance(info.get("team"), dict) else None,     # team.py
                 # how much one question may look up online
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
-                "apps": info.get("apps") if isinstance(info.get("apps"), list) else None,       # where the AI may look (connect.py)
+                "apps": offered,
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
