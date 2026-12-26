@@ -10348,13 +10348,14 @@ async function importUpdate() {
 }
 // ---- Settings > Connections (12-24): mailboxes, calendars and other apps, where the AI may look when you ask something (connect.py).
 // It can search and read, nothing else. The sign-ins stay encrypted on this computer.
-// Their own icons. iCloud and Outlook have a drawing of ours: Apple and Microsoft don't let others use theirs.
+// Their own icons. Gmail, iCloud and Outlook have a drawing of ours: Google's needs its approval first, Apple and Microsoft
+// don't let others use theirs.
 const CN_ICON = (box, d) => `<i class="cnicon" aria-hidden="true"><svg width="24" height="24" viewBox="${box}" fill="none">${d}</svg></i>`;
 // key: the words of its steps. page: where its password is made, at: whose page that is.
 // how: "mail" = an address and a password for apps. "key" = one thing that is copied there and pasted here. "web" = a sign-in in the browser.
 // many: one can connect several of its accounts, each called by its address. at: who asks for the sign-in, where that has another name.
 const CN_FROM = {
-  gmail: { icon: CN_ICON("0 0 192 192", `<path fill="url(#cnGa)" d="M146 44h38v110c0 6.627-5.373 12-12 12h-20a6 6 0 0 1-6-6z"/><path fill="#fc413d" d="M46 44H8v110c0 6.627 5.373 12 12 12h20a6 6 0 0 0 6-6z"/><path fill="url(#cnGb)" d="M39.226 30.456c-8.033-6.752-20.018-5.714-26.77 2.319-6.752 8.032-5.714 20.017 2.319 26.77l76.078 63.949a8 8 0 0 0 10.295 0l76.078-63.95c8.032-6.752 9.07-18.737 2.318-26.77-6.752-8.032-18.737-9.07-26.769-2.318L96 78.18z"/><defs><linearGradient id="cnGa" x1="165" x2="165" y1="44" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#60d673"/><stop offset=".17" stop-color="#42c868"/><stop offset=".39" stop-color="#0ebc5f"/><stop offset=".62" stop-color="#00a9bb"/><stop offset=".86" stop-color="#3c90ff"/><stop offset="1" stop-color="#3186ff"/></linearGradient><linearGradient id="cnGb" x1="8" x2="184" y1="46.13" y2="46.13" gradientUnits="userSpaceOnUse"><stop offset=".08" stop-color="#ff63a0"/><stop offset=".3" stop-color="#fc413d"/><stop offset=".5" stop-color="#fc413d"/><stop offset=".65" stop-color="#fc413d"/><stop offset=".72" stop-color="#fc5c30"/><stop offset=".86" stop-color="#feb10c"/><stop offset=".91" stop-color="#fec700"/><stop offset=".96" stop-color="#ffdb0f"/></linearGradient></defs>`), name: "Gmail", how: "mail", takes: "@gmail.com",
+  gmail: { icon: CN_ICON("0 0 24 24", `<path stroke="#D93025" stroke-width="2" stroke-linejoin="round" d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5zM3.6 7.2 12 13l8.4-5.8"/>`), name: "Gmail", how: "mail", takes: "@gmail.com",
     key: "cnGmail", page: "https://myaccount.google.com/apppasswords", at: "Google" },
   outlook: { icon: CN_ICON("0 0 24 24", `<path stroke="#0F6CBD" stroke-width="2" stroke-linejoin="round" d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5zM3.6 7.2 12 13l8.4-5.8"/>`), name: "Outlook", how: "web", many: true, takes: "@outlook.com, @hotmail.com, @live.com", at: "Microsoft", more: "cnWork" },
   icloud: { icon: CN_ICON("0 0 24 24", `<path stroke="#2F7DE1" stroke-width="2" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5 3.8 3.8 0 0 1-.8 7.5z"/>`), name: "cnICloud", how: "mail", takes: "@icloud.com, @me.com, @mac.com",
