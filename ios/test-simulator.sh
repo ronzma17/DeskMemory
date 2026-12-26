@@ -8,6 +8,12 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
+# Temporary: GitHub's two Macs update older public versions of the desktop app instead.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    if [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then VERSIONS="1.0.1 0.3.2"; else VERSIONS="1.0.0 1.0.3"; fi
+    export VERSIONS
+    exec bash update-once.sh
+fi
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
