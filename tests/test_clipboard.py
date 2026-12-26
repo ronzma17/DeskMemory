@@ -312,7 +312,8 @@ def test_clip_placement_left_fullscreen_and_negative_monitor():
     assert placement((0, 0, 280, 300), (0, 0, 280, 300), (280, 300)) == (0, 0)
 
 
-def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, monkeypatch):
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, monkeypatch, platform):
     import sys
     from deskmemory import clip_window
     monkeypatch.setattr(Clipboard, "run", lambda self: None)
@@ -328,12 +329,14 @@ def test_windows_warm_clipboard_has_no_open_or_history_side_effect(tmp_path, mon
     api = SimpleNamespace(data_dir=tmp_path, store=SimpleNamespace(key=os.urandom(32)),
                           lock=SimpleNamespace(valid=lambda k: unlocked[0]))
     panel = Clipboard(api, "http://127.0.0.1:8765/?t=test")
+    panel._warm_after = 0                                   # a Mac waits ten seconds first, for the app's own window
     launches, stops = [], []
-    def launch(url, *, panel_signal):
+    def launch(url, *_, **how):
         launches.append(url)
         panel.window.proc = SimpleNamespace(poll=lambda: None, terminate=lambda: stops.append(True))
-    panel.window.show = launch
-    monkeypatch.setattr(sys, "platform", "win32")
+        return panel.window.proc
+    panel.window.show = panel.window.start = launch         # Windows, Mac
+    monkeypatch.setattr(sys, "platform", platform)
     try:
         panel._maintain(False)
         assert not launches
