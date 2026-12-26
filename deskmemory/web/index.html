@@ -18493,7 +18493,7 @@ async function checkReleases(force=false) {
     if(session!==updateSession || !info || info.store) return;
     updInfo=info;
     if($("updRes")) updStatus($("updRes"),updInfo);
-    markNew(!!updInfo.newer);
+    markNew(!!updInfo.newer); markBell();
     await watchUpdate();
     if(!force && session===updateSession && info.newer && ["idle","error"].includes(releaseState.phase)) {
       notifyRelease(info.latest,session).catch(()=>{});
@@ -18752,6 +18752,7 @@ function drawIncoming() {
   const panel = $("npanel"), s = incomingState, ready = s.phase === "ready", failed = s.phase === "error";
   const show = s.phase && me?.signed_in && me.user === incomingOwner && !applyingVersion;
   $("cloudIncoming")?.remove();
+  if (panel && ready) localStorage.setItem("dmRecordsSeen", s.version);
   markBell();
   if ($("emptyNotices")) $("emptyNotices").hidden = !!show || releaseState.phase==="ready";
   if (!show || !$("bellBtn")) return;
@@ -18763,7 +18764,7 @@ function drawIncoming() {
   el.innerHTML = `<div class="inTitle">${noticeIcon(failed ? "warning" : ready ? "incoming" : "restored")}<b>${title}</b>
     ${ready ? `<button class="inClose" aria-label="${t("close")}">${noticeIcon("close")}</button>` : ""}</div>
     ${ready ? `<div class="small">${localPrice("Restart to merge them with the records on this computer.", "重启后即可查看新记录，本机记录会一起保留。", "重新啟動後即可查看新記錄，本機記錄會一併保留。")}</div>
-      <button class="btn sm dark" data-apply>${localPrice("Restart and update", "重启更新", "重新啟動並更新")}</button>`
+      <button class="btn sm dark" data-apply>${localPrice("Restart and merge", "重启并合并", "重新啟動並合併")}</button>`
     : failed ? `<div class="small">${localPrice("Local records are safe. We’ll retry automatically.", "本机记录不受影响，稍后会自动重试。", "本機記錄不受影響，稍後會自動重試。")}</div>`
     : `<div class="inProgress"><progress max="100" value="${s.percent || 0}"></progress>${s.percent || 0}%</div>`}`;
   if (panel) panel.querySelector("h3").after(el);
@@ -18792,7 +18793,16 @@ async function pollIncoming(dismiss) {
   incomingOwner = owner; incomingState = s; drawIncoming();
   if (s.checking) incomingTimer = setTimeout(() => pollIncoming(), 1000);
 }
-function markBell() { const b = $("bellBtn"); if (b) b.classList.toggle("hasnew", releaseState.phase==="ready" || notices.unread > 0 || (incomingState.phase === "ready" && incomingOwner === me?.user && !!me?.signed_in)); }
+// "v1.0.8 is out" is over once this computer has it, or once its download waits here.
+const noticeShown = n => n.kind!=="update" || (releaseState.phase!=="ready" && updInfo?.newer && n.args?.[0]===updInfo.latest);
+// The dot: a note nobody has read, an update that waits to be installed, or records from another computer
+// that haven't been seen in the speaker. Their card stays until it is used or closed.
+function markBell() {
+  const records = incomingState.phase === "ready" && incomingOwner === me?.user && !!me?.signed_in
+    && localStorage.getItem("dmRecordsSeen") !== incomingState.version;
+  $("bellBtn")?.classList.toggle("hasnew", releaseState.phase==="ready" || records
+    || !!notices.items?.some(n => !n.read && noticeShown(n)));
+}
 async function loadNotices() {
   notices = await api("/api/notices").catch(() => notices);
   if (notices.items?.some(n => n.kind === "bring")) await imLoad();        // it names what this computer can bring in
@@ -18819,7 +18829,7 @@ function toggleNotices() {
   if ($("npanel")) return closeNotices();
   bringGone();                             // the list has it too
   const box = document.createElement("div"); box.id = "npanel";
-  const list = notices.items.filter(n=>n.kind!=="update" || (releaseState.phase!=="ready" && updInfo?.newer && n.args?.[0]===updInfo.latest));
+  const list = notices.items.filter(noticeShown);
   box.innerHTML = `<h3>${t("ntT")}</h3>` + (list.length ? list.map((x, i) => {
     const [ic, tt, bd, act] = NT[x.kind](x.args || []);
     return `<div class="ni ${x.read ? "" : "unread"}"><div class="ic">${ic}</div><div style="min-width:0"><div class="tt">${tt}</div>

@@ -25,6 +25,11 @@ def updates(browser, tmp_path):
               notes:"**Full Changelog**: https://github.com/ronzma17/DeskMemory/compare/v0.3.2...v1.0.1"};
         window.testProgress = {phase:"idle"};
         window.fetch = async (url, opts) => {
+            if (window.testNotices && url==="/api/notices") {
+                if (JSON.parse(opts?.body||"{}").op==="read") testNotices={unread:0,items:testNotices.items.map(n=>({...n,read:true}))};
+                return Response.json(testNotices);
+            }
+            if (window.testIncoming && url==="/api/account/incoming") return Response.json(testIncoming);
             if (url==="/api/lock") return new Promise(r=>window.bootDesktop=()=>r(Response.json({on:false})));
             if (url==="/api/settings") return Response.json({lang:"zh-Hans",skip_login:!!opts?.body});
             if (url.split("?")[0]==="/api/me") return Response.json({signed_in:false,has_token:false});
@@ -312,3 +317,84 @@ def test_just_now_does_not_stay_for_hours(newest):
     see(p.locator("#updRes")).to_contain_text("上次检查：刚刚")
     p.clock.fast_forward("05:00")
     see(p.locator("#updRes")).to_contain_text("上次检查：5 分钟前")
+
+
+# ---- the red dot on the speaker --------------------------------------------------------------------
+@pytest.fixture
+def speaker(updates):
+    """The main window, signed out, with its speaker and nothing in it."""
+    updates.evaluate("""() => {
+        testNotices={items:[], unread:0}; updFlags.upd_toast="1.0.1"; me={signed_in:false}; renderAccount();
+    }""")
+    return updates
+
+
+def dot(p):
+    return see(p.locator("#bellBtn.hasnew"))
+
+
+def note(kind, version, read=False):
+    return {"id": 1, "kind": kind, "args": [version], "read": read, "ts": 1780000000}
+
+
+def test_the_dot_for_a_new_version_goes_out_when_it_is_no_longer_news(speaker):
+    p = speaker
+    p.evaluate("note => { testNotices={items:[note], unread:1}; }", note("update", "1.0.1"))
+    p.evaluate("async () => { await loadNotices(); await checkReleases(); }")
+    dot(p).to_have_count(1)
+    p.evaluate("() => { Object.assign(testRelease, {newer:false}); }")           # the installer brought it
+    p.evaluate("checkReleases()")
+    dot(p).to_have_count(0)
+    p.click("#bellBtn")
+    see(p.locator("#npanel")).to_contain_text("暂无通知")
+
+
+def test_the_dot_goes_out_once_the_note_is_seen(speaker):
+    p = speaker
+    p.evaluate("note => { testNotices={items:[note], unread:1}; }", note("update", "1.0.1"))
+    p.evaluate("async () => { await loadNotices(); await checkReleases(); }")
+    dot(p).to_have_count(1)
+    p.click("#bellBtn")
+    see(p.locator("#npanel .ni")).to_contain_text("v1.0.1")
+    dot(p).to_have_count(0)
+
+
+def test_the_dot_stays_while_an_update_waits_to_be_installed(speaker):
+    p = speaker
+    p.evaluate("() => { testProgress={phase:'ready', version:'1.0.1'}; }")
+    p.evaluate("async () => { popReady=true; await checkReleases(); }")
+    p.click("#bellBtn")
+    see(p.locator("#readyInBell")).to_be_visible()
+    p.evaluate("closeNotices()")
+    dot(p).to_have_count(1)
+
+
+CARD = {"en": "Restart and merge", "zh-Hans": "重启并合并", "zh-Hant": "重新啟動並合併"}
+
+
+@pytest.mark.parametrize("lang", CARD)
+def test_the_dot_for_records_from_another_computer_goes_out_once_seen(updates, lang):
+    p = updates
+
+    def arrives(version):
+        p.evaluate("""async ([lang, version]) => {
+            LANG=lang; applyLang(); testNotices={items:[], unread:0};
+            testIncoming={phase:"ready", version}; me={signed_in:true, user:"fixture"};
+            renderAccount(); await pollIncoming();
+        }""", [lang, version])
+        see(p.locator("#cloudIncoming [data-apply]")).to_have_text(CARD[lang])     # not "update": that word is for the app
+
+    arrives("one")
+    dot(p).to_have_count(1)
+    p.click("#bellBtn")
+    see(p.locator("#npanel #cloudIncoming")).to_be_visible()
+    dot(p).to_have_count(0)
+    p.evaluate("closeNotices()")
+    see(p.locator("#cloudIncoming")).to_be_visible()                               # still there to use
+    dot(p).to_have_count(0)
+    p.reload()                                                                     # the next time the window opens
+    p.evaluate("() => { UNLOCK='test'; document.body.classList.remove('boot'); }")
+    arrives("one")
+    dot(p).to_have_count(0)
+    arrives("two")
+    dot(p).to_have_count(1)
