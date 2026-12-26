@@ -1,3 +1,4 @@
 click 1.0.6
-default 1.0.6
-latest 1.0.7
+default 1.0.5
+click 1.0.5
+click 1.0.4
