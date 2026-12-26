@@ -1024,6 +1024,7 @@ class SnipService:
         self._guard=threading.Lock()
         self._notice = ""
         self.ready = threading.Event()
+        self.closed = lambda: None               # Mac: a screenshot's program has ended
 
     def start(self) -> "SnipService":
         if sys.platform == "win32":
@@ -1063,9 +1064,17 @@ class SnipService:
             finally:
                 with self._guard:
                     self.busy, self._notice = False, result
+            self.closed()
 
         threading.Thread(target=take, daemon=True, name="mac-snip").start()
         return True
+
+    def get_ready(self) -> None:
+        """Mac: the program of the next screenshot, ahead of time."""
+        with self._guard:
+            if not self.busy:
+                from .mac_snip import prepare
+                prepare()
 
     def _run(self) -> None:
         try:

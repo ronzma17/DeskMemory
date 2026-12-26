@@ -7,8 +7,8 @@ by WebView2, the Edge engine that ships with Windows 10/11.
 Why the window runs in a SEPARATE process:
   pystray (the tray icon) and pywebview (the window) both insist on owning the main
   thread of their process. Two processes = no fight. Bonus: closing the window ends
-  that process and gives its memory back, while the tray keeps recording. On Windows
-  the tray then gets the next window ready (spare.py), so opening it takes a moment.
+  that process and gives its memory back, while the tray keeps recording. The tray
+  then gets the next window ready (spare.py), so opening it takes a moment.
 
 If pywebview or WebView2 is missing, we fall back to the web browser, like before.
 
@@ -64,10 +64,12 @@ class AppWindow:
         if panel_signal:
             from .clip_window import PANEL_ENV
             more[PANEL_ENV] = panel_signal
-        self.proc = self._start(url, more)
+        self.proc = self.start(url, more)
         return False
 
-    def _start(self, url: str, more: dict) -> subprocess.Popen:
+    @staticmethod
+    def start(url: str, more: dict, **options) -> subprocess.Popen:
+        """A program for one window. `more`: what else it has to know. `options`: for Popen."""
         env = {**os.environ, URL_ENV: url, **more}     # not on the command line: other
         if getattr(sys, "frozen", False):              # programs can read those
             folder = Path(sys.executable).parent
@@ -75,13 +77,13 @@ class AppWindow:
             folder = Path(__file__).resolve().parent.parent   # the repo, for -m deskmemory
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         with busy.quiet.lifted():
-            return subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
+            return subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags, **options)
 
     def prepare(self, url: str) -> None:
         """Get the next window ready. It waits out of sight until show()."""
         from .spare import SPARE_ENV, Spare
         if not (self.spare and self.spare.waits()):
-            self.spare = Spare(lambda name: self._start(url, {SPARE_ENV: name}))
+            self.spare = Spare(lambda name, **options: self.start(url, {SPARE_ENV: name}, **options))
 
     def arrived(self, proc) -> bool:
         """False: that window was ready, but it didn't show. Its program is ended then: open one the ordinary way."""
@@ -794,6 +796,8 @@ def end_now() -> None:
         sys.stdout.flush()
     except Exception:
         pass
+    if sys.platform != "win32":
+        os._exit(0)
     ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)       # -1: this process
 
 
@@ -927,8 +931,11 @@ def run_window(url: str, data_dir: Path) -> int:
             controller.start()
         show_windows(data_dir, icon)
         return 0
-    from .spare import SPARE_ENV, Waiting
-    waiting = os.environ.pop(SPARE_ENV, "") if sys.platform == "win32" else ""       # the next window: not to be seen yet
+    from .spare import SPARE_ENV, Waiting, WaitingOnMac
+    waiting = os.environ.pop(SPARE_ENV, "")            # the next window: not to be seen yet
+    if waiting and sys.platform == "darwin":
+        from .mac_native import wait_quietly
+        wait_quietly()
     no_browser = os.environ.get("DESKMEMORY_BETA_TRAY") == "1" or waiting
     if not waiting and not only_window(data_dir):
         return 0
@@ -968,7 +975,7 @@ def run_window(url: str, data_dir: Path) -> int:
             background_color=page_color(data_dir), js_api=bridge,
             hidden=True)               # shown once the page is there: no white flash (see below)
         if waiting:
-            Waiting(waiting, bridge, url, data_dir).attach()
+            (WaitingOnMac if sys.platform == "darwin" else Waiting)(waiting, bridge, url, data_dir).attach()
         else:
             from .quicksearch import WindowModes
             WindowModes(data_dir).listen(bridge._window)

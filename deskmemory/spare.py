@@ -1,4 +1,4 @@
-"""The next window, made ahead of time (Windows, 12-26): a click on the icon shows it in a moment instead of two seconds.
+"""The next window, made ahead of time (12-26): a click on the icon shows it in a moment instead of two or three seconds.
 
 Almost all of that time went into starting: a program, pywebview, the browser engine. So once a window was closed, the
 tray starts the program of the next one, and that one waits out of sight with an empty page: the server holds the page's
@@ -7,12 +7,16 @@ page starts like any other, with the language, the theme, the account and the PI
 shows one window and ends with it.
 
 A window that doesn't show within a few seconds ends itself, and the tray opens one the ordinary way.
+
+On the Mac the clipboard's panel and the screenshot's program wait the same way, at the other end of a Line.
 """
 from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -24,47 +28,114 @@ GETTING_READY = 30                       # ...and until a new one has its page. 
 
 
 class Signal:
-    """Private Win32 events for this one window, like the clipboard's (clip_window.PanelSignal). No links or keys here."""
+    """Windows: private events for this one window, like the clipboard's (clip_window.PanelSignal). No links or keys here."""
 
-    def __init__(self, name: str = "") -> None:
+    def __init__(self, name: str) -> None:
         import win32event
-        self.name = name or "Local\\DeskMemory.Window." + uuid.uuid4().hex
-        self.modes = [win32event.CreateEvent(None, True, False, f"{self.name}.{mode}") for mode in MODES]
-        self.ready, self.shown = (win32event.CreateEvent(None, True, False, f"{self.name}.{x}") for x in ("ready", "shown"))
+        self.events = {what: win32event.CreateEvent(None, True, False, f"{name}.{what}") for what in (*MODES, "ready", "shown")}
+
+    @classmethod
+    def start(cls, run) -> tuple[Signal, subprocess.Popen]:
+        """The tray's end, and the program that has the other one. `run(name)` starts it."""
+        name = "Local\\DeskMemory.Window." + uuid.uuid4().hex
+        return cls(name), run(name)
+
+    def tell(self, what: str) -> None:
+        import win32event
+        win32event.SetEvent(self.events[what])
+
+    def told(self, what: str, seconds: float = 0) -> bool:
+        import win32event
+        return win32event.WaitForSingleObject(self.events[what], round(seconds * 1000)) == win32event.WAIT_OBJECT_0
+
+    def click(self) -> str:
+        """The window's end: wait until it has to open. How, or "" when the tray is gone."""
+        import win32api
+        import win32event
+        tray = win32api.OpenProcess(0x00100000, False, os.getppid())            # SYNCHRONIZE
+        got = win32event.WaitForMultipleObjects([tray, *(self.events[mode] for mode in MODES)], False, win32event.INFINITE)
+        return ("", *MODES)[got - win32event.WAIT_OBJECT_0]
+
+
+class Line:
+    """Mac: a private pair of sockets, one end for each of the two programs. When one has ended, the other one hears it."""
+
+    def __init__(self, end: socket.socket | str) -> None:
+        self.end = end if isinstance(end, socket.socket) else socket.socket(fileno=int(end))
+        self.rest, self.heard = b"", set()
+
+    @classmethod
+    def start(cls, run) -> tuple[Line, subprocess.Popen]:
+        """The tray's end, and the program that has the other one. `run(name, **more)` starts it; `more` is for Popen."""
+        ours, theirs = socket.socketpair()
+        with theirs:
+            return cls(ours), run(str(theirs.fileno()), pass_fds=[theirs.fileno()])
+
+    def tell(self, what: str) -> None:
+        try:
+            self.end.sendall(what.encode() + b"\n")
+        except OSError:
+            pass                         # it has ended. Who waits for its answer hears that
+
+    def hear(self, seconds: float | None = None) -> str | None:
+        """What the other one says next. "": it has ended. None: nothing in that time."""
+        while b"\n" not in self.rest:
+            self.end.settimeout(seconds)
+            try:
+                more = self.end.recv(256)
+            except (TimeoutError, BlockingIOError):
+                return None
+            except OSError:
+                return ""
+            if not more:
+                return ""
+            self.rest += more
+        what, _, self.rest = self.rest.partition(b"\n")
+        return what.decode()
+
+    def told(self, what: str, seconds: float = 0) -> bool:
+        until = time.monotonic() + seconds
+        while what not in self.heard:
+            said = self.hear(max(0, until - time.monotonic()))
+            if not said:
+                return False
+            self.heard.add(said)
+        return True
+
+    def click(self) -> str:
+        """The window's end: wait until it has to open. How, or "" when the tray is gone."""
+        while (said := self.hear()) and said not in MODES:
+            pass
+        return said
 
 
 class Spare:
-    """The tray's end. `start(name)` starts the window's program."""
+    """The tray's end. `run(name)` starts the window's program."""
 
-    def __init__(self, start) -> None:
-        self.signal = Signal()
-        self.proc: subprocess.Popen = start(self.signal.name)
+    def __init__(self, run) -> None:
+        self.signal, self.proc = (Signal if sys.platform == "win32" else Line).start(run)
 
     def waits(self) -> bool:
         return self.proc.poll() is None
 
     def open(self, mode: str) -> subprocess.Popen:
-        import ctypes
-
-        import win32event
-        ctypes.windll.user32.AllowSetForegroundWindow(self.proc.pid)     # the click was the tray's: pass on its right to the front
-        win32event.SetEvent(self.signal.modes[MODES.index(mode if mode in MODES else "mini")])
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.AllowSetForegroundWindow(self.proc.pid)     # the click was the tray's: pass on its right to the front
+        self.signal.tell(mode if mode in MODES else "mini")
         return self.proc
 
     def came(self) -> bool:
         """Wait until it is on the screen. False: its program ended before, or it takes too long. A click can also come
         while it is still getting ready, and on a slow computer that alone may take a while."""
-        import win32event
-
-        def on(event, ms=0) -> bool:
-            return win32event.WaitForSingleObject(event, ms) == win32event.WAIT_OBJECT_0
-        ready, until = on(self.signal.ready), time.monotonic() + LATEST * 1.25
-        while self.waits() and not on(self.signal.shown, 100):
+        told, latest = self.signal.told, time.monotonic() + GETTING_READY
+        ready, until = told("ready"), time.monotonic() + LATEST * 1.25
+        while self.waits() and not told("shown", .1):
             if not ready:
-                ready, until = on(self.signal.ready), time.monotonic() + LATEST * 1.25
+                ready, until = told("ready"), min(time.monotonic(), latest) + LATEST * 1.25
             if time.monotonic() > until:
                 break
-        return on(self.signal.shown)
+        return told("shown")
 
 
 class Waiting:
@@ -72,7 +143,8 @@ class Waiting:
 
     def __init__(self, name: str, bridge, url: str, data_dir) -> None:
         from . import appwindow
-        self.signal, self.bridge, self.url, self.data_dir = Signal(name), bridge, url, data_dir
+        self.signal = (Signal if sys.platform == "win32" else Line)(name)
+        self.bridge, self.url, self.data_dir = bridge, url, data_dir
         self.resting = True
         self.made_for = appwindow.start_size(data_dir), appwindow.screens_line(), appwindow.page_color(data_dir)
 
@@ -80,58 +152,22 @@ class Waiting:
         self.bridge._window.events.before_show += self.hide
         threading.Thread(target=self.run, name="spare", daemon=True).start()
 
-    def hide(self) -> None:
-        """pywebview shows a hidden window once, see-through. Not in the taskbar, and without taking the keyboard."""
-        import win32gui
-        form = self.bridge._window.native
-        form.Opacity = 0                  # pywebview does that next, and writes the styles anew: ours have to come after it
-        hwnd = form.Handle.ToInt64()
-        # with WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, without WS_EX_APPWINDOW
-        win32gui.SetWindowLong(hwnd, -20, (win32gui.GetWindowLong(hwnd, -20) | 0x08000080) & ~0x40000)
-
     def run(self) -> None:
-        import win32api
-        import win32event
-
         from .appwindow import end_now
         try:
-            tray = win32api.OpenProcess(0x00100000, False, os.getppid())        # SYNCHRONIZE
             if not self.bridge._window.events.loaded.wait(GETTING_READY):
                 raise TimeoutError("the page did not load")
-            self.on_form(self.rest)
-            win32event.SetEvent(self.signal.ready)
-            got = win32event.WaitForMultipleObjects([tray, *self.signal.modes], False, win32event.INFINITE)
-            if got != win32event.WAIT_OBJECT_0:                                  # else the tray is gone
-                self.open(MODES[got - win32event.WAIT_OBJECT_0 - 1])
+            self.rest()
+            self.signal.tell("ready")
+            mode = self.signal.click()
+            if mode:
+                self.open(mode)
                 return
         except Exception as e:
             print(f"[window] made ahead of time: {type(e).__name__}: {e}")
         end_now()
 
-    def on_form(self, work) -> None:
-        """work(form) on the window's own thread. Later: nobody waits for it here."""
-        def go() -> None:
-            try:
-                work(self.bridge._window.native)
-            except Exception as e:
-                print(f"[window] made ahead of time: {type(e).__name__}: {e}")
-        self.bridge._on_ui_thread(go)
-
-    def rest(self, form) -> None:
-        from .appwindow import end_now
-        self.memory(form, "Low")
-        # the browser engine broke down (a new graphics driver, no memory left): this window is no use any more
-        form.browser.webview.CoreWebView2.ProcessFailed += lambda *_: self.resting and end_now()
-
-    @staticmethod
-    def memory(form, level: str) -> None:
-        from Microsoft.Web.WebView2.Core import CoreWebView2MemoryUsageTargetLevel as Level
-        form.browser.webview.CoreWebView2.MemoryUsageTargetLevel = getattr(Level, level)
-
     def open(self, mode: str) -> None:
-        import win32event
-        import win32gui
-
         from . import appwindow
         from .privacy import load_settings
         from .quicksearch import WindowModes
@@ -146,7 +182,7 @@ class Waiting:
             raise RuntimeError("another window is open")
         print(f"[window] {time.strftime('%Y-%m-%d %H:%M:%S')} starting. It was ready. Screens: {screens}")
         now = appwindow.page_color(self.data_dir)
-        self.on_form(lambda form: self.awake(form, now if now != color else ""))
+        self.wake(now if now != color else "")
         try:
             settings = load_settings(self.data_dir)
             looks = settings.theme, settings.font_size
@@ -160,22 +196,12 @@ class Waiting:
             place(*place.start[2:])
         if mode == "mini":
             self.become_the_bar()
-        hwnd, tries = window.native.Handle.ToInt64(), 0
-        while not win32gui.IsWindowVisible(hwnd):               # `limit` ends a window that never shows
-            if tries % 50 == 0:
-                self.on_form(self.reveal)
-            tries += 1
-            time.sleep(.01)
+        self.show()
         limit.cancel()
-        win32event.SetEvent(self.signal.shown)
+        self.signal.tell("shown")
         WindowModes(self.data_dir).listen(window)
-        appwindow.watch_for_hangs(self.data_dir)
-
-    def awake(self, form, color: str) -> None:
-        if color:
-            from System.Drawing import ColorTranslator
-            form.BackColor = form.browser.webview.DefaultBackgroundColor = ColorTranslator.FromHtml(color)
-        self.memory(form, "Normal")
+        if sys.platform == "win32":
+            appwindow.watch_for_hangs(self.data_dir)
 
     def become_the_bar(self) -> None:
         """Quick search: show the window when it has become the small bar, never the whole window first. The sign-in page
@@ -187,11 +213,82 @@ class Waiting:
                 return
             time.sleep(.01)
 
-    @staticmethod
-    def reveal(form) -> None:
+    # ---- what Windows needs ------------------------------------------------------------------
+    def hide(self) -> None:
+        """pywebview shows a hidden window once, see-through. Not in the taskbar, and without taking the keyboard."""
         import win32gui
+        form = self.bridge._window.native
+        form.Opacity = 0                  # pywebview does that next, and writes the styles anew: ours have to come after it
         hwnd = form.Handle.ToInt64()
-        win32gui.SetWindowLong(hwnd, -20, (win32gui.GetWindowLong(hwnd, -20) | 0x40000) & ~0x08000080)
-        form.Show()
-        form.Activate()
-        form.browser.webview.Focus()
+        # with WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, without WS_EX_APPWINDOW
+        win32gui.SetWindowLong(hwnd, -20, (win32gui.GetWindowLong(hwnd, -20) | 0x08000080) & ~0x40000)
+
+    def rest(self) -> None:
+        from .appwindow import end_now
+
+        def go(form) -> None:
+            memory(form, "Low")
+            # the browser engine broke down (a new graphics driver, no memory left): this window is no use any more
+            form.browser.webview.CoreWebView2.ProcessFailed += lambda *_: self.resting and end_now()
+        self.on_form(go)
+
+    def wake(self, color: str) -> None:
+        def go(form) -> None:
+            if color:
+                from System.Drawing import ColorTranslator
+                form.BackColor = form.browser.webview.DefaultBackgroundColor = ColorTranslator.FromHtml(color)
+            memory(form, "Normal")
+        self.on_form(go)
+
+    def show(self) -> None:
+        import win32gui
+        hwnd, tries = self.bridge._window.native.Handle.ToInt64(), 0
+
+        def go(form) -> None:
+            win32gui.SetWindowLong(hwnd, -20, (win32gui.GetWindowLong(hwnd, -20) | 0x40000) & ~0x08000080)
+            form.Show()
+            form.Activate()
+            form.browser.webview.Focus()
+        while not win32gui.IsWindowVisible(hwnd):               # open() ends a window that never shows
+            if tries % 50 == 0:
+                self.on_form(go)
+            tries += 1
+            time.sleep(.01)
+
+    def on_form(self, work) -> None:
+        """work(form) on the window's own thread. Later: nobody waits for it here."""
+        def go() -> None:
+            try:
+                work(self.bridge._window.native)
+            except Exception as e:
+                print(f"[window] made ahead of time: {type(e).__name__}: {e}")
+        self.bridge._on_ui_thread(go)
+
+
+def memory(form, level: str) -> None:
+    from Microsoft.Web.WebView2.Core import CoreWebView2MemoryUsageTargetLevel as Level
+    form.browser.webview.CoreWebView2.MemoryUsageTargetLevel = getattr(Level, level)
+
+
+class WaitingOnMac(Waiting):
+    """pywebview doesn't show a hidden window here, but its program would come to the front: see mac_native.wait_quietly.
+    The page tells its colours itself (Bridge.title_colour), and WebKit saves memory for hidden pages without being asked."""
+
+    def hide(self) -> None:
+        pass
+
+    def rest(self) -> None:
+        pass
+
+    def wake(self, color: str) -> None:
+        pass
+
+    def show(self) -> None:
+        from .mac_native import _on_main, come_forward, ns_window
+        shown = threading.Event()
+
+        def go() -> None:
+            come_forward(ns_window(self.bridge._window))
+            shown.set()
+        _on_main(go)
+        shown.wait()                                            # open() ends a window that never shows
