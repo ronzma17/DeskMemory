@@ -19,13 +19,14 @@ import queue
 import sys
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
 
 from . import snipdraw as sd
-from . import diagnostics
+from . import busy, diagnostics
 from .snipdraw import DESK, INK, LINE, MUTED, PAPER
 
 TEXT = {
@@ -1013,6 +1014,21 @@ def note(root, message: str, s: float, wa) -> None:
 
 
 # ---- the service the tray runs -----------------------------------------------------------------
+@contextmanager
+def front_stays():
+    """No program can take the keyboard from the one in front meanwhile. Windows lets one that has just started do it,
+    even with a hidden window (12-26). Keep it short: a program that somebody opens just then would stay behind."""
+    import ctypes
+    lock = ctypes.windll.user32.LockSetForegroundWindow
+    began = time.perf_counter()
+    said = lock(1)                                   # LSFW_LOCK. Refused when this program couldn't come to the front anyway
+    try:
+        yield
+    finally:
+        lock(2)                                      # LSFW_UNLOCK
+        print(f"[ci] the tray's lock: {said}, {(time.perf_counter() - began) * 1000:.1f} ms", flush=True)
+
+
 class SnipService:
     """Made once by the tray; trigger() (from the shortcut or the menu) opens a screenshot."""
 
@@ -1082,15 +1098,11 @@ class SnipService:
         except ImportError:
             print("[snip] this copy of DeskMemory has no Tk: screenshots are off")
             return
-        from .appwindow import front_stays
-        front_stays(True)                            # Tk makes its first window the active one, even this hidden one
-        try:
-            root = self.root = tk.Tk()
-            root.withdraw()
-            root.title("DeskMemory")
-            root.update_idletasks()
-        finally:
-            front_stays(False)
+        root = self.root = tk.Tk()
+        root.withdraw()
+        root.title("DeskMemory")
+        with front_stays() if busy.start_up_left() else nullcontext():
+            root.update_idletasks()                  # Tk makes its first window the active one here, even this hidden one
         self.ready.set()
 
         def poll() -> None:

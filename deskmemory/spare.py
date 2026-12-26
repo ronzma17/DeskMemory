@@ -217,17 +217,51 @@ class Waiting:
 
     # ---- what Windows needs ------------------------------------------------------------------
     def stay_behind(self) -> None:
-        """pywebview builds the window next, and Windows would let it take the keyboard from the program in front."""
-        import webview.platforms.winforms  # noqa: F401 (half a second, and nothing to see yet: first this, then the lock)
-        from .appwindow import front_stays
-        front_stays(True)
+        """Temporary, on this branch only: which way keeps the keyboard with the program in front?"""
+        import ctypes
+        from ctypes import wintypes
+        import win32gui
+        from webview.platforms.winforms import BrowserView
+        way = os.environ.get("DM_CI_WAY", "style")
+        build = BrowserView.BrowserForm.__init__
+        u, began = ctypes.WinDLL("user32"), time.perf_counter()
+        note = self.note = lambda what, form: print(f"[ci] {way} {what}: {(time.perf_counter() - began) * 1000:.0f} ms, in front: "
+                                                    f"{win32gui.GetForegroundWindow() == form.Handle.ToInt64()}", flush=True)
+        long = ctypes.c_ssize_t
+        u.SetWindowLongPtrW.argtypes, u.SetWindowLongPtrW.restype = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p], ctypes.c_void_p
+        u.CallWindowProcW.argtypes, u.CallWindowProcW.restype = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], long
+
+        class WINDOWPOS(ctypes.Structure):
+            _fields_ = [("hwnd", wintypes.HWND), ("after", wintypes.HWND), ("x", ctypes.c_int), ("y", ctypes.c_int),
+                        ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT)]
+
+        @ctypes.WINFUNCTYPE(long, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        def proc(hwnd, msg, w, l):
+            if msg == 0x46 and self.resting:                   # WM_WINDOWPOSCHANGING, SWP_NOACTIVATE
+                ctypes.cast(l, ctypes.POINTER(WINDOWPOS)).contents.flags |= 0x10
+            return u.CallWindowProcW(self.old, hwnd, msg, w, l)
+        self.proc = proc
+
+        def made(form, _) -> None:
+            hwnd = form.Handle.ToInt64()
+            if way in ("style", "both"):
+                win32gui.SetWindowLong(hwnd, -20, win32gui.GetWindowLong(hwnd, -20) | 0x08000000)
+            if way in ("pos", "both"):
+                self.old = u.SetWindowLongPtrW(hwnd, -4, ctypes.cast(proc, ctypes.c_void_p))
+            note("made", form)
+
+        def quietly(form, *args) -> None:
+            if way != "none":
+                form.HandleCreated += made
+            build(form, *args)
+            note("built", form)
+        BrowserView.BrowserForm.__init__ = quietly
 
     def hide(self) -> None:
         """pywebview shows a hidden window once, see-through. Not in the taskbar, and without taking the keyboard."""
         import win32gui
-        from .appwindow import front_stays
         form = self.bridge._window.native
-        form.Shown += lambda *_: front_stays(False)             # that comes when it is hidden again
+        form.Shown += lambda *_: self.note("shown once", form)
         form.Opacity = 0                  # pywebview does that next, and writes the styles anew: ours have to come after it
         hwnd = form.Handle.ToInt64()
         # with WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, without WS_EX_APPWINDOW

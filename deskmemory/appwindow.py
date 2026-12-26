@@ -131,17 +131,6 @@ def bring_to_front(pid: int) -> bool:
     return True
 
 
-def front_stays(on: bool) -> None:
-    """Windows lets a program that has just started take the keyboard from the one in front, even for a window that is
-    still hidden (12-26). Between front_stays(True) and front_stays(False) no program can, so keep it short. A click or
-    the Alt key ends it as well."""
-    import ctypes
-    if os.environ.get("DM_CI_NOLOCK"):                        # temporary, on this branch only
-        return
-    # Refused when this program couldn't come to the front anyway, for example while somebody is typing. Just as good
-    ctypes.windll.user32.LockSetForegroundWindow(1 if on else 2)         # LSFW_LOCK, LSFW_UNLOCK
-
-
 def icon_file(data_dir: Path, *, clipboard=False) -> str | None:
     """Keep the clipboard window distinct from the main application in the taskbar."""
     path = data_dir / ("clipboard-tile-v2.ico" if clipboard else "app-icon-tile.ico")

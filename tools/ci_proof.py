@@ -77,10 +77,15 @@ def hidden_one():
     return bool(found)
 
 
-def opened_meanwhile(app):
+def ci_notes(app):
+    text = (app.temp.parent / f"{app.temp.name}.log").read_text(encoding="utf-8", errors="replace")
+    return [x[5:] for x in text.splitlines() if x.startswith("[ci] ")]
+
+
+def opened_meanwhile(app, rounds=2):
     """Somebody closes DeskMemory and opens another program. Its window comes at the very moment when the next one is being made."""
-    for n, kind in enumerate(("polite", "pushy") * 3):
-        t.ready(app)
+    for n, kind in enumerate(("polite", "pushy") * (rounds // 2)):
+        ready = bool(t.ready(app))
         name, now, letter, click = opener("app", kind, n, 0)
         app.ring()
         at = until(wide, 12)
@@ -88,15 +93,35 @@ def opened_meanwhile(app):
         l, top, r, b = win32gui.GetWindowRect(at[1])
         t.Letter.click(r - 22, top + 18)              # its X, at the top right
         time.sleep(.5)
-        opened, began, hit = click(), time.time(), None
+        by = "the X"
+        if win32gui.IsWindow(at[1]):
+            t.look_at(app, f"still open {n + 1}")
+            by = f"a message, the X at {r - 22, top + 18} did nothing: {[(i[1], i[2]) for i in shown().values()]}"
+            shut(at[1], at[2])
+        opened, began = click(), time.time()
         while time.time() - began < 9 and not hidden_one():
             time.sleep(.001)
-        win32event.SetEvent(now)
         hit = round(time.time() - began, 2)
+        win32event.SetEvent(now)
         seen = titles(3)
-        say(f"   => a {kind} program opened by a click, its window comes {hit} s later, as soon as ours is made ({n + 1}): opened: {opened}, in front: {seen};"
-            f" ours waits: {bool(app.spare(5))}")
+        say(f"   => a {kind} program opened by a click, its window comes {hit} s later, as soon as ours is made ({n + 1}): one was ready: {ready}, "
+            f"closed by {by}, opened: {opened}, in front: {seen}; ours waits: {bool(app.spare(5))}")
         finish(letter)
+
+
+def ways(base):
+    """The window that waits: which way keeps the keyboard with the program in front, without harm to one that is just opening?"""
+    for way in ("none", "style", "pos", "both"):
+        def go(way=way):
+            folder, temp = TEMP / f"w-{way}-data", TEMP / f"w-{way}-temp"
+            shutil.copytree(base, folder)
+            app, at = t.start(folder, temp, DM_CI_WAY=way)
+            shut(at[1], at[2])
+            t.untouched(app, ", " + way, 3)
+            opened_meanwhile(app)
+            say(f"   {way}, from the app:", ci_notes(app))
+            t.end(app)
+        session(f"the way: {way}", go)
 
 
 def screenshot(app):
@@ -146,6 +171,7 @@ def login_untouched(base):
     screenshot(app)
     quick_search(app)
     letter.close()
+    say("   from the app:", ci_notes(app))
     t.end(app)
 
 
@@ -157,17 +183,16 @@ def set_for_explorer(name, value):
         subprocess.run(["reg", "delete", r"HKCU\Environment", "/v", name, "/f"], capture_output=True)
 
 
-def first_start(base):
-    """A person opens the app while it isn't running: Win+R, its path, Enter. Is its window in front? With the lock and without."""
+def first_start(base, rounds=5):
+    """A person opens the app while it isn't running: Win+R, its path, Enter. Is its window in front?"""
     command = str(t.EXE)
     if not t.EXE:
         set_for_explorer("PYTHONPATH", str(ROOT))
         command = f'"{Path(sys.executable).with_name("pythonw.exe")}" -X utf8 -m deskmemory tray'
     set_for_explorer("DM_CI_PORT", "0")
-    for n in range(8):
+    for n in range(rounds):
         folder = TEMP / f"first-{n}-data"
         shutil.copytree(base, folder)
-        set_for_explorer("DM_CI_NOLOCK", "1" if n % 2 else "")
         set_for_explorer("DESKMEMORY_HOME", str(folder))      # setx also tells Explorer
         time.sleep(2)
         letter = t.Letter(f"first-{n}")
@@ -187,7 +212,7 @@ def first_start(base):
             if not at:
                 at = next(((round((time.time() - began) * 1000), h, i[0]) for h, i in shown().items() if wide(i)), None)
             time.sleep(.001)
-        say(f"   => opened by a person, {'without' if n % 2 else 'with'} the lock ({n + 1}): on the screen after {at and at[0]} ms, "
+        say(f"   => opened by a person ({n + 1}): on the screen after {at and at[0]} ms, "
             f"{'in front' if at and f[0] == at[1] else f'NOT IN FRONT: {f}'}; in front since Enter, and for 4 s after it came: {seen}")
         if n % 2 == 0 and at:                                # closed with the mouse, and opened once more the same way
             l, top, r, b = win32gui.GetWindowRect(at[1])
@@ -198,13 +223,15 @@ def first_start(base):
                 p.kill()
         letter.close()
         time.sleep(2)
-    for name in ("DM_CI_PORT", "DM_CI_NOLOCK", "DESKMEMORY_HOME", "PYTHONPATH"):
+    for name in ("DM_CI_PORT", "DESKMEMORY_HOME", "PYTHONPATH"):
         set_for_explorer(name, "")
 
 
 def proof(base):
+    ways(base)
     session("opened by a person for the first time", lambda: first_start(base))
-    if "first" == "first":                    # the rest has been tried
+    session("at login, nobody touches anything", lambda: login_untouched(base))
+    if "ways" == "ways":                    # the rest has been tried
         return
     if not t.EXE:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs", *(f"tests/test_{x}.py" for x in CHANGED)],
