@@ -21521,6 +21521,8 @@ const mini = (() => {
   const submit = $("miniSearch"), askBtn = $("miniAsk"), handle = $("miniGrip"), pane = $("miniPane");
   let seq = 0, request = null, results = null, rows = [], index = 0, scroll = 0, previous, lastSize = "";
   let sizing = Promise.resolve();
+  let askedFor;
+  const asked = new Promise(done => { askedFor = done; });      // somebody waits for the bar
   $("miniClear").innerHTML = $("qClear").innerHTML;
   // Capture even a fast movement off the narrow handle. Inside WebView2 hand
   // the gesture to Windows once. In a regular tab move the panel within it.
@@ -21605,7 +21607,9 @@ const mini = (() => {
   let previousPage;
   function mode(which, pointer = true) {
     if (!ready || document.body.matches(".auth,.locked,.prewel,.welrun") || welcoming) {
-      pending = which; return;
+      pending = which;
+      if (which === "mini") askedFor();
+      return;
     }
     pending = "";
     if (which === "phone") {
@@ -21779,7 +21783,7 @@ const mini = (() => {
   }, true);
   window.addEventListener("resize", () => { if (active) fit(); });
   window.addEventListener("pywebviewready", () => { if (active) fit(); });
-  return {mode, restore, resume};
+  return {mode, restore, resume, asked};
 })();
 window.deskMode = which => mini.mode(which);
 window.miniFailed = () => { mini.restore(false); toast(t("qsFailed"),59); };
@@ -21809,7 +21813,8 @@ window.addEventListener("unhandledrejection", (e) => { if (e.reason && e.reason.
   else {
     await maybeWelcome();
     const firstPage = params.get("page") === "phone" ? Promise.resolve() : showToday(null).catch(showErr);
-    if (document.body.matches(".boot:not(.prewel)")) await Promise.race([firstPage, wait(300)]);
+    // the quick search bar doesn't show that page, so it doesn't wait for it
+    if (document.body.matches(".boot:not(.prewel)")) await Promise.race([firstPage, mini.asked, wait(300)]);
     popSoon();
   }
   revealShell("boot");
