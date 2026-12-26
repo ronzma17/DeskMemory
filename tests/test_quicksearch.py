@@ -160,8 +160,8 @@ def test_quick_settings_and_main_unlock(data):
 
 def test_shortcut_restores_minimized_window_before_focusing(monkeypatch):
     calls = []
-    user32 = SimpleNamespace(IsIconic=lambda h: True, ShowWindow=lambda *args: calls.append(args),
-                             SetForegroundWindow=calls.append)
+    user32 = SimpleNamespace(IsWindowVisible=lambda h: True, IsIconic=lambda h: True,
+                             ShowWindow=lambda *args: calls.append(args), SetForegroundWindow=calls.append)
     monkeypatch.setattr(appwindow, "find_window", lambda pid: 99)
     monkeypatch.setattr(appwindow, "_user32", lambda: user32)
     assert appwindow.bring_to_front(42)

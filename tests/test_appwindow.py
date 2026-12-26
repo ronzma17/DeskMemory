@@ -1,4 +1,5 @@
 import sys
+import time
 
 from deskmemory import appwindow
 
@@ -19,6 +20,10 @@ def test_the_link_goes_in_the_environment_not_the_command_line(monkeypatch):
 
         def poll(self):
             return None
+
+        def wait(self, timeout):
+            time.sleep(timeout)
+            raise appwindow.subprocess.TimeoutExpired("window", timeout)
 
     def fake_popen(cmd, env, cwd, creationflags):
         seen.update(cmd=cmd, env=env)

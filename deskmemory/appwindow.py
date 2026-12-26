@@ -32,6 +32,7 @@ SIZE = (1200, 820)
 LOGIN_SIZE = (460, 720 if sys.platform == "darwin" else 780)       # the sign-in window: just the card, nothing around it
 MIN_SIZE = (420, 520)
 RESIZE_STEPS = 12
+CLOSING_LATEST = 1.0            # seconds a closed window's program may take to save what was typed
 
 
 def child_command() -> list[str]:
@@ -50,8 +51,7 @@ class AppWindow:
         self.proc: subprocess.Popen | None = None
 
     def show(self, url: str, *, panel_signal: str = "") -> None:
-        if self.proc and self.proc.poll() is None:     # still open (or still starting up:
-            bring_to_front(self.proc.pid)              # a window takes ~1 s to appear)
+        if self.proc and self.proc.poll() is None and not self._closing():
             return                                     # never a second window
         env = dict(os.environ, **{URL_ENV: url})       # not on the command line: other
         if getattr(sys, "frozen", False):              # programs can read those
@@ -65,22 +65,37 @@ class AppWindow:
         with busy.quiet.lifted():
             self.proc = subprocess.Popen(child_command(), env=env, cwd=folder, creationflags=flags)
 
+    def _closing(self) -> bool:
+        """The program runs: bring its window to the front. There is none when it is still starting (a window takes
+        ~1 s to appear), or was closed a moment ago: then wait for the end, and True."""
+        import time
+        until = time.monotonic() + (CLOSING_LATEST + .5 if sys.platform == "win32" else 0)
+        while not bring_to_front(self.proc.pid):
+            if time.monotonic() >= until:
+                return False
+            try:
+                self.proc.wait(.03)
+                return True
+            except subprocess.TimeoutExpired:
+                pass
+        return False
+
     def close(self) -> None:
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
 
 
 def bring_to_front(pid: int) -> bool:
-    """Find the window of that process and show it (restore it if minimized)."""
+    """Find the window of that process and show it (restore it if minimized). False: nothing on the screen."""
     if sys.platform == "darwin":                       # 12-13
         from .mac_native import activate
         return activate(pid)
     hwnd = find_window(pid)
-    if not hwnd:
-        return False
     # Standalone mode also calls this from its hotkey thread. Let go of the GIL
     # while the form processes restore/focus messages (see _user32 below).
-    u = _user32()
+    u = _user32() if hwnd else None
+    if not hwnd or not u.IsWindowVisible(hwnd):
+        return False
     if u.IsIconic(hwnd):
         u.ShowWindow(hwnd, 9)  # SW_RESTORE
     u.SetForegroundWindow(hwnd)
@@ -160,6 +175,7 @@ def _user32():
     from ctypes import wintypes
     u = ctypes.windll.user32
     u.IsIconic.argtypes = [wintypes.HWND]
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
     u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
     u.SetForegroundWindow.argtypes = [wintypes.HWND]
     u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
@@ -714,6 +730,83 @@ def show_when_ready(window) -> None:
     t.start()
 
 
+def end_when_closed(window) -> None:
+    """Windows, 12-25: closing the window takes it off the screen, and ends this program as soon as the page has saved
+    what was being typed. pywebview's own way takes two more seconds: it waits for the browser engine, then .NET cleans
+    up. For the tray the window was still open that long, and a click on the icon did nothing."""
+    import threading
+    import time
+
+    def finish() -> None:
+        limit = threading.Timer(CLOSING_LATEST, end_now)       # a page that hangs can't answer
+        limit.daemon = True
+        limit.start()
+        try:
+            while window.run_js("String(!window.deskSaved || deskSaved())") == "false":
+                time.sleep(.01)
+        except Exception as e:
+            print(f"[window] closing: {type(e).__name__}")
+        end_now()
+
+    def closing(form, args) -> None:
+        if str(args.CloseReason) == "WindowsShutDown":          # saying no to that would stop the shutdown
+            return
+        args.Cancel = True
+        form.Hide()
+        threading.Thread(target=finish, name="window-end", daemon=True).start()
+
+    def attach() -> None:
+        window.native.FormClosing += closing
+    window.events.before_show += attach
+
+
+def end_now() -> None:
+    """End this program at once. After a window even os._exit takes .NET two seconds."""
+    import ctypes
+    try:
+        sys.stdout.flush()
+    except Exception:
+        pass
+    ctypes.windll.kernel32.TerminateProcess(ctypes.c_void_p(-1), 0)       # -1: this process
+
+
+def browser_folder(data_dir: Path) -> Path:
+    """Where WebView2 keeps its working files: the same folder for every window of this DeskMemory. A new one each time
+    was left in the temporary folder whenever a window or the clipboard was still there at Quit (12-25). Not inside the
+    data folder: a restore renames that, and WebView2 would be in the way."""
+    import tempfile
+
+    from .instance import mutex_name
+    return Path(tempfile.gettempdir()) / mutex_name(data_dir, "DeskMemory-webview")
+
+
+def empty_browser_folder(data_dir: Path) -> None:
+    """A clean start for WebView2 whenever DeskMemory starts: a damaged file can't keep the window from opening for good."""
+    import shutil
+    import threading
+    folder = browser_folder(data_dir)
+    old = folder.with_name(folder.name + "-old")
+    try:
+        folder.rename(old)                      # Windows refuses while a window still uses it: then it stays
+    except OSError:
+        pass
+    threading.Thread(target=shutil.rmtree, args=(old, True), name="old-browser-folder", daemon=True).start()
+
+
+def show_windows(data_dir: Path, icon: str | None) -> None:
+    """Windows: run the windows made with webview.create_window, until the last one is closed."""
+    import webview
+    try:
+        # pywebview waits for the browser engine to end and deletes its folder. Other windows are using ours.
+        from webview.platforms.edgechromium import EdgeChrome
+        EdgeChrome.clear_user_data = lambda self: self.webview.Dispose()
+    except ImportError:
+        pass
+    # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
+    # never end up as plain files in its folder.
+    webview.start(gui="edgechromium", private_mode=True, icon=icon, storage_path=str(browser_folder(data_dir)))
+
+
 def _queue_panel_action(panel, action):
     """WinForms controls belong to the UI thread. Never block a bridge worker on Invoke."""
     form = getattr(panel, "native", None)
@@ -805,7 +898,7 @@ def run_window(url: str, data_dir: Path) -> int:
             controller = PanelController(panel, signal, drag._hw, icon)
             panel.events.before_show += controller.prepare_hidden
             controller.start()
-        webview.start(gui="edgechromium", private_mode=True, icon=icon)
+        show_windows(data_dir, icon)
         return 0
     native_beta = os.environ.get("DESKMEMORY_BETA_TRAY") == "1"
     if not only_window(data_dir):
@@ -854,21 +947,16 @@ def run_window(url: str, data_dir: Path) -> int:
             bridge._window.events.shown += lambda *_: style_window(bridge._window, bg)
         if sys.platform == "win32":
             watch_for_hangs(data_dir)
-        # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
-        # never end up as plain files in its cache folder.
+            end_when_closed(bridge._window)
         # 12-13: on the Mac pywebview uses the system's WebKit (no gui argument)
         if sys.platform == "darwin":
             webview.start(private_mode=True)
         else:
-            webview.start(gui="edgechromium", private_mode=True, icon=icon_file(data_dir))
+            show_windows(data_dir, icon_file(data_dir))
         if sys.platform == "win32":
             # The window is closed: end this process now. A page call still waiting on a
             # helper thread must not keep an invisible DeskMemory process alive (12-08).
-            try:
-                sys.stdout.flush()
-            except Exception:
-                pass
-            os._exit(0)
+            end_now()
     except Exception as e:     # e.g. the WebView2 runtime is missing (rare on Windows 10/11)
         if native_beta:
             print("[beta] Native window failed:", type(e).__name__)
