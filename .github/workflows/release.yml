@@ -42,7 +42,7 @@ jobs:
             dist/DeskMemory-${{ env.DM_VERSION }}.msix
             dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64-Setup.exe
             dist/DeskMemory-Setup.exe
-            dist/SHA256SUMS.txt
+            dist/DeskMemory-${{ env.DM_VERSION }}-windows-x64.zip.sha256
           generate_release_notes: true
           # 12-14: a tag like v0.3.0-beta.1 is a test version: only apps on the beta channel get it
           prerelease: ${{ contains(github.ref_name, '-') }}
