@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.tests.test_billing import deliver, pack
+from server.tests.test_billing import REF, deliver, pack
 from server.tests.test_relay import auth, relay  # noqa: F401
 from server.tools import beta_billing
 
@@ -52,9 +52,9 @@ def test_cloud_run_requires_two_instance_ids(monkeypatch):
         assert beta_billing.verify_logs("mock", "sample") is expected
 
 
-def subscribe(r, c, cents=1699):
+def subscribe(r, c, cents=1699, ref=REF):
     obj = pack(mode="subscription", customer="cus_1", subscription="sub_1", invoice="in_1",
-               amount_subtotal=cents, amount_total=cents)
+               amount_subtotal=cents, amount_total=cents, client_reference_id=ref)
     assert deliver(r, c, obj).status_code == 200
 
 
@@ -64,8 +64,8 @@ def invoice(end, key="in_2", cents=1699):
             "lines": {"data": [{"period": {"end": end}, "price": {"unit_amount": cents}}]}}
 
 
-@pytest.mark.parametrize("price,limit", [(17988, 9000), (106800, 60000), (1699, 9000), (10000, 60000)])
-def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit):
+@pytest.mark.parametrize("price,limit,days", [(17988, 2500, 7), (106800, 25000, 14), (1699, 2500, 7), (10000, 25000, 14)])
+def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, price, limit, days):
     r, c = billing
     edge = datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()
     clock = SimpleNamespace(time=lambda: edge - 1)
@@ -78,7 +78,7 @@ def test_calendar_new_year_does_not_refill_paid_credits(billing, monkeypatch, pr
     def me():
         return c.get("/v1/me", headers=headers).json()
     before = me()
-    assert before["points_used"] == 123 and before["resets_at"] == r._month_end(edge - 1)
+    assert before["points_used"] == 123 and before["resets_at"] == edge - 1 + days * 86400
     assert before["billing_cycle"] == ("year" if price in r.YEAR_CENTS else "month")
     clock.time = lambda: edge
     after = me()
@@ -118,7 +118,7 @@ def test_pack_hold_release_and_replay(billing, monkeypatch, outcome):
     r, c = billing
     session = pack(payment_intent="pi_a")
     deliver(r, c, session)
-    r.usage.charge(USER, 2400, "credits-used")
+    r.usage.charge(USER, 1400, "credits-used")
     charge = {"id": "ch_1", "amount": 500, "currency": "usd", "payment_intent": "pi_a"}
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         charge if path == "charges/ch_1" else {"data": [session]})
@@ -141,12 +141,12 @@ def test_pack_hold_partial_refund_and_win(billing, monkeypatch):
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         charge if path == "charges/ch_1" else {"data": [session]})
     dispute(r, c, "needs_response", 250)
-    assert r.credits_left(USER) == 1500
+    assert r.credits_left(USER) == 1000
     charge["amount_refunded"] = 250
     deliver(r, c, charge, "charge.refunded")
     assert r.credits_left(USER) == 0
     dispute(r, c, "won", 250)
-    assert r.credits_left(USER) == 1500
+    assert r.credits_left(USER) == 1000
 
 
 @pytest.mark.parametrize("outcome", ["won", "lost"])
@@ -198,7 +198,7 @@ def test_dispute_before_receipt_and_out_of_order_close(billing, monkeypatch):
     deliver(r, c, session)
     dispute(r, c, "won")
     dispute(r, c, "needs_response")
-    assert r.credits_left(USER) == 16000
+    assert r.credits_left(USER) == 15000
 
 
 def test_non_subscription_invoice_cannot_extend_plan(billing):

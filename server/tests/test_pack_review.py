@@ -63,13 +63,13 @@ class PackReviewTest(unittest.TestCase):
         self.assertFalse(r._pack_review(self.db.get_account(self.user), self.now))
         self.dispute("c", "lost")
         acct = self.db.get_account(self.user)
-        self.assertEqual(r.credits_left(self.user), 3000)
+        self.assertEqual(r.credits_left(self.user), 2000)
         self.assertTrue(r._pack_review(acct, self.now))
         with patch.object(r, "user_of", return_value=self.user), patch.object(r, "get_vault") as vault:
             vault.return_value.get.return_value = None
             status = self.client.get("/v1/me").json()
             self.assertTrue(status["pack_review"])
-            self.assertEqual(status["credits"], 3000)
+            self.assertEqual(status["credits"], 2000)
             self.assertNotIn("pack_adjustments", status)
         self.assertFalse(r._pack_review(acct, self.now+r.PACK_REVIEW_WINDOW))
         case = acct["pack_adjustments"]["c"]["cases"]["dp_c"]
@@ -80,13 +80,13 @@ class PackReviewTest(unittest.TestCase):
 
     def test_spent_refund_is_not_a_loss_or_debt(self):
         self.send("checkout.session.completed", self.pack("a"))
-        self.db.charge(self.user, 2400, "credits-used")
+        self.db.charge(self.user, 1400, "credits-used")
         obj = dict(self.lookup("charges/a"), amount_refunded=500)
         self.send("charge.refunded", obj)
         record = self.db.get_account(self.user)["pack_adjustments"]["a"]
-        self.assertEqual((record["taken"], record["unrecovered_points"]), (600, 2400))
+        self.assertEqual((record["taken"], record["unrecovered_points"]), (600, 1400))
         self.assertEqual(record["cases"], {})
         self.send("checkout.session.completed", self.pack("b"))
         self.send("charge.refunded", obj)
-        self.assertEqual(r.credits_left(self.user), 3000)
+        self.assertEqual(r.credits_left(self.user), 2000)
         self.assertFalse(r._pack_review(self.db.get_account(self.user), self.now))

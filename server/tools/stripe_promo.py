@@ -35,20 +35,23 @@ from datetime import datetime
 API = "https://api.stripe.com/v1/"
 
 
-def call(method: str, path: str, form: dict | None = None) -> dict:
+def call(method: str, path: str, form: dict | None = None, *, missing_ok: bool = False) -> dict:
+    """missing_ok: {} for something Stripe doesn't have, instead of stopping."""
     key = os.environ.get("STRIPE_SECRET_KEY", "")
     if not key:
         sys.exit("Set STRIPE_SECRET_KEY first (sk_test_... for test mode).")
     data = urllib.parse.urlencode(form or {}, doseq=True)
     url = API + path + (f"?{data}" if method == "GET" and data else "")
     req = urllib.request.Request(url, method=method, data=data.encode() if method != "GET" else None,
-                                 headers={"Authorization": f"Bearer {key}", "Stripe-Version": "2025-09-30.clover"})
+                                 headers={"Authorization": f"Bearer {key}", "Stripe-Version": "2025-12-15.clover"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
+        if missing_ok and e.code == 404:
+            return {}
         err = json.loads(e.read() or b"{}").get("error", {})
-        sys.exit(f"Stripe said {e.code}: {err.get('message', '')}")
+        sys.exit(f"Stripe said {e.code} to {method} {path}: {err.get('message', '')}")
 
 
 def coupon(args) -> str:

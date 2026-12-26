@@ -13,6 +13,27 @@ from dataclasses import dataclass, field
 # here and links to the website. Keep this in step with site/privacy.html, site/terms.html
 # and the plans in server/relay.py when any of them change.
 SITE = "https://mydeskmemory.com"
+PLANS_ON_SALE = """  Pro US$8.99 for an eligible first monthly payment, then US$20/month, or US$204/year prepaid ($17/month, 15% off).
+  Members from before keep US$16.99 or US$179.88 while they stay on Pro.
+  Max has 5x the Credits of Pro for US$100/month or US$1,068/year prepaid ($89/month).
+  Where Settings > Subscription offers them, bigger sizes of Max have 10x for US$200 or US$2,136 ($178/month) and
+  25x for US$500 or US$5,340 ($445/month). A year of any size is 11% off. Every size has the same features. The
+  bigger ones only add Credits and AI organization runs (24 and 48).
+  Plan Credits reset every week on Pro (2,500), every two weeks on Max 5x and 10x (25,000 and 50,000) and every
+  month on Max 25x (250,000), counted from the subscription day and time (UTC). The last week or two weeks of a
+  month last until its next monthly date. Older subscriptions reset monthly until changed. Settings > Subscription
+  shows the next reset.
+  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop: 2,000 for $5, 8,000 for $20,
+  20,000 for $50 or 40,000 for $100 (one-time, never expire while the account is open). Automatic reload, off by default
+  and in the same place, buys a pack at 40% off when Credits run low, up to a monthly limit the member sets.
+  Subscribing or upgrading brings one free reset per account, valid 3 months: Settings > Subscription on desktop
+  then gives back the plan Credits used since the last reset, half a month's at most."""
+# The server is updated before those are on sale. Until then its AI says what the app and the website still say.
+PLANS_BEFORE = """  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (10,000 Credits).
+  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Max monthly US$100 (60,000 Credits).
+  Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
+  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
+  13,000 (one-time, never expire while the account is open)."""
 PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about the product):
 - The local database uses SQLCipher. Screenshots are encrypted with AES-GCM.
 - Asking AI or enabling AI organization sends text such as questions, recent chat, attached
@@ -43,11 +64,8 @@ PRODUCT_FACTS = f"""Facts about DeskMemory (the only source for questions about 
   Earlier gifts and uninterrupted renewals on the same plan and cycle keep their original limits.
   New limits apply upon resubscribing or switching plans or billing cycles. Extra Credits do not raise these limits.
   Opus requires Max. Ask and Chat share a picker. Settings controls daily and weekly summaries and to-dos.
-  Pro US$8.99 for an eligible first monthly payment, then US$16.99/month (9,000 Credits).
-  Annual prepayment: Pro US$179.88 ($14.99/month), Max US$1,068 ($89/month). Max monthly US$100 (60,000 Credits).
-  Both plans refresh monthly on the subscription day and time (UTC, last day of shorter months if needed).
-  Unused plan Credits do not roll over. Pro and Max can buy extra Credits on desktop, $5 for 3,000 or $20 for
-  13,000 (one-time, never expire while the account is open). Ask and Chat share Credits based on model and usage.
+{PLANS_ON_SALE}
+  Ask and Chat share Credits based on model and usage.
   On desktop 1.0.2 to 1.0.6, Online costs 20 Credits per distinct query in the final sourced result, including AI.
   Without usable sources only model use is charged. Check the confirmation on earlier releases. Local search is free.
   On desktop 1.0.2+, low balance pauses the step. Choose Continue on this computer within 35 days once enough

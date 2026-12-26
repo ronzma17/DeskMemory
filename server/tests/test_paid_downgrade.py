@@ -10,7 +10,7 @@ from server.tests.test_plan_transitions import billing, relay  # noqa: F401
 def enter_pro(b, source="max", target="pro", *, early=False):
     start = stamp(2026, 4, 16) if source == "max_year" else stamp(2027, 3, 16)
     at = stamp(2027, 4, 16)
-    end = stamp(2028, 4, 16) if target == "pro_year" else stamp(2027, 5, 16)
+    end = stamp(2028, 4, 16) if target.endswith("_year") else stamp(2027, 5, 16)
     b.paid_account(source, (start, at))
     assert b.switch(target).json()["scheduled"]
     assert b.calls[-1][1]["end_behavior"] == "release"
@@ -36,7 +36,7 @@ def stop(b):
 
 
 @pytest.mark.parametrize("source", ["max", "max_year"])
-@pytest.mark.parametrize("target", ["pro", "pro_year"])
+@pytest.mark.parametrize("target", ["pro", "pro_year", "pro20", "pro20_year"])
 def test_paid_downgrade_can_upgrade_again_only_on_confirmation(billing, source, target):
     b = billing
     enter_pro(b, source, target, early=(source == "max_year"))
@@ -51,7 +51,7 @@ def test_paid_downgrade_can_upgrade_again_only_on_confirmation(billing, source, 
     assert not b.schedule and not b.r.usage.get_account(USER).get("paid_downgrade")
 
 
-@pytest.mark.parametrize("target", ["pro", "pro_year"])
+@pytest.mark.parametrize("target", ["pro", "pro_year", "pro20", "pro20_year"])
 def test_paid_downgrade_can_stop_at_the_end_of_the_pro_term(billing, monkeypatch, target):
     b = billing
     enter_pro(b, target=target)
@@ -167,7 +167,7 @@ def test_recheck_after_release_prevents_unconfirmed_charge(billing, monkeypatch,
             if effect == "changed_invoice":
                 b.current["latest_invoice"] = "in_changed"
         if path == "invoices/create_preview" and not b.schedule and effect == "changed_quote":
-            result["amount_due"] += 1
+            result["amount_due"] += 2                  # the quote covers one cent
         return result
 
     monkeypatch.setattr(b.r, "stripe_api", send)

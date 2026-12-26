@@ -42,13 +42,24 @@ def beta(monkeypatch, tmp_path):
 
 def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypatch):
     _, client = beta
-    expected = {"beta": True, "stripe_test": True, "billing_ready": True, "full_checkout_ready": False}
-    assert client.get(PROBE).json() == expected
+
+    def probe(*check, billing=True, reload=False):
+        """Ready but for these settings, which it names."""
+        assert client.get(PROBE).json() == {"beta": True, "stripe_test": True, "billing_ready": billing, "reload": reload,
+                                            "full_checkout_ready": not check, "check": list(check)}
+
+    def know(products):
+        monkeypatch.setenv("RELAY_STRIPE_LINKS", json.dumps({f"plink_{i}": p for i, p in enumerate(products)}))
+
+    optional = ["RELAY_INTRO_COUPON", *(f"RELAY_{x}_URL" for x in ("CHECKOUT", "MAX", "PRO_YEAR", "MAX_YEAR")),
+                "RELAY_CREDIT_PACKS", "RELAY_STRIPE_LINKS", *(f"RELAY_{x}_PORTAL_CONFIG" for x in ("MANAGE", "PRO", "MAX"))]
+    probe(*optional)
     monkeypatch.delenv("RELAY_PRO_YEAR_PRICE_ID")
-    assert client.get(PROBE).json() == dict(expected, billing_ready=False)
+    probe("RELAY_PRO_YEAR_PRICE_ID", *optional, billing=False)
     products = (*PLANS, "credits:3000", "credits:13000")
-    monkeypatch.setenv("RELAY_STRIPE_LINKS", json.dumps({f"plink_{i}": p for i, p in enumerate(products)}))
-    assert client.get(PROBE).json() == expected
+    know(products)
+    optional.remove("RELAY_STRIPE_LINKS")
+    probe(*optional)
     for i, field in enumerate(("CHECKOUT", "MAX", "PRO_YEAR", "MAX_YEAR")):
         monkeypatch.setenv(f"RELAY_{field}_URL", f"https://buy.stripe.com/test_plan{i}")
     monkeypatch.setenv("RELAY_CREDIT_LINKS", json.dumps([
@@ -56,11 +67,57 @@ def test_probe_checks_switches_separately_from_optional_checkout(beta, monkeypat
     monkeypatch.setenv("RELAY_INTRO_COUPON", "discount")
     for portal in ("MANAGE", "PRO", "MAX"):
         monkeypatch.setenv(f"RELAY_{portal}_PORTAL_CONFIG", "bpc_" + portal)
-    assert client.get(PROBE).json() == dict(expected, full_checkout_ready=True)
-    monkeypatch.setenv("RELAY_CREDIT_LINKS", "bad JSON")
-    assert client.get(PROBE).json() == expected
+    probe()
+    # The packs now, next to those from before, which a server of the last version still sells
+    amounts = (2000, 8000, 20000, 40000)
+    packs = [{"points": n, "url": f"https://buy.stripe.com/test_pack{n}"} for n in amounts]
+    monkeypatch.setenv("RELAY_CREDIT_PACKS", json.dumps(packs))
+    probe("RELAY_STRIPE_LINKS")
+    products += tuple(f"credits:{n}" for n in amounts)
+    know(products)
+    probe()
+    for wrong in (packs[:3], [*packs, packs[0]], [*packs[:3], dict(packs[3], url=packs[2]["url"])],
+                  [*packs[:3], dict(packs[3], points=30000)]):
+        monkeypatch.setenv("RELAY_CREDIT_PACKS", json.dumps(wrong))
+        assert "RELAY_CREDIT_PACKS" in client.get(PROBE).json()["check"]
+    monkeypatch.setenv("RELAY_CREDIT_PACKS", json.dumps(packs))
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "ON")
+    probe("RELAY_CREDIT_RELOAD")
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "on")
+    probe(reload=True)
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "")
+    # The bigger sizes of Max may be missing, but never half set up.
+    bigger = ("max200", "max200_year", "max500", "max500_year")
+    for i, name in enumerate(bigger):
+        monkeypatch.setenv(f"RELAY_{name.upper()}_URL", f"https://buy.stripe.com/test_bigger{i}")
+    probe(*(f"RELAY_{name.upper()}_URL" for name in bigger), "RELAY_STRIPE_LINKS", "RELAY_MAX200_PORTAL_CONFIG",
+          "RELAY_MAX500_PORTAL_CONFIG")
+    products += bigger
+    know(products)
+    monkeypatch.setenv("RELAY_MAX200_PORTAL_CONFIG", "bpc_MAX200")
+    probe("RELAY_MAX500_PORTAL_CONFIG")
+    monkeypatch.setenv("RELAY_MAX500_PORTAL_CONFIG", "bpc_MAX500")
+    probe()
+    # The same for the price Pro has now, with its own discount for the first month.
+    price = {"RELAY_PRO20_URL": "https://buy.stripe.com/test_pro20", "RELAY_PRO20_YEAR_URL": "https://buy.stripe.com/test_pro20y",
+             "RELAY_STRIPE_LINKS": json.dumps({f"plink_{i}": p for i, p in enumerate((*products, "pro20", "pro20_year"))}),
+             "RELAY_PRO20_PORTAL_CONFIG": "bpc_PRO20", "RELAY_PRO20_PRICE_ID": "price_pro20",
+             "RELAY_PRO20_INTRO_COUPON": "discount20"}
+    for i, (name, value) in enumerate(price.items(), 1):
+        monkeypatch.setenv(name, value)
+        if i >= 3:                                  # on sale, then what is left of it
+            probe(*list(price)[i:])
+        else:
+            assert "RELAY_PRO20_URL" in client.get(PROBE).json()["check"]
+    monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/test_bigger0")      # the link of another size
+    probe("RELAY_MAX200_URL", "RELAY_MAX500_URL")
+    monkeypatch.setenv("RELAY_MAX500_URL", "https://buy.stripe.com/live_link")
+    probe("RELAY_MAX500_URL", "RELAY_MAX500_YEAR_URL")
+    assert [row["id"] for row in client.get("/v1/config").json()["billing"]["max_sizes"]] == [100, 200]
+    monkeypatch.setenv("RELAY_CREDIT_PACKS", "bad JSON")
+    probe("RELAY_MAX500_URL", "RELAY_MAX500_YEAR_URL", "RELAY_CREDIT_PACKS")
     monkeypatch.delenv("STRIPE_WEBHOOK_SECRET")
-    assert client.get(PROBE).json() == dict(expected, billing_ready=False)
+    assert not client.get(PROBE).json()["billing_ready"]
 
 
 @pytest.mark.parametrize("key", ["sk_live_offline", "rk_live_offline", "pk_test_offline", "", "sk_test_"])
@@ -69,14 +126,17 @@ def test_live_or_unknown_key_cannot_read_write_delete_or_advertise_links(beta, m
     monkeypatch.setenv("STRIPE_SECRET_KEY", key)
     monkeypatch.setenv("RELAY_CHECKOUT_URL", "https://buy.stripe.com/test_demo")
     monkeypatch.setenv("RELAY_INTRO_COUPON", "discount")
+    monkeypatch.setenv("RELAY_CREDIT_RELOAD", "on")
     for call in (lambda: r.stripe_get("prices"), lambda: r.stripe_api("checkout/sessions", {}),
                  lambda: r.stripe_api("subscriptions/sub_mock", {}, "DELETE")):
         with pytest.raises(r.HTTPException) as err:
             call()
         assert err.value.status_code == 503
-    assert not r.billing()["checkout"] and not r.billing()["intro"]
-    assert client.get(PROBE).json() == {
-        "beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False}
+    assert not r.billing()["checkout"] and not r.billing()["intro"] and not r.billing()["reload"]
+    probe = client.get(PROBE).json()
+    assert probe.pop("check")[0] == "STRIPE_SECRET_KEY"
+    assert probe == {"beta": True, "stripe_test": False, "billing_ready": False, "full_checkout_ready": False,
+                     "reload": False}
 
 
 def test_config_separates_recurring_rates_from_upgrade_invoices(beta, monkeypatch):

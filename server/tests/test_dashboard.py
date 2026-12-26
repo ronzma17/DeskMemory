@@ -225,7 +225,11 @@ def test_admin_is_not_a_subscriber_even_before_the_old_term_ends(client, monkeyp
         assert [(u["status"], u["plan"]) for u in users if u["paid"]] == [("stopping", "max")]
         assert [u["status"] for u in users if u["stopping"]] == ["stopping"]
         owner = next(u for u in users if u["status"] == "admin")
-        assert owner["plan"] == "max" and owner["end"] is None and owner["cycle"] is None
+        assert owner["plan"] == "max" and owner["end"] is None and owner["cycle"] is None and owner["size"] is None
+        assert next(u for u in users if u["paid"])["size"] == 100
+        r.usage.set_account("subscriber@example.com", dict(r.usage.get_account("subscriber@example.com"), max_size=500))
+        assert next(u for u in client.get("/admin/summary").json()["users"] if u["paid"])["size"] == 500
+        r.usage.set_account("subscriber@example.com", dict(r.usage.get_account("subscriber@example.com"), max_size=None))
         assert next(u for u in users if u["status"] == "comped")["plan"] == "pro"
 
 

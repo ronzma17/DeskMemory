@@ -27,9 +27,9 @@ def app(relay, monkeypatch):
 
 
 @pytest.mark.parametrize("amount,tier,runs,budget,points", [
-    (None, "welcome", 2, 10000, 1000), (1699, "pro", 6, 40000, 9000),
-    (17988, "pro", 6, 40000, 9000), (10000, "max", 12, 80000, 60000),
-    (106800, "max", 12, 80000, 60000),
+    (None, "welcome", 2, 10000, 1000), (1699, "pro", 6, 40000, 2500),
+    (17988, "pro", 6, 40000, 2500), (10000, "max", 12, 80000, 25000),
+    (106800, "max", 12, 80000, 25000),
 ])
 def test_new_entitlement_limits_and_independent_daily_guards(relay, app, amount, tier, runs, budget, points):
     r, c, calls = relay
@@ -66,7 +66,7 @@ def test_old_annual_renewal_and_credit_pack_do_not_change_terms(relay, app, cycl
                                   invoice_start=app.now, invoice_end=end, until=end + r.GRACE))
     assert deliver(r, c, pack()).is_success
     app.now = r._month_end(app.now)
-    assert app.me()["diary_limit"] == 30 and app.me()["credits"] == 3000
+    assert app.me()["diary_limit"] == 30 and app.me()["credits"] == 2000
     app.now = end
     paid = invoice(r._year_end(end), cents=17988)
     paid["lines"]["data"][0]["period"]["start"] = end

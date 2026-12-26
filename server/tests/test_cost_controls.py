@@ -71,12 +71,15 @@ def organize(client, task="day", **kwargs):
                                         "contents": [], **kwargs})
 
 
-def test_daily_caps_and_ordinary_chat_remain_separate(member):
+def test_daily_caps_and_ordinary_chat_remain_separate(member, monkeypatch):
     db, client, calls, _ = member
+    answered = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 6000, "candidatesTokenCount": 100}}
+    monkeypatch.setattr(r, "forward", lambda model, payload: calls.append((model, payload)) or (200, answered))
     assert r._diary_cap({"name": "max"}) == 250000
     assert r._diary_cap({"name": "pro"}) == 150000
     day = r.diary_day()
-    db.charge(USER, 149000, "cost-" + day)
+    db.charge(USER, 148500, "cost-" + day)                 # room for one more
     response = organize(client, model=r.HAIKU, generationConfig={"maxOutputTokens": 128})
     assert response.status_code == 200, response.text
     answer = response.json()
@@ -98,10 +101,10 @@ def test_budget_resets_locally_and_unusable_output_still_costs(member, monkeypat
     c.headers.update({"X-TZ-Offset": "-28800"})
     def truncated(*_):
         return 200, {"candidates": [{"finishReason": "MAX_TOKENS"}],
-                     "usageMetadata": {"promptTokenCount": 1000}}
+                     "usageMetadata": {"promptTokenCount": 6000}}
     monkeypatch.setattr(r, "forward", truncated)
     day = r.diary_day(-28800)
-    db.charge(USER, 149000, "cost-" + day)
+    db.charge(USER, 148500, "cost-" + day)
     assert organize(c, model=r.HAIKU, generationConfig={"maxOutputTokens": 128}).status_code == 502
     assert db.used(USER, "cost-" + day) == 149100
     assert db.used(USER, day) == db.used(USER, "refresh-day") == 0

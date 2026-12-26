@@ -1,4 +1,6 @@
+import copy
 import json
+import threading
 import time
 
 import pytest
@@ -261,13 +263,20 @@ def test_google_verifies_signature_without_sending_token_to_google(relay, monkey
 
 
 def fake_firestore_client(monkeypatch):
-    """FirestoreUsage against a tiny stand-in for google.cloud.firestore."""
+    """FirestoreUsage against a tiny stand-in for google.cloud.firestore. As there, transactions count as if one came
+    after the other, and what was read is a copy."""
     import sys
     import types
-    store = {}
+    store, turn = {}, threading.RLock()
+
+    def transactional(f):
+        def run(tx):
+            with turn:
+                return f(tx)
+        return run
 
     class Snap:
-        def __init__(self, d): self._d = d
+        def __init__(self, d): self._d = copy.deepcopy(d)
         exists = property(lambda self: self._d is not None)
         def to_dict(self): return self._d
 
@@ -276,6 +285,12 @@ def fake_firestore_client(monkeypatch):
         def get(self, transaction=None): return Snap(store.get(self.key))
         def set(self, data): store[self.key] = data
         def delete(self): store.pop(self.key, None)
+
+        def create(self, data):
+            from google.api_core.exceptions import AlreadyExists
+            if self.key in store:
+                raise AlreadyExists("there is one")
+            store[self.key] = data
 
     class Tx:
         def set(self, ref, data): store[ref.key] = data
@@ -296,7 +311,7 @@ def fake_firestore_client(monkeypatch):
         def transaction(self): return Tx()
 
     fake = types.ModuleType("google.cloud.firestore")
-    fake.transactional = lambda f: f
+    fake.transactional = transactional
     fake.Client = Client
     monkeypatch.setitem(sys.modules, "google.cloud.firestore", fake)
     monkeypatch.setitem(sys.modules, "google.cloud", types.ModuleType("google.cloud"))
@@ -944,13 +959,14 @@ def test_stripe_webhook_refuses_bad_or_old_signatures(relay, monkeypatch):
 
 
 def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
-    """12-08: a $100 checkout -> Max; a $5 one-off -> 3,000 points that are used only
-    after the month's points are gone. A lower tier cannot displace a paid Max term early."""
+    """12-08: a $100 checkout -> Max; a $5 one-off -> 2,000 points that are used only
+    after the plan's points are gone. A lower tier cannot displace a paid Max term early."""
     import base64
     r, c, _ = relay
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test")
     plans = json.loads(r.env("RELAY_PLANS"))
     plans["max"] = {"points": 20, "per": "month", "models": plans["pro"]["models"]}
+    plans["pro"]["points"] = 40
     monkeypatch.setenv("RELAY_PLANS", json.dumps(plans))
 
     def post(body):
@@ -975,15 +991,15 @@ def test_max_plan_and_credit_packs_through_stripe(relay, monkeypatch):
           "subscription": "sub_9", "status": "paid", "lines": {"data": [
           {"price": {"unit_amount": 1699}, "period": {"start": cutoff, "end": r._month_end(cutoff)}}]}}}})
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"
-    # a $5 pack, then use more than the plan has (pro here: 10 points a month)
+    # a $5 pack, then use more than the plan has (pro here: 40 points a month, 10 a week)
     post({"type": "checkout.session.completed", "data": {"object": {"payment_status": "paid", "id": "cs_4",
         "client_reference_id": ref, "customer": "cus_9", "mode": "payment", "amount_subtotal": 500}}})
-    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    assert c.get("/v1/me", headers=t).json()["credits"] == 2000
     monkeypatch.setattr(r, "forward", lambda m, b: (200, meta(3000)))   # 3 points each on lite
     for _ in range(4):                                                  # 3+3+3, then 1 from the plan + 2 bought
         assert c.post("/v1/step", headers=t, content=json.dumps({"contents": []})).status_code == 200
     me = c.get("/v1/me", headers=t).json()
-    assert me["points_used"] == 10 and me["credits"] == 3000 - 2
+    assert me["points_used"] == 10 and me["credits"] == 2000 - 2
     assert c.get("/v1/me", headers=t).json()["plan"] == "pro"          # credits don't change the plan
 
 
@@ -1032,7 +1048,7 @@ def test_max_to_pro_waits_for_the_end_of_the_paid_period(relay, monkeypatch):
 
 
 def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
-    """12-13: refund a $5 pack in Stripe -> its 3,000 points go (half refund, half the points);
+    """12-13: refund a $5 pack in Stripe -> its 2,000 points go (half refund, half the points);
     the same event again changes nothing; points already used aren't taken below zero."""
     import base64
     r, c, _ = relay
@@ -1047,16 +1063,16 @@ def test_refunding_a_point_pack_takes_its_points_back(relay, monkeypatch):
         return c.post("/v1/stripe/webhook", content=raw, headers=h).json()
     post({"type": "checkout.session.completed", "data": {"object": session}})
     t = auth(r, "pts@x.com")
-    assert c.get("/v1/me", headers=t).json()["credits"] == 3000
+    assert c.get("/v1/me", headers=t).json()["credits"] == 2000
     monkeypatch.setattr(r, "stripe_get", lambda path, params=None:
                         {"data": [session]} if params == {"payment_intent": "pi_p1"} else {})
     refund = lambda back: {"type": "charge.refunded", "data": {"object": {"id": "ch_p1", "payment_intent": "pi_p1",
                                                                             "amount": 500, "amount_refunded": back}}}
     post(refund(250))
-    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1000
     post(refund(250))                                                   # redelivered: nothing more
-    assert c.get("/v1/me", headers=t).json()["credits"] == 1500
-    r.get_usage().charge("pts@x.com", 1000, "credits-used")             # 500 left
+    assert c.get("/v1/me", headers=t).json()["credits"] == 1000
+    r.get_usage().charge("pts@x.com", 700, "credits-used")              # 300 left
     post(refund(500))                                                   # the rest refunded
     assert c.get("/v1/me", headers=t).json()["credits"] == 0
     # a charge that is neither a pack nor a subscription payment: nothing changes
@@ -2713,7 +2729,7 @@ def test_suggestions_free_window_cooldown_and_paid_opt_in(relay, monkeypatch):
     assert update(source="member").json() == {"pairs": pairs, "points": 1}
     period = r.period_key("month")
     assert r.usage.used(user, period) == 1
-    r.usage.charge(user, 8999, period)
+    r.usage.charge(user, 11999, period)
     r.usage.charge(user, 100, "credits-bought")
     now += 14400
     assert update(source="member").status_code == 429
@@ -2756,7 +2772,7 @@ def test_public_search_is_separate_metered_and_has_no_memory_tools(relay, monkey
     assert "private chat" not in str(data)
     grounded.clear()
     assert c.post(url, headers=auth(r), json=req).json()["points"] == 1
-    r.usage.charge(user, 8970, r.period_key("month"))
+    r.usage.charge(user, 11970, r.period_key("month"))
     assert c.post(url, headers=auth(r), json=req).status_code == 429
     assert len(sent) == 1
 
@@ -3017,5 +3033,5 @@ def test_dynamic_web_tariff(relay, monkeypatch, queries, indices, reply, expecte
     assert result["points"] == result["points_used"] == expected
     assert result["pricing"] == "per_query_v1" and result["web_queries"] == expected // 20
     assert result["usd"] >= 0.014
-    r.usage.charge(user, 9000 - expected - 19, r.period_key("month"))
+    r.usage.charge(user, 10000 - expected - 19, r.period_key("month"))
     assert ask().status_code == 429 and len(sent) == 1

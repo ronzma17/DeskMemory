@@ -7,11 +7,11 @@ from datetime import datetime, timezone
 
 LIMIT = 5000
 ONLINE = 120        # the desktop reports every 30 seconds
-FIELDS = ("created", "plan", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
+FIELDS = ("created", "plan", "max_size", "why", "until", "welcomed_at", "gift_until", "billing_cycle",
           "invoice_end", "cancels", "ended", "pending_upgrade.expires", "failed_invoice",
           "next_plan.at", "paid_at", "last_upgrade.at", "stripe_sub", "paid_invoice", "invoice_disputes",
-          "refunded_term", "credit_seed", "credit_carry", "credit_day", "checkout_start", "invoice_start",
-          "active.seen", "presence")
+          "refunded_term", "credit_seed", "credit_carry", "credit_day", "credit_version", "checkout_start",
+          "invoice_start", "active.seen", "presence")
 
 
 def _accounts(u, fields):
@@ -112,6 +112,7 @@ def _member(r, user, a, now):
     access = "max" if admin else "pro" if comped else a["plan"] if paid else "free"
     return dict(**_identity(r, user), created=a.get("created"), gift=a.get("welcomed_at"),
                 giftEnd=a.get("gift_until"), plan=access, stopping=stopping, refunded=refunded,
+                size=(a.get("max_size") or 100) if paid and access == "max" else None,
                 paid=paid, status=status, end=(a.get("invoice_end") or end) if paid else None,
                 cycle=a.get("billing_cycle") if paid and a.get("billing_cycle") in ("month", "year") else None,
                 active=[], points=0, giftUsed=0, bought=0, spent=0, cost=0)

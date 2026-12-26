@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import urllib.request
 
 from deskmemory import __main__ as cli, config, diagnostics, privacy, tray, web
 from tools import beta_desktop as beta
@@ -56,6 +57,13 @@ class BetaTray(unittest.TestCase):
                 self.assertIn(b"DeskMemory BETA / TEST ONLY", page)
                 self.assertIn(b"<html data-beta-tray ", page)
                 self.assertNotIn(b"<html data-beta-window ", page)
+                ui = web.WebUI(cfg).start()
+                try:
+                    for window in ("", "&spare=1"):          # also the one that is made ahead of time
+                        with urllib.request.urlopen(ui.url + window) as answer:
+                            self.assertIn(b"DeskMemory BETA / TEST ONLY", answer.read())
+                finally:
+                    ui.stop()
                 settings = privacy.load_settings(folder)
                 self.assertEqual(settings.ai_relay_url, beta.BETA)
                 self.assertEqual(settings.ai_provider, "relay")
