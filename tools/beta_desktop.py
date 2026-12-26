@@ -91,7 +91,7 @@ def _beta_config(folder, *, persistent=False):
         stack.enter_context(patch.object(tray, "autostart_by_default", lambda *_: False))
         stack.enter_context(patch.object(tray, "open_terminal", no_startup_change))
         stack.enter_context(patch.object(cli, "google_login", test_login))
-        stack.enter_context(patch.object(web, "page_html", lambda path: marked_page(render(path), native=persistent)))
+        stack.enter_context(patch.object(web, "page_html", lambda path, **how: marked_page(render(path, **how), native=persistent)))
         if config.default_data_dir() != folder or (not persistent and any(folder.iterdir())):
             raise RuntimeError("Expected an empty, isolated Beta profile.")
         if persistent:
