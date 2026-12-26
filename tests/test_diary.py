@@ -386,6 +386,19 @@ def test_done_undo_archive_and_three_days(tmp_path, monkeypatch):
     assert diary.all_loops(s)["done"] == []
 
 
+def test_a_to_do_from_long_ago_stays_in_sight_when_it_is_ticked(tmp_path, monkeypatch):
+    now = T("18:00") + 100 * 86400
+    monkeypatch.setattr(time, "time", lambda: now)
+    s = day(tmp_path)
+    diary.update_loop(s, "2026-11-25", "", "add", "", "renew the passport")
+    o = diary.all_loops(s)["open"][0]
+    assert [x["text"] for x in diary.update_loop(s, o["day"], o["id"], "done")["done"]] == ["renew the passport"]
+    listed = lambda days: [x["text"] for x in diary.all_loops(s, now=now + days * 86400)["archived"]]
+    assert listed(4) == listed(59) == ["renew the passport"] and listed(61) == []       # 60 days from when it was done
+    diary.update_loop(s, o["day"], o["id"], "undo")
+    assert [x["text"] for x in diary.all_loops(s)["open"]] == ["renew the passport"]
+
+
 def test_automatic_done_check(tmp_path, monkeypatch):
     monkeypatch.setattr(time, "time", lambda: T("18:00"))
     s = day(tmp_path)

@@ -1086,14 +1086,16 @@ def all_loops(store, now: float | None = None, days_back: int = 60, ai: bool = T
     than 3 days ago, or moved there by hand). ai=False (Settings: "Find to-dos for me" off):
     open items the AI found are left out; yours stay."""
     now = now or time.time()
-    since = datetime.fromtimestamp(now - days_back * 86400).strftime("%Y-%m-%d")
+    old = now - days_back * 86400
+    since = datetime.fromtimestamp(old).strftime("%Y-%m-%d")
     out = {"open": [], "done": [], "archived": []}
     for d in _days_with_loops(store):
         for o in loops(store, d):
             o["day"] = d
             if not ai and o["by"] == "ai" and o["status"] == "open":
                 continue
-            if o["status"] != "open" and d < since:      # 12-10: open ones never get too old
+            # 12-10: open ones never get too old. 12-26: nor does one from long ago that was ticked just now
+            if o["status"] != "open" and d < since and (o["done_at"] or 0) < old:
                 continue
             if o["status"] == "open":
                 out["open"].append(o)
