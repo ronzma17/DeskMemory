@@ -87,3 +87,4 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("Run this check on Windows x64 after building all packages.")
     assemble(ROOT / "dist", __version__)
+    subprocess.run([sys.executable, "-X", "utf8", "tools/ci_rescue_real.py"], cwd=ROOT, timeout=1100)
