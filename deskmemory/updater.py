@@ -107,6 +107,10 @@ def verify_mac(app: Path, team: str) -> None:
                    check=True, timeout=90)
 
 
+# How Windows starts the script below: CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, never DETACHED_PROCESS (0x8).
+# PowerShell needs a console, a hidden one will do. Without any it ends at once and reports nothing. That is what
+# happened in 0.3.2 to 1.0.7: "Install and restart" closed the app, and no version came back.
+APPLY_FLAGS = 0x08000200
 # Pass file names as arguments, never interpolate user paths into executable code.
 APPLY_PS1 = r'''
 param([string]$old, [string]$new, [string]$restart, [int]$parentId, [string]$temporary)
@@ -384,6 +388,15 @@ class Updater:
         return urllib.request.Request(url, headers={"User-Agent": f"DeskMemory/{__version__}",
                                                     "Accept": "application/octet-stream"})
 
+    @staticmethod
+    def _ended(helper) -> bool:
+        """The script waits for this app to close. If it is gone before that, nothing would open the app again."""
+        try:
+            helper.wait(1.5)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+
     def install(self, quit_app, *, restart=True) -> dict:
         """A normal tray exit swaps in the new version without reopening the app."""
         with self.lock:
@@ -411,9 +424,11 @@ class Updater:
                 script.parent.mkdir(parents=True, exist_ok=True)
                 script.write_text(APPLY_PS1, encoding="utf-8-sig")
                 with busy.quiet.lifted():
-                    subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                                      "-File", str(script), *args], creationflags=0x08000208, close_fds=True,
-                                     cwd=script.parent)
+                    helper = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                               "-File", str(script), *args], creationflags=APPLY_FLAGS, close_fds=True,
+                                              cwd=script.parent)
+                if restart and self._ended(helper):       # a blocked script, for example: stay open and say so
+                    raise RuntimeError("the update helper ended early")
             if self._cleanup:
                 self._cleanup.detach()  # the child now owns the stage, even when the tray exits
                 self._cleanup = None

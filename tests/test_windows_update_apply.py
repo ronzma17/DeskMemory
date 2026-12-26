@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+from deskmemory import updater
 from deskmemory.updater import APPLY_PS1
 
 
@@ -64,3 +65,29 @@ def test_quiet_swap_and_rollback(tmp_path, case):
     assert backup.exists() == (case == "existing-backup")
     assert new.exists() == (case not in {"ready", "missing-stage"})
     assert _files(tmp_path) == expected
+
+
+def test_the_app_starts_it_and_it_waits_for_the_app(tmp_path, monkeypatch):
+    """Started by the app itself. The test above starts it another way and passed while no update could be installed."""
+    old = tmp_path / "Desk Memory/program"
+    new = tmp_path / "Local Data/update/9.9.9/DeskMemory"
+    _bundle(old, b"original")
+    _bundle(new, b"replacement")
+    app = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)      # stands in for the open app
+    monkeypatch.setattr(updater, "install_dir", lambda: old)
+    monkeypatch.setattr(updater.Updater, "can_self_update", lambda self: True)
+    monkeypatch.setattr(updater.os, "getpid", lambda: app.pid)
+    started, popen = [], subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: started.append(popen(*a, **k)) or started[-1])
+    u = updater.Updater(tmp_path / "Local Data")
+    u.staged = new
+    u.state["phase"] = "ready"
+    try:
+        assert u.install(None, restart=False)["phase"] == "installing"
+        helper, = started
+        assert not u._ended(helper)
+        assert (old / "DeskMemory.exe").read_bytes() == b"original"
+    finally:
+        app.communicate(b"\n", 20)
+    assert helper.wait(30) == 0
+    assert (old / "DeskMemory.exe").read_bytes() == b"replacement" and not new.exists()

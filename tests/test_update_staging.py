@@ -2,6 +2,8 @@
 import hashlib
 import os
 from pathlib import Path
+import subprocess
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -111,6 +113,33 @@ def test_windows_cross_disk_private_stage(windows, monkeypatch, case):
         assert list(app.parent.glob(".deskmemory-update-*")) == [keep]
     assert (app / "DeskMemory.exe").read_bytes() == b"old"
     assert (keep / "file").read_text() == "keep"
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_windows_closes_only_for_a_helper_that_waits(windows, monkeypatch, waits):
+    """Up to 1.0.7 PowerShell was started without any console and ended at once: the app closed for good."""
+    u, app = windows
+    u.staged = app.parent / "new"
+    u.staged.mkdir()
+    u.state["phase"] = "ready"
+    started, closed = [], threading.Event()
+
+    class Helper:
+        def __init__(self, args, creationflags, **_):
+            started.append(creationflags)
+
+        def wait(self, timeout):
+            if waits:
+                raise subprocess.TimeoutExpired("powershell", timeout)
+            return 1
+
+    monkeypatch.setattr(updater.subprocess, "Popen", Helper)
+    state = u.install(closed.set)
+    hidden, detached = 0x08000000, 0x00000008
+    assert started[0] & hidden and not started[0] & detached
+    assert closed.wait(1.5) == waits
+    assert state["phase"] == ("installing" if waits else "error")
+    assert (app / "DeskMemory.exe").read_bytes() == b"old"
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires a POSIX shell and ownership")
