@@ -196,7 +196,7 @@ def test_library_pins(data):
 
 def test_todo_links_uploaded_image_and_file_without_copying_contents(tmp_path, data):
     api = api_of(tmp_path)
-    api._ai_ok = lambda: False
+    api._ai_ok = lambda *a: False
     stamp = datetime.now()
     picture = api.upload("sample.png", _png(), stamp.timestamp())
     doc = api.upload("brief.txt", b"Example", stamp.timestamp())

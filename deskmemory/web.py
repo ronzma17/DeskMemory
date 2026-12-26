@@ -1080,7 +1080,7 @@ class Api:
         open_terminal("python -m deskmemory recovery")
         return {"ok": True}
 
-    def _ai_ok(self) -> bool:
+    def _ai_ok(self, opening: bool = False) -> bool:
         """May the app use AI right now? (12-08) AI is on and set up, and, through our server,
         the plan includes AI (welcome / Pro; the free plan doesn't). Own key: always.
         Can't reach the server: say yes, and let the server answer (402) if not."""
@@ -1090,8 +1090,8 @@ class Api:
         if st.ai_provider != "relay":
             from . import ask
             return ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
-        m = self.me()
-        if _pending_gift(m) or (m.get("preview") and _pending_gift(self._me_real())):
+        m = self.me(opening=opening)
+        if _pending_gift(m) or (m.get("preview") and _pending_gift(self._me_real(opening=opening))):
             return False
         if m.get("error"):
             return True
@@ -1099,7 +1099,7 @@ class Api:
             return False
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
 
-    def _signin_needed(self) -> bool:
+    def _signin_needed(self, opening: bool = False) -> bool:
         """AI is off only because nobody is signed in (or the sign-in has expired)."""
         st = self._settings()
         if st.ai_provider != "relay":
@@ -1107,7 +1107,7 @@ class Api:
         if not st.ai_enabled:
             from . import ask
             return not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
-        m = self.me()
+        m = self.me(opening=opening)
         return not m.get("signed_in") and not m.get("error")
 
     def _no_ai(self, why: str) -> str:
@@ -1142,9 +1142,9 @@ class Api:
                 "SELECT MIN(ts) FROM captures WHERE app IS NOT ?", (UPLOAD_APP,)).fetchone()
         return first is None or now - first < self.GIFT_FRESH_DAYS * 86400
 
-    def me(self, *, fresh=False) -> dict:
+    def me(self, *, fresh=False, opening=False) -> dict:
         p = self._preview()
-        real = self._me_real(fresh=True) if fresh else self._me_real()
+        real = self._me_real(fresh=fresh, opening=opening)
         if real.get("signed_in") or real.get("has_token"):
             with self.store.lock:
                 if self.store.get_meta("acct:ever") != "1":
@@ -1168,8 +1168,24 @@ class Api:
             self.store.set_meta("dev:preview", "" if state == "off" else state)
         return self.me()
 
-    def _me_real(self, *, fresh=False) -> dict:
-        """Who is signed in, the plan and the models it allows (from the relay)."""
+    def _me_known(self, session: bytes, info: dict | None = None, forget: bool = False) -> dict | None:
+        """What the server said about this account last time, also before DeskMemory was started again."""
+        with self.store.lock:
+            saved = self.store.get_meta("acct:last") or ""
+            text = json.dumps([session.hex(), info]) if info else "" if forget else saved
+            if text != saved:
+                self.store.set_meta("acct:last", text)
+        try:
+            owner, info = json.loads(text)
+        except ValueError:
+            return None
+        return info if owner == session.hex() else None
+
+    def _me_real(self, *, fresh=False, opening=False) -> dict:
+        """Who is signed in, the plan and the models it allows (from the relay).
+        opening (12-25): the window doesn't wait for the server, which can take seconds. It gets the last
+        answer, marked "old", and asks again by itself (catchUp in index.html). The server still decides
+        what the account may do."""
         from . import ask
         s = self._settings()
         base = {"login": self.login_state, "ai_enabled": s.ai_enabled,
@@ -1188,16 +1204,22 @@ class Api:
         cached = self._me
         if not fresh and cached and time.time() - cached[0] < 60 and cached[1] == session:
             info = cached[2]
+        elif opening and not fresh and (info := self._me_known(session)):
+            base["old"] = True
+            if 0 < (info.get("resets_at") or 0) <= time.time():     # those Credits were for a time that is over
+                info = {**info, "points_used": 0, "resets_at": None}
         else:
             try:
                 info = ask.RelayProvider(s.ai_relay_url, token).me()
             except ask.ProviderError as e:
                 if getattr(e, "code", None) == 401:      # the server no longer accepts this sign-in
+                    self._me_known(session, forget=True)
                     return {**base, "signed_in": False, "expired": True}
                 return {**base, "signed_in": False, "error": str(e)}
             if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
                 return {**base, "signed_in": False, "error": "session_changed"}
             self._me = (time.time(), session, info)
+            self._me_known(session, info)
         if isinstance(info.get("apps"), list):
             self._offered = info["apps"]
         allowed = info.get("models") or []
@@ -1273,6 +1295,7 @@ class Api:
         if not mine:
             return
         self._me = None
+        self._me_known(b"", forget=True)
         backup = s.cloud_mode == "convenient"
         with self.store.lock:
             told = self.store.get_meta("signin:over") == mine
@@ -3419,6 +3442,7 @@ class Api:
         if p.exists():
             p.unlink()
         self._me = None
+        self._me_known(b"", forget=True)
         self._signin_settled()
         return {"signed_in": False}
 
@@ -5279,7 +5303,7 @@ class Api:
                 raise ValueError("op")
         return {**self.projects_list(), **({"open": self.project_get(id)} if id else {}), **({"made": made} if made else {})}
 
-    def today(self, d: str) -> dict:
+    def today(self, d: str, opening: bool = False) -> dict:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
         from . import diary
         with self.store.lock:
@@ -5288,7 +5312,7 @@ class Api:
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures ORDER BY 1")]
         stale = bool(s) and f["screens"] > s.get("screens_then", 0) + 20 \
             and time.time() - s.get("made_at", 0) > 1800          # at most every 30 min
-        can_write = self._ai_ok()
+        can_write = self._ai_ok(opening)
         with self.store.lock:
             lp = [o for o in diary.loops(self.store, d) if not o["pending"]]
         if not self._settings().auto_todos:            # "Find to-dos for me" is off
@@ -5301,15 +5325,15 @@ class Api:
         else:
             recording = "paused" if self.recorder.state().get("paused") else "enabled"
         return {"facts": f, "recording": recording, "summary": s, "stale": stale, "days": days, "can_write": can_write,
-                "signin": not can_write and self._signin_needed(), "loops": lp}
+                "signin": not can_write and self._signin_needed(opening), "loops": lp}
 
-    def loops(self) -> dict:
+    def loops(self, opening: bool = False) -> dict:
         from . import diary
         on = self._settings().auto_todos
         with self.store.lock:
             out = diary.all_loops(self.store, ai=on)
             out["check_due"] = on and diary.check_due(self.store) and bool(out["open"])
-        out["can_check"] = on and self._ai_ok()
+        out["can_check"] = on and self._ai_ok(opening)
         out["auto"] = on
         with self.store.lock:
             out["lists"] = diary.get_lists(self.store)
@@ -6022,7 +6046,8 @@ def make_handler(api: Api, token: str, port: int):
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(activity_icons.observe(api.day(d)))
                 if url.path == "/api/today":
-                    return self._json(activity_icons.observe(api.today(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0])))
+                    return self._json(activity_icons.observe(api.today(
+                        qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0], opening="open" in qs)))
                 if url.path == "/api/today/summary":
                     return self._json(api.today_summary(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
@@ -6036,7 +6061,7 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.week_report(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/loops":
-                    return self._json(api.loops())
+                    return self._json(api.loops(opening="open" in qs))
                 if url.path == "/api/events":
                     return self._json(api.events(qs.get("from", [""])[0], qs.get("to", [""])[0], qs.get("q", [""])[0][:100]))
                 if url.path == "/api/loops/when":
@@ -6108,7 +6133,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
-                    return self._json(api.me(fresh=True) if qs.get("fresh") else api.me())
+                    return self._json(api.me(fresh="fresh" in qs, opening="open" in qs))
                 if url.path == "/api/settings":
                     return self._json(api.settings())
                 if url.path == "/api/feedback/usage":
