@@ -36,9 +36,10 @@ class Signal:
 
     @classmethod
     def start(cls, run) -> tuple[Signal, subprocess.Popen]:
-        """The tray's end, and the program that has the other one. `run(name)` starts it."""
+        """The tray's end, and the program that has the other one. `run(name, **more)` starts it; `more` is for Popen."""
         name = "Local\\DeskMemory.Window." + uuid.uuid4().hex
-        return cls(name), run(name)
+        # Windows shows a busy mouse pointer while a program starts. Nobody clicked for this one: STARTF_FORCEOFFFEEDBACK
+        return cls(name), run(name, startupinfo=subprocess.STARTUPINFO(dwFlags=0x80))
 
     def tell(self, what: str) -> None:
         import win32event

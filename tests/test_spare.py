@@ -112,8 +112,9 @@ def desk(monkeypatch, tmp_path, request):
         before_show=Handlers(), loaded=NS(wait=lambda seconds: now.loaded.wait(now.patience or seconds))))
     bridge = NS(_window=window, _mini=NS(saved=None), _placer=placer, _on_ui_thread=lambda work: work() or True)
 
-    def start(url, more, pass_fds=()):
+    def start(url, more, pass_fds=(), startupinfo=None):
         now.programs.append(Program())
+        now.busy_pointer = startupinfo is None or startupinfo.dwFlags != 0x80
         if spare.SPARE_ENV in more:
             assert url == URL
             name = more[spare.SPARE_ENV]
@@ -144,6 +145,7 @@ def desk(monkeypatch, tmp_path, request):
     monkeypatch.setattr(mac_native, "come_forward", lambda ns: ns.Show())
     monkeypatch.setattr(mac_native, "_on_main", on_main)
     monkeypatch.setattr(spare, "sys", NS(platform=request.param))
+    monkeypatch.setattr(subprocess, "STARTUPINFO", lambda **how: NS(**how), raising=False)
     monkeypatch.setattr(now.window, "start", start)
     monkeypatch.setattr(appwindow, "end_now", lambda: now.programs[0].over.set())
     monkeypatch.setattr(appwindow, "only_window", lambda folder: log.append("the only one") or True)
@@ -196,6 +198,7 @@ def test_it_waits_out_of_sight(desk):
     if not desk.mac:
         # pywebview shows a hidden window once, see-through: not in the taskbar, and without taking the keyboard
         assert desk.form.Opacity == 0 and desk.styles[-20] == 0x08000080
+        assert not desk.busy_pointer
         assert desk.engine.MemoryUsageTargetLevel == "little"
     desk.window.prepare(URL)
     assert desk.window.spare is waiting and len(desk.programs) == 1              # one is enough
