@@ -176,6 +176,7 @@ def test_the_first_month_costs_the_same_with_either_price(billing, monkeypatch, 
     coupons = {"coupons/co_former": 800, "coupons/co_new": 1101}
 
     def get(path, params=None):
+        assert b.r._slow_threads.borrowed_tokens == 1         # Stripe is waited for in a thread kept for that
         if path in coupons:
             return {"duration": "once", "amount_off": wrong.get("off", coupons[path]), "currency": "usd", "valid": True}
         return dict(b.get(path), **({"unit_amount": wrong["price"]} if "price" in wrong else {}))

@@ -351,6 +351,30 @@ def test_stripe_is_down(member):
     assert m.ask(1)["credits"] == 2000 and m.stripe.charged == [300]
 
 
+@pytest.mark.parametrize("what", ["a question", "turning it on", "turning it off", "deleting the account"])
+def test_stripe_is_waited_for_in_threads_kept_for_that(member, monkeypatch, what):
+    """However many members wait there, everybody else's requests have threads left. See test_waiting."""
+    m, threads = member, []
+    m.turn(**ASKED)
+    m.stripe.bank = ["never arrived"]
+    m.spend(100)
+    m.ask(10)
+    m.spend(0)
+    m.t += 100
+    m.r.usage.set_account(USER, {**m.account(), "code_ok_at": m.t})
+    monkeypatch.setattr(m.r, "vault", m.r.LocalVault(":memory:"))
+    monkeypatch.setattr(m.r, "_end_membership", lambda *_: 0)
+    get = m.r.stripe_get
+    monkeypatch.setattr(m.r, "stripe_get", lambda *args: threads.append(m.r._slow_threads.borrowed_tokens) or get(*args))
+    if what == "a question":
+        m.ask(10)
+    elif what == "deleting the account":
+        assert m.client.post("/v1/account/delete", headers=auth(m.r), json={"confirm": USER}).json()["deleted"]
+    else:
+        m.turn(**ASKED) if what == "turning it on" else m.turn(on=False)
+    assert threads and all(threads)
+
+
 @pytest.mark.parametrize("outcome,credits,status", [("never arrived", 0, "canceled"), ("reply lost", 2000, "succeeded")])
 def test_turning_it_off_settles_what_was_under_way(member, outcome, credits, status):
     m = member

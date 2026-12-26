@@ -3347,7 +3347,7 @@ async def intro_checkout(request: Request, authorization: str | None = Header(No
         return notice
     user, body = user_of(authorization), await _body(request)
     # Older apps don't say which. They show the former price.
-    return await run_in_threadpool(_intro_checkout, user, "pro20" if body.get("plan") == "pro20" else "pro")
+    return await _aside(_intro_checkout, user, "pro20" if body.get("plan") == "pro20" else "pro")
 
 
 def _intro_checkout(user, plan):
@@ -5380,11 +5380,11 @@ async def credit_reload(request: Request, authorization: str | None = Header(Non
     """Turn automatic reload on, with what the member agreed to in the app, or off."""
     user, body = user_of(authorization), await _body(request)
     if body.get("on") is not True:
-        return await run_in_threadpool(_stop_reload, user)
+        return await _aside(_stop_reload, user)
     if notice := await run_in_threadpool(_paused, "billing"):
         return notice
     try:
-        return await run_in_threadpool(_start_reload, user, body)
+        return await _aside(_start_reload, user, body)
     except _PlanProblem as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail, "need": exc.reason})
 
@@ -5684,7 +5684,7 @@ async def delete_account(request: Request, authorization: str | None = Header(No
         raise HTTPException(403, "confirm with the code from your email first")
     now = time.time()
     if acct.get("reload"):                                  # nothing more may be charged from here on
-        await run_in_threadpool(_stop_reload, user)
+        await _aside(_stop_reload, user)
         acct = u.get_account(user) or {}
     if acct.get("dup_refund_jobs") or acct.get("pending_upgrade") or (acct.get("reload") or {}).get("job"):
         raise HTTPException(409, "Wait until the pending payment or refund has been resolved")
@@ -6520,7 +6520,7 @@ async def step(request: Request, authorization: str | None = Header(None),
         floor = get_usage().used(user, _pause_floor(online, period))
         minimum = max(floor, web_min if online else 1)
         if max(0, plan["points"] - used_now) < minimum:
-            if _points_left(user, plan) < minimum and not await run_in_threadpool(_reload, user, plan, minimum):
+            if _points_left(user, plan) < minimum and not await _aside(_reload, user, plan, minimum):
                 if not online and not floor and not body.get("allow_pause"):
                     raise HTTPException(429, _over(plan["points"] - plan.get("points_back", 0), period))
                 return _insufficient(online, minimum)
