@@ -49,6 +49,11 @@ the app. Only remember the gist? Ask AI in plain words.
 - **Bring in what you already have.** On a Mac, your reminders and calendar with
   one click. On any computer, what ChatGPT, Claude or Gemini remember about you.
   The originals stay as they are.
+- **Connect your email and GitHub.** "What day did my landlord say the rent is
+  due?" AI looks in the accounts you connected, such as Gmail, Outlook or GitHub.
+  It can only read.
+- **Projects.** Keep the chats, files and instructions for one thing together.
+  The main chat can give work to several chats at once.
 
 ## Privacy
 
@@ -99,6 +104,13 @@ the app. Only remember the gist? Ask AI in plain words.
   it. With Max, the AI also notes lasting facts from your chats and can look
   into earlier ones. See, change, delete or turn it off in
   **Settings → General → AI memory**.
+- **Connections.** DeskMemory reads nothing from your email or GitHub unless you
+  connect them in **Settings → Connections**. After that, it looks there only when
+  you ask something and the AI decides it needs to. Your computer asks the service
+  directly, and the matching text goes with your question to the model provider.
+  Daily summaries, to-dos and AI memory don't use these accounts. Sign-ins are
+  encrypted on your computer and stay out of backups. The AI can only read. It
+  can't send, change or delete anything there.
 - **Optional online features.** Ask and Chats work independently of background
   AI access. A regular AI question can share its text, recent messages,
   relevant records and selected attachment text with the model provider.
@@ -132,7 +144,9 @@ PC" the first time. Click **More info → Run anyway**.
 **macOS 14 or later, Apple silicon:**
 [download for Mac](https://mydeskmemory.com/#download).
 
-Installed copies update themselves from the app (Settings → What's new).
+Installed copies update themselves from the app (Settings → What's new). If
+yours is version 1.0.7 or older, download the new one here and install it once.
+Your records stay.
 
 ## Plans
 
@@ -225,3 +239,6 @@ Releases are built by GitHub Actions when a version tag is pushed.
 ## License
 
 [MIT](LICENSE). Questions or feedback: [support@mydeskmemory.com](mailto:support@mydeskmemory.com).
+
+The names and logos of other services belong to their owners. DeskMemory isn't
+affiliated with them.
