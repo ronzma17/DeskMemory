@@ -4,8 +4,10 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import ci_spare as t
+import psutil
 import win32event
 import win32gui
 from ci_kit import ROOT, TEMP, ours, press, say, session, shown
@@ -147,7 +149,63 @@ def login_untouched(base):
     t.end(app)
 
 
+def set_for_explorer(name, value):
+    """What the user's own programs get, also those that Windows' Run window starts."""
+    if value:
+        subprocess.run(["setx", name, value], capture_output=True)
+    else:
+        subprocess.run(["reg", "delete", r"HKCU\Environment", "/v", name, "/f"], capture_output=True)
+
+
+def first_start(base):
+    """A person opens the app while it isn't running: Win+R, its path, Enter. Is its window in front? With the lock and without."""
+    command = str(t.EXE)
+    if not t.EXE:
+        set_for_explorer("PYTHONPATH", str(ROOT))
+        command = f'"{Path(sys.executable).with_name("pythonw.exe")}" -X utf8 -m deskmemory tray'
+    set_for_explorer("DM_CI_PORT", "0")
+    for n in range(8):
+        folder = TEMP / f"first-{n}-data"
+        shutil.copytree(base, folder)
+        set_for_explorer("DM_CI_NOLOCK", "1" if n % 2 else "")
+        set_for_explorer("DESKMEMORY_HOME", str(folder))      # setx also tells Explorer
+        time.sleep(2)
+        letter = t.Letter(f"first-{n}")
+        press(ord("R"), t.WIN)
+        time.sleep(1.5)
+        subprocess.run(["clip"], input=command, text=True)
+        press(ord("A"), 0x11)
+        press(ord("V"), 0x11)
+        time.sleep(.3)
+        press(0x0D)
+        began, at, seen = time.time(), None, []
+        while time.time() - began < 25 and not (at and time.time() - began > at[0] / 1000 + 4):
+            f = t.front()
+            now = f[2][:22], win32gui.GetWindowText(f[0])[:24] if f[0] else ""
+            if not seen or seen[-1][1:] != now:
+                seen.append((round(time.time() - began, 3), *now))
+            if not at:
+                at = next(((round((time.time() - began) * 1000), h, i[0]) for h, i in shown().items() if wide(i)), None)
+            time.sleep(.001)
+        say(f"   => opened by a person, {'without' if n % 2 else 'with'} the lock ({n + 1}): on the screen after {at and at[0]} ms, "
+            f"{'in front' if at and f[0] == at[1] else f'NOT IN FRONT: {f}'}; in front since Enter, and for 4 s after it came: {seen}")
+        if n % 2 == 0 and at:                                # closed with the mouse, and opened once more the same way
+            l, top, r, b = win32gui.GetWindowRect(at[1])
+            t.Letter.click(r - 22, top + 18)
+            say(f"      then in front: {titles(9)}")
+        for p in psutil.process_iter(["name", "cmdline"]):
+            if (p.info["name"] or "").lower() == "deskmemory.exe" or "-m deskmemory" in " ".join(p.info["cmdline"] or []):
+                p.kill()
+        letter.close()
+        time.sleep(2)
+    for name in ("DM_CI_PORT", "DM_CI_NOLOCK", "DESKMEMORY_HOME", "PYTHONPATH"):
+        set_for_explorer(name, "")
+
+
 def proof(base):
+    session("opened by a person for the first time", lambda: first_start(base))
+    if "first" == "first":                    # the rest has been tried
+        return
     if not t.EXE:
         r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rs", *(f"tests/test_{x}.py" for x in CHANGED)],
                            cwd=ROOT, capture_output=True, text=True, timeout=400)

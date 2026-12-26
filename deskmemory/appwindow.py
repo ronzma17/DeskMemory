@@ -136,6 +136,8 @@ def front_stays(on: bool) -> None:
     still hidden (12-26). Between front_stays(True) and front_stays(False) no program can, so keep it short. A click or
     the Alt key ends it as well."""
     import ctypes
+    if os.environ.get("DM_CI_NOLOCK"):                        # temporary, on this branch only
+        return
     # Refused when this program couldn't come to the front anyway, for example while somebody is typing. Just as good
     ctypes.windll.user32.LockSetForegroundWindow(1 if on else 2)         # LSFW_LOCK, LSFW_UNLOCK
 
