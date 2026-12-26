@@ -1,7 +1,10 @@
 """The real desktop update page, with synthetic tray responses and no external downloads."""
 import pytest
 
-from test_phone_ui import browser  # noqa: F401
+playwright = pytest.importorskip("playwright.sync_api")
+from test_phone_ui import browser  # noqa: E402,F401
+
+see = playwright.expect
 
 
 @pytest.fixture
@@ -44,6 +47,7 @@ def updates(browser, tmp_path):
                 if(url==="/api/update/start" || url==="/api/update/install")
                     return Response.json(testProgress={phase:url.endsWith("start")?"downloading":"installing",
                                                         version:"1.0.1",done:5,total:10});
+                if (window.holdUpdate) await new Promise(r=>window.resumeUpdate=r);
                 return Response.json(testRelease);
             }
             return new Promise(()=>{});
@@ -188,3 +192,123 @@ def test_update_that_arrives_during_signin_is_not_marked_seen(updates):
     p.evaluate("() => {me={signed_in:true,user:'fixture'};return leaveAuth();}")
     p.wait_for_selector("#updToast")
     assert p.evaluate("updWrites.filter(x=>x==='upd_toast').length") == 1
+
+
+# ---- what a press on "Check for updates" says ------------------------------------------------------
+WORDS = {
+    "en": ("Checking", "Looking for a newer version…", "The connection is slow. Waiting for GitHub, 20 seconds at most.",
+           "✓ You have the latest version.", "Last checked: just now", "No update for this computer yet.", "Check for updates"),
+    "zh-Hans": ("正在检查", "正在查看有没有新版本…", "网络有点慢，还在等 GitHub 回应，最多等 20 秒。",
+                "✓ 已经是最新版本。", "上次检查：刚刚", "暂时没有适合这台电脑的更新。", "检查更新"),
+    "zh-Hant": ("正在檢查", "正在查看有沒有新版本…", "網路有點慢，還在等 GitHub 回應，最多等 20 秒。",
+                "✓ 已經是最新版本。", "上次檢查：剛剛", "暫時沒有適合這台電腦的更新。", "檢查更新"),
+}
+
+
+@pytest.fixture
+def newest(updates):
+    """This computer has the newest version already."""
+    updates.evaluate("() => { Object.assign(testRelease, {newer:false, latest:'0.3.2', notes:'', at:Date.now()/1000}); }")
+    updates.clock.install()
+    return updates
+
+
+def let_go(p):
+    p.wait_for_function("() => typeof resumeUpdate==='function'")
+    p.evaluate("() => { holdUpdate=false; resumeUpdate(); }")
+
+
+@pytest.mark.parametrize("lang", WORDS)
+def test_a_check_says_what_it_does_and_when_it_was(newest, lang):
+    p = newest
+    checking, looking, slow, latest, now, none, check = WORDS[lang]
+    result, button = p.locator("#updRes"), p.locator("#updGo")
+    p.evaluate("lang => { LANG=lang; applyLang(); openSettings('upd'); }", lang)
+    see(result).to_contain_text(latest)
+    see(result).to_contain_text(now)
+    p.evaluate("() => { holdUpdate=true; }")
+    button.click()
+    see(result).to_have_text(looking)
+    see(button).to_be_disabled()
+    see(button).to_contain_text(checking)
+    p.clock.fast_forward(4000)
+    see(result).to_have_text(slow)
+    let_go(p)
+    see(result).to_contain_text(latest)
+    see(result).to_contain_text(now)
+    see(button).to_be_enabled()
+    see(button).to_have_text(check)
+    p.evaluate("() => { testRelease.latest=''; }")               # a release, but nothing in it for this computer
+    button.click()
+    see(result).to_contain_text(none)
+
+
+def test_a_quick_answer_can_still_be_seen(newest):
+    p = newest
+    p.evaluate("openSettings('upd')")
+    result = p.locator("#updRes")
+    see(result).to_contain_text("已经是最新版本")
+    p.clock.pause_at(p.evaluate("Date.now()") + 1000)
+    p.click("#updGo")
+    see(result).to_have_text("正在查看有没有新版本…")
+    p.clock.run_for(600)
+    see(result).to_have_text("正在查看有没有新版本…")
+    p.clock.run_for(150)
+    see(result).to_contain_text("已经是最新版本")
+    see(p.locator("#updGo")).to_be_enabled()
+
+
+def test_a_check_gives_up_after_20_seconds(newest):
+    p = newest
+    p.evaluate("openSettings('upd')")
+    result, button = p.locator("#updRes"), p.locator("#updGo")
+    see(result).to_contain_text("已经是最新版本")
+    p.evaluate("() => { holdUpdate=true; }")
+    button.click()
+    p.clock.fast_forward(20000)
+    see(result).to_contain_text("GitHub")
+    see(result.locator(".meta")).not_to_contain_text("正在查看")
+    see(button).to_be_enabled()
+    see(button).to_have_text("检查更新")
+    let_go(p)                                                    # late, but still an answer
+    see(result).to_contain_text("已经是最新版本")
+
+
+def test_a_press_during_the_pages_own_check_is_not_lost(newest):
+    p = newest
+    p.evaluate("() => { holdUpdate=true; openSettings('upd'); }")
+    p.wait_for_function("() => updCalls.includes('/api/update')")
+    p.click("#updGo")
+    see(p.locator("#updRes")).to_have_text("正在查看有没有新版本…")
+    let_go(p)
+    see(p.locator("#updRes")).to_contain_text("已经是最新版本")
+    see(p.locator("#updGo")).to_be_enabled()
+    assert [x for x in p.evaluate("updCalls") if "progress" not in x] == ["/api/update", "/api/update?force=1"]
+
+
+def test_a_known_update_stays_in_view_while_checking(updates):
+    p = updates
+    p.evaluate("() => { updFlags.upd_download='0'; openSettings('upd'); }")
+    see(p.locator("#updOne")).to_have_text("下载更新")
+    p.evaluate("() => { holdUpdate=true; }")
+    p.click("#updGo")
+    see(p.locator("#updGo")).to_be_disabled()
+    see(p.locator("#updOne")).to_have_text("下载更新")
+    let_go(p)
+    see(p.locator("#updGo")).to_be_enabled()
+    see(p.locator("#updOne")).to_have_text("下载更新")
+
+
+def test_nothing_is_said_when_nobody_asked(newest):
+    p = newest
+    p.evaluate("() => { updFlags.upd_auto='0'; openSettings('upd'); }")
+    p.wait_for_function("() => updInfo?.off")
+    see(p.locator("#updRes")).to_be_empty()
+
+
+def test_just_now_does_not_stay_for_hours(newest):
+    p = newest
+    p.evaluate("openSettings('upd')")
+    see(p.locator("#updRes")).to_contain_text("上次检查：刚刚")
+    p.clock.fast_forward("05:00")
+    see(p.locator("#updRes")).to_contain_text("上次检查：5 分钟前")
