@@ -58,7 +58,10 @@ class App(one.App):
 
 def front():
     h = win32gui.GetForegroundWindow()
-    return (h, win32process.GetWindowThreadProcessId(h)[1], win32gui.GetClassName(h)) if h else (0, 0, "")
+    try:
+        return (h, win32process.GetWindowThreadProcessId(h)[1], win32gui.GetClassName(h)) if h else (0, 0, "")
+    except win32gui.error:                    # gone in this very moment
+        return 0, 0, ""
 
 
 def ready(app, seconds=25):

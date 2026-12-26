@@ -24,7 +24,7 @@ def titles(seconds, began=None, stop=lambda: False):
         f = t.front()
         if f != last:
             last = f
-            seen.append((round(time.time() - began, 3), f[2][:22], win32gui.GetWindowText(f[0])[:24] if f[0] else ""))
+            seen.append((round(time.time() - began, 3), f[2][:22], win32gui.GetWindowText(f[0])[:24] if f[0] and win32gui.IsWindow(f[0]) else ""))
         time.sleep(.001)
     return seen
 
@@ -228,10 +228,9 @@ def first_start(base, rounds=5):
 
 
 def proof(base):
-    if not t.EXE:
-        import ci_ways
-        session("a waiting window alone, without the app", ci_ways.compare)
-    if "alone" == "alone":                    # the rest has been tried
+    import ci_life
+    ci_life.life(base)
+    if "life" == "life":                    # the rest has been tried
         return
     ways(base)
     session("opened by a person for the first time", lambda: first_start(base))

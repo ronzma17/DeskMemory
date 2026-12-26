@@ -1019,6 +1019,10 @@ def front_stays():
     """No program can take the keyboard from the one in front meanwhile. Windows lets one that has just started do it,
     even with a hidden window (12-26). Keep it short: a program that somebody opens just then would stay behind."""
     import ctypes
+    import os
+    if os.environ.get("DM_CI_NOLOCK"):
+        yield
+        return
     lock = ctypes.windll.user32.LockSetForegroundWindow
     began = time.perf_counter()
     said = lock(1)                                   # LSFW_LOCK. Refused when this program couldn't come to the front anyway

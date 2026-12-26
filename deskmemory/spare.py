@@ -222,7 +222,7 @@ class Waiting:
         from ctypes import wintypes
         import win32gui
         from webview.platforms.winforms import BrowserView
-        way = os.environ.get("DM_CI_WAY", "style")
+        way = os.environ.get("DM_CI_WAY", "none")
         build = BrowserView.BrowserForm.__init__
         u, began = ctypes.WinDLL("user32"), time.perf_counter()
         note = self.note = lambda what, form: print(f"[ci] {way} {what}: {(time.perf_counter() - began) * 1000:.0f} ms, in front: "
