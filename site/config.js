@@ -3,7 +3,7 @@ window.DM_CONFIG = {
   download: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.8/DeskMemory-Setup.exe",
   beta: false,
   // Set only when the Mac build is available for public download.
-  macDownload: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.3/DeskMemory-1.0.3-macos-arm64.dmg", // Apple silicon
+  macDownload: "https://github.com/ronzma17/DeskMemory/releases/download/v1.0.8/DeskMemory-1.0.8-macos-arm64.dmg", // Apple silicon
   macIntelDownload: "",
   // Enable only after public listing verification. Private audiences cannot use this link.
   storePublic: false,
