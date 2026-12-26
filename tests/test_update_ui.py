@@ -404,3 +404,45 @@ def test_the_dot_for_records_from_another_computer_goes_out_once_seen(updates, l
     dot(p).to_have_count(0)
     arrives("two")
     dot(p).to_have_count(1)
+
+
+# ---- a long list in the pop-up: it scrolls by itself, the title and the buttons stay in the window -----
+WINDOWS = [(1200, 820, "m"), (1200, 648, "m"), (1200, 648, "xl"), (420, 520, "m")]    # usual, a laptop at 150%, large text, smallest
+
+
+def read_to_the_end(p, title, scroller, last, buttons):
+    """The last line is out of view at first. The mouse wheel gets there."""
+    def fixed_parts_in_view():
+        for part in (title, *buttons):
+            see(p.locator(part)).to_be_in_viewport(ratio=.95)
+
+    fixed_parts_in_view()
+    see(p.locator(last)).not_to_be_in_viewport()
+    p.locator(scroller).hover()
+    p.mouse.wheel(0, 9000)
+    see(p.locator(last)).to_be_in_viewport(ratio=.95)
+    fixed_parts_in_view()
+
+
+@pytest.mark.parametrize("width,height,font", WINDOWS)
+@pytest.mark.parametrize("lang", WORDS)
+def test_long_update_notes_can_be_read_to_the_end(updates, lang, width, height, font):
+    p = updates
+    p.set_viewport_size({"width": width, "height": height})
+    line = "A longer sentence about something new in this version, in two or three lines. " if lang == "en" else "这一版新增的一项功能，说明写得比较长，会占两三行，用来看弹窗够不够高。"
+    p.evaluate("""([lang, font, items]) => {
+        LANG=lang; applyLang(); applyFont(font);
+        showWhatsNew({version:"1.0.1", entries:[{version:"1.0.1", date:"2026-12-21", items:{[lang]:items}}]});
+    }""", [lang, font, [f"{n}. {line}" for n in range(1, 19)]])
+    see(p.locator("#modalBody li")).to_have_count(18)
+    read_to_the_end(p, "#modalBody .wnT", "#modalBody .vlist", "#modalBody li >> nth=-1", ("#wnMore", "#wnOk"))
+    p.click("#wnOk")
+    see(p.locator("#modal")).to_be_hidden()
+
+
+def test_short_update_notes_need_no_scrolling(updates):
+    p = updates
+    p.evaluate("""() => showWhatsNew({version:"1.0.1", entries:[{version:"1.0.1", date:"2026-12-21", items:{en:["One change.", "Another one."]}}]})""")
+    see(p.locator("#modalBody li").last).to_be_in_viewport(ratio=.95)
+    assert p.locator("#modalBody .vlist").evaluate("e => e.scrollHeight <= e.clientHeight")
+    assert p.locator("#modalBody").bounding_box()["height"] < 300
