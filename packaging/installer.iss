@@ -27,7 +27,8 @@ OutputDir=..\dist
 OutputBaseFilename=DeskMemory-{#AppVersion}-windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes
-CloseApplications=yes
+; 12-26: a running DeskMemory is closed. "yes" only asks it to, and the tray program doesn't answer: Setup stopped with an error
+CloseApplications=force
 RestartApplications=no
 AllowNetworkDrive=no
 UsePreviousTasks=yes
@@ -36,9 +37,9 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "zh"; MessagesFile: "lang\ChineseSimplified.isl"
 Name: "zht"; MessagesFile: "lang\ChineseTraditional.isl"
 [Messages]
-en.WelcomeLabel2=Find what you saw on your screen. DeskMemory saves your screen history encrypted on this PC. Optional AI and cloud features may send data off this device.%n%nClose DeskMemory before continuing.
-zh.WelcomeLabel2=找回你在屏幕上看过的内容。屏幕记忆加密保存在这台电脑上。使用可选的 AI 或云备份功能时，部分数据会发送到设备外。%n%n请先退出正在运行的 DeskMemory。
-zht.WelcomeLabel2=找回你在螢幕上看過的內容。螢幕記憶加密保存在這台電腦上。使用可選的 AI 或雲端備份功能時，部分資料會傳送到裝置外。%n%n請先結束正在執行的 DeskMemory。
+en.WelcomeLabel2=Find what you saw on your screen. DeskMemory saves your screen history encrypted on this PC. Optional AI and cloud features may send data off this device.%n%nIf DeskMemory is running, Setup will close it.
+zh.WelcomeLabel2=找回你在屏幕上看过的内容。屏幕记忆加密保存在这台电脑上。使用可选的 AI 或云备份功能时，部分数据会发送到设备外。%n%n如果 DeskMemory 正在运行，安装时会自动关闭。
+zht.WelcomeLabel2=找回你在螢幕上看過的內容。螢幕記憶加密保存在這台電腦上。使用可選的 AI 或雲端備份功能時，部分資料會傳送到裝置外。%n%n如果 DeskMemory 正在執行，安裝時會自動關閉。
 [CustomMessages]
 en.Desktop=Create a desktop shortcut
 zh.Desktop=创建桌面快捷方式
