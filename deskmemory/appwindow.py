@@ -842,6 +842,8 @@ def show_windows(data_dir: Path, icon: str | None) -> None:
         EdgeChrome.clear_user_data = lambda self: self.webview.Dispose()
     except ImportError:
         pass
+    if os.environ.get("DM_CI_PORT"):                          # temporary, on this branch only: a look inside the pages
+        webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["DM_CI_PORT"])
     # private_mode: WebView2 keeps no cache on disk, so decrypted screenshots
     # never end up as plain files in its folder.
     webview.start(gui="edgechromium", private_mode=True, icon=icon, storage_path=str(browser_folder(data_dir)))

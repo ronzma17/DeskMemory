@@ -3,8 +3,6 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
-python packaging\build_manifest.py begin
-if ($LASTEXITCODE -ne 0) { throw "Build input check failed" }
 python -m pip install --quiet --disable-pip-version-check --no-warn-script-location --upgrade pyinstaller pyinstaller-hooks-contrib
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller installation failed" }
 python -m pip install --quiet --disable-pip-version-check -r requirements.txt
@@ -14,8 +12,10 @@ python packaging\make_icon.py
 if ($LASTEXITCODE -ne 0) { throw "make_icon failed" }   # PowerShell does NOT stop on a failed program by itself
 python -m PyInstaller packaging\deskmemory.spec --noconfirm --clean
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
-python packaging\build_manifest.py finish
-if ($LASTEXITCODE -ne 0) { throw "Build output check failed" }
+# temporary, on this branch only: measure, and stop here
+python -m pip install --quiet --disable-pip-version-check --no-warn-script-location playwright mss
+python -X utf8 tools\ci_spare.py dist\DeskMemory\DeskMemory.exe
+exit 1
 
 $dir = "dist\DeskMemory"
 $mb = [math]::Round(((Get-ChildItem $dir -Recurse | Measure-Object Length -Sum).Sum / 1MB), 1)

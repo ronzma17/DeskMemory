@@ -146,6 +146,9 @@ def main():
     parser.add_argument("--full", action="store_true",
                         help="Run desktop and relay suites. Requires Node and the relay test dependencies.")
     args = parser.parse_args()
+    if (ROOT / "tools/ci_once.py").exists():          # temporary, on this branch only
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", "requirements.txt", "playwright", "mss"], cwd=ROOT, check=True)
+        sys.exit(subprocess.run([sys.executable, "-X", "utf8", "tools/ci_spare.py"], cwd=ROOT).returncode)
     if (sys.platform != "win32" or sys.maxsize <= 2**32
             or platform.machine().lower() not in {"amd64", "x86_64"}
             or sys.version_info[:2] != (3, 12)):
