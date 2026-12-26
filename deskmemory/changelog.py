@@ -433,7 +433,9 @@ def release_asset(rel: dict) -> dict:
         if name not in assets:
             continue
         base = f"{REPO_URL}/releases/download/{tag}/"
-        sums = name + ".sha256" if mac and name + ".sha256" in assets else "SHA256SUMS.txt"
+        # On Windows, 0.3.2 to 1.0.7 only know SHA256SUMS.txt. They can't install an update by themselves
+        # (updater.APPLY_FLAGS), so since 1.0.8 a release has no file of that name: they offer the installer instead.
+        sums = name + ".sha256" if name + ".sha256" in assets else "SHA256SUMS.txt"
         if assets[name].get("browser_download_url") != base + name:
             continue
         result = {"dmg_url" if mac else "zip_url": base + name, "zip_size": assets[name].get("size") or 0}

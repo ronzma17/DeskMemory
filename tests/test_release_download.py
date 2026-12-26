@@ -1,5 +1,6 @@
 import hashlib
 import io
+import urllib.error
 
 import pytest
 
@@ -19,12 +20,19 @@ def test_only_enable_verified_download(monkeypatch, tmp_path, platform):
         names = [f"DeskMemory-8.1.2-macos-{platform}.dmg"]
     payload = b"checked"
     sums = "".join(f"{hashlib.sha256(payload).hexdigest()}  {name}\n" for name in names)
+    old_name = platform == "windows"           # 1.0.7 and earlier would close for good, see docs/RELEASE.md
     def fake_fetch(url, timeout):
+        if url.endswith("/SHA256SUMS.txt") and not old_name:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
         if url.endswith((".txt", ".sha256")):
             return io.BytesIO(sums.encode())
         assert url.rsplit("/", 1)[1] in names
         return io.BytesIO(payload)
     monkeypatch.setattr(downloads.urllib.request, "urlopen", fake_fetch)
+    if old_name:
+        with pytest.raises(ValueError, match="Take SHA256SUMS.txt off the release"):
+            downloads.main()
+        old_name = False
     payload = b"corrupt"
     with pytest.raises(ValueError, match="Checksum mismatch"):
         downloads.main()

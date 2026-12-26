@@ -43,8 +43,9 @@ def test_zip_payload_and_checksums(dist, monkeypatch):
         assert len(archive.namelist()) == 4
     sums = (dist / "SHA256SUMS.txt").read_text()
     assert len(sums.splitlines()) == 4
+    assert (dist / "DeskMemory-1.0.0-windows-x64.zip.sha256").read_text() == sums        # the one to publish
     for path in dist.iterdir():
-        if path.is_file() and path.suffix != ".txt":
+        if path.is_file() and path.suffix not in (".txt", ".sha256"):
             assert expected_sum(sums, path.name) == sha256_of(path)
 
 

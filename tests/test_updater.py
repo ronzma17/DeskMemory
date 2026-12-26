@@ -27,7 +27,7 @@ class Resp(io.BytesIO):
 def serve(monkeypatch, zip_bytes, sums_text):
     def urlopen(req, timeout=0):
         url = req.full_url if hasattr(req, "full_url") else req
-        return Resp(sums_text.encode() if url.endswith("SHA256SUMS.txt") else zip_bytes)
+        return Resp(sums_text.encode() if url.endswith(("SHA256SUMS.txt", ".sha256")) else zip_bytes)
     monkeypatch.setattr(updater.urllib.request, "urlopen", urlopen)
 
 
@@ -43,11 +43,12 @@ def wait(u):
     return u.snapshot()
 
 
-def test_downloads_checks_and_unpacks(tmp_path, monkeypatch):
+@pytest.mark.parametrize("sums", [INFO["sums_url"], INFO["zip_url"] + ".sha256"])
+def test_downloads_checks_and_unpacks(tmp_path, monkeypatch, sums):
     z = make_zip({"DeskMemory/DeskMemory.exe": b"new", "DeskMemory/_internal/a.dll": b"x"})
     serve(monkeypatch, z, f"{hashlib.sha256(z).hexdigest()}  DeskMemory-9.9.9-windows-x64.zip\n")
     u = updater.Updater(tmp_path)
-    u.start(INFO)
+    u.start({**INFO, "sums_url": sums})
     st = wait(u)
     assert st["phase"] == "ready" and st["done"] == st["total"] == len(z)
     assert (u.staged / "DeskMemory.exe").read_bytes() == b"new"
@@ -117,6 +118,10 @@ def test_release_routes_are_isolated(monkeypatch):
     assert not c.release_asset(both)
     monkeypatch.setattr(c.sys, "platform", "win32")
     assert c.release_asset(both)["zip_url"].endswith(win)
+    assert c.release_asset(both)["sums_url"].endswith("/SHA256SUMS.txt")
+    for names in ([win, win + ".sha256"], [win, "SHA256SUMS.txt", win + ".sha256"]):      # since 1.0.8
+        assert c.release_asset(release(*names))["sums_url"].endswith(win + ".sha256")
+    assert "sums_url" not in c.release_asset(release(win))
     assert not c.release_asset(release(dmg))
 
 

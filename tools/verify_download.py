@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -18,13 +19,27 @@ def validate(url, expected):
         raise ValueError("Checksum mismatch for " + url)
 
 
+def published(url):
+    try:
+        with urllib.request.urlopen(url, timeout=30):
+            return True
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return False
+        raise
+
+
 def verify(platform, version):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise ValueError("Use a stable x.y.z version")
     base = f"{RELEASES}/v{version}/"
     if platform == "windows":
         names = ["DeskMemory-Setup.exe", f"DeskMemory-{version}-windows-x64.zip", f"DeskMemory-{version}.msix"]
-        manifest = "SHA256SUMS.txt"
+        manifest = names[1] + ".sha256"
+        # Up to 1.0.7 an update that finds this file closes the app and never opens it again.
+        # Without it, those versions offer the installer. See release_asset in deskmemory/changelog.py.
+        if published(base + "SHA256SUMS.txt"):
+            raise ValueError("Take SHA256SUMS.txt off the release")
     else:
         names = [f"DeskMemory-{version}-macos-{platform}.dmg"]
         manifest = names[0] + ".sha256"

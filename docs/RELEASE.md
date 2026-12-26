@@ -28,7 +28,10 @@ python -X utf8 -m tools.check_windows_bundle
 The final command recreates the updater ZIP, compares its unpacked contents with
 the build and runs both packaged executables against a disposable profile. It
 checks encrypted storage and search, compares the two Setup copies and writes
-`dist/SHA256SUMS.txt`. Keep the hashes from the exact build under test.
+`dist/SHA256SUMS.txt`, and the same list as `dist/DeskMemory-<version>-windows-x64.zip.sha256`.
+Keep the hashes from the exact build under test. Publish only the second file. On Windows, 0.3.2 to
+1.0.7 can't install an update by themselves: they close and never open again. They look for
+`SHA256SUMS.txt`, and without it they offer the installer.
 
 To test billing, use a matching Beta revision and run the preflight again with `--beta`.
 It checks sandbox configuration before opening the browser. This does not verify payment
@@ -58,7 +61,7 @@ This tests the unpacked app. Also test the Store-signed installation before a pu
 
 1. On Windows use the personal GitHub account and a clean main checkout. Run the tests and check that pyproject.toml, deskmemory/__init__.py and the top changelog entry agree. Fetch tags and confirm the release tag is new.
 2. Push the reviewed commit as the version tag. For example, after updating main, run `git push origin HEAD:refs/tags/v0.3.0`. This starts the existing Windows workflow and publishes a public GitHub release. Do not move a published tag.
-3. Check Actions → release. Test the new Setup on a clean machine and upgrade a previous installation. Verify recording, search, encrypted data, updates and uninstall. Run `python tools/verify_download.py windows 0.3.0` to verify the public installer, updater ZIP and MSIX against SHA256SUMS.txt. Review and push only site/config.js to change the website download.
+3. Check Actions → release. Test the new Setup on a clean machine and upgrade a previous installation. Verify recording, search, encrypted data, updates and uninstall. Run `python tools/verify_download.py windows 0.3.0` to verify the public installer, updater ZIP and MSIX against the ZIP's .sha256 file. Review and push only site/config.js to change the website download.
 4. In Partner Center → DeskMemory App → new submission, upload the matching `DeskMemory-<version>.msix` from the release. Use the stable package only. Confirm product identity and a version higher than the previous submission. The package may declare only `runFullTrust`. Publish the website version first: both versions have to know `%USERPROFILE%\DeskMemory Data`, where the Store version starts a new memory. Uninstalling keeps that folder, so the listing says where it is and how to remove it. Start with a private audience. Check availability, properties, age ratings, listing, privacy URL, screenshots and reviewer instructions for full-trust access, capture controls and optional AI. Verify Store install, upgrade and uninstall separately. Never publish an unsigned MSIX as the website's Store button.
 5. Once public, verify https://apps.microsoft.com/detail/9ND8D8X546VZ while signed out. Set storePublic to true in site/config.js, check the link and push. Each new Store version needs its own submission.
 
@@ -84,7 +87,7 @@ bash packaging/macos/build.sh --release
 
 The signing identity is public in the app signature. Review it before distribution. Build separately for arm64 and x86_64 with matching Python. The release script submits the app and DMG to Apple, staples both tickets and produces a matching checksum. Test the downloaded DMG on a separate Mac, including first launch from Applications, screen permission, recording, keychain access, screenshot, clipboard and an upgrade from a signed installation.
 
-Upload only the tested DMG and its .dmg.sha256 alongside the existing Windows assets on the matching GitHub release. Keep SHA256SUMS.txt unchanged. Run `python tools/verify_download.py arm64 0.3.0` or use x86_64 for Intel. Review and push site/config.js. Leave any untested architecture disabled. No Mac App Store submission.
+Upload only the tested DMG and its .dmg.sha256 alongside the existing Windows assets on the matching GitHub release. Leave those unchanged. Run `python tools/verify_download.py arm64 0.3.0` or use x86_64 for Intel. Review and push site/config.js. Leave any untested architecture disabled. No Mac App Store submission.
 
 ## Website
 

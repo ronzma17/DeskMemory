@@ -79,7 +79,9 @@ def assemble(dist, version):
                        check=True, cwd=ROOT)
         check_programs(unpacked, scratch)
     sums = "".join(f"{sha256_of(path)}  {path.name}\n" for path in (archive, msix, setup, alias))
-    (dist / "SHA256SUMS.txt").write_text(sums, encoding="ascii")
+    # Two names for one list. Publish only the second: see release_asset in deskmemory/changelog.py.
+    for name in ("SHA256SUMS.txt", archive.name + ".sha256"):
+        (dist / name).write_text(sums, encoding="ascii")
     print(sums, end="")
 
 
