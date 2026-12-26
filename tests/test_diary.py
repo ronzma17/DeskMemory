@@ -362,7 +362,8 @@ def test_open_loops_are_editable_and_survive_a_rewrite(tmp_path):
 
 
 
-def test_done_undo_archive_and_three_days(tmp_path):
+def test_done_undo_archive_and_three_days(tmp_path, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: T("18:00") + 86400)       # what is done is listed until 60 days after it was noted
     s = day(tmp_path)
     diary.update_loop(s, "2026-11-25", "", "add", "Wang", "send quote")
     diary.update_loop(s, "2026-11-26", "", "add", "", "book the room")
@@ -385,7 +386,8 @@ def test_done_undo_archive_and_three_days(tmp_path):
     assert diary.all_loops(s)["done"] == []
 
 
-def test_automatic_done_check(tmp_path):
+def test_automatic_done_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(time, "time", lambda: T("18:00"))
     s = day(tmp_path)
     s.add(ts=T("08:00"), image_path="", dhash="b", app="OUTLOOK.EXE", window_title="Draft",
           size=(1, 1), text="quote CMAU7654321 draft")                     # BEFORE: not evidence
@@ -473,8 +475,9 @@ def test_deleted_todo_never_comes_back(tmp_path):
     assert diary.all_loops(st)["open"] == []
 
 
-def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
+def test_reminders_details_lists_repeat_order_and_alerts(tmp_path, monkeypatch):
     """12-10: like iPhone Reminders: details, lists, repeat, your own order, corner alerts."""
+    monkeypatch.setattr(time, "time", lambda: datetime(2026, 12, 10, 8).timestamp())
     s = Store(tmp_path / "t.db", KEY)
     d = "2026-12-10"
     a = diary.update_loop(s, d, "", "add", "", "pay the rent",
@@ -530,11 +533,12 @@ def test_reminders_details_lists_repeat_order_and_alerts(tmp_path):
     assert diary.get_lists(s) == [] and "pay the rent" not in [x["text"] for x in diary.all_loops(s)["open"]]
 
 
-def test_ticking_the_circle_clears_every_copy_that_looks_the_same(tmp_path):
+def test_ticking_the_circle_clears_every_copy_that_looks_the_same(tmp_path, monkeypatch):
     """The home card and To-dos share one tick. Copies with the same words, date and time
     look like the one row that would not leave, and Done climbs. One tick clears them.
     A repeating one leaves the next date, and ticking the finished copy again does not
     add another."""
+    monkeypatch.setattr(time, "time", lambda: datetime(2026, 12, 11, 8).timestamp())
     s = Store(tmp_path / "t.db", KEY)
     d = "2026-12-11"
     for day in (d, "2026-12-10"):

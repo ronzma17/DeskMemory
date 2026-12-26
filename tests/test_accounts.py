@@ -196,7 +196,7 @@ def test_reading_todoist(monkeypatch, tmp_path):
     assert a == {"id": "a", "title": "Read this guide", "notes": "soon", "due": "2027-01-02", "time": "", "priority": 3, "repeat": "", "custom_repeat": False,
                  "url": "https://www.example.com/a_(b)?c=1", "tags": ["work"]}
     assert (b["due"], b["priority"]) == ("2026-12-24", 0)
-    assert all("since=2026-" in path and "limit=200" in path for path, _ in asked[1:])
+    assert "since=2026-11-20T00" in asked[1][0] and all("since=" in path and "limit=200" in path for path, _ in asked[1:])
     asked.clear()
     todoist.ACCOUNT.read(tmp_path, "ab", {"a": "in", "b": "home"}, True, SINCE)
     assert [path for path, _ in asked] == ["sync"]                                        # nothing is missing: one question is enough

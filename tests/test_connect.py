@@ -15,7 +15,7 @@ from server import memory_scope as scope
 
 from fake_mail import Mail, Server, mail
 from fake_notion import Notion
-from test_mailbox import DAY, NOW, some_mails
+from test_mailbox import DAY, NOW, some_mails, that_day
 
 PAGES = {
     "a1": {"title": "搬家清单", "text": "找搬家公司，周六上午 9 点。<br>房东的电话写在合同里。", "edited": "2026-12-20T09:00:00.000Z"},
@@ -41,6 +41,7 @@ def in_the_browser(monkeypatch, does) -> None:
 @pytest.fixture
 def mails(monkeypatch):
     """mails(kind=[Mail, ...]): a server for each mailbox."""
+    that_day(monkeypatch)
     servers = {}
 
     def go(**boxes):

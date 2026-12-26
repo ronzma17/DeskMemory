@@ -5,6 +5,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.mime.text import MIMEText
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,7 +43,13 @@ def the_servers_stop():
         OPEN.pop().close()
 
 
+def that_day(monkeypatch):
+    """For the mailbox it stays the day of these mails. When nothing else is asked for, it gives those of the last two weeks."""
+    monkeypatch.setattr(mailbox, "time", SimpleNamespace(time=lambda: NOW, monotonic=time.monotonic))
+
+
 def box(monkeypatch, kind, folders=None, address="mia@example.com", **more):
+    that_day(monkeypatch)
     server = Server(kind, folders or {"INBOX": ("\\HasNoChildren", some_mails())}, **more)
     OPEN.append(server)
     monkeypatch.setattr(mailbox, "_open", server.connect)
