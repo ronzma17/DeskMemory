@@ -216,6 +216,8 @@ def backup_file():
     st = Store(folder / "screenmemory.db")
     notes.set_note(st, "site", {"domain": "backup.example"}, "backupzebra")
     key = st.key
+    # where a table lies in every new memory: the recorder's first look at the start goes there
+    (WORK / "pauses.page").write_text(str(st.conn.execute("SELECT rootpage FROM sqlite_master WHERE name = 'pauses'").fetchone()[0]))
     st.close()
     code = backup.new_code()
     backup.save_recovery(folder, key, code)
@@ -268,7 +270,8 @@ def key_damaged():
     zeros("key.dpapi")
     url = start()
     check("it opens as always", state(url) is None and noted(url, "oldzebra"))
-    check("the key is mended", (DATA / "key.dpapi").read_bytes() == good and any("key mended" in x for x in log()), log(10))
+    now = (DATA / "key.dpapi").read_bytes()              # (the app keeps no log on a Mac)
+    check("the key is mended", now == good, (len(now), now[:12], good[:12]))
 
 
 def both_keys_damaged():
@@ -382,7 +385,7 @@ def keychain_locked():
         front()
         photo("locked")
         check("nobody asks again by itself", not hand.main("asks", "15"))
-        click("Try again")
+        click("=Try again")
         check("it asks when the user tries again", hand.main("asks", "20"))
         photo("asks-again")
         before = pids()
@@ -393,7 +396,49 @@ def keychain_locked():
         subprocess.run(["security", "unlock-keychain", "-p", PASSWORD, KEYCHAIN], check=True)
 
 
-STORIES = (nothing_wrong, key_damaged, both_keys_damaged, start_over, from_a_file, settings_damaged, keychain_locked)
+def damage_further_on():
+    """Opening a memory looks at its first pages only. The recorder comes upon the damage, stops, and the app helps
+    by itself. (The memory comes from "Start over", so that everything is in its file and not in the -wal beside it.)"""
+    from deskmemory import consent
+    memory()
+    start(), stop()
+    noise()
+    url = start()
+    front()
+    sees("Start over")
+    before = pids()
+    click("=Start over", -1)
+    sees("Begin with an empty memory?")
+    click("=Start over", beside="=Cancel")
+    url = again(before)
+    check("a new memory is open", state(url) is None)
+    stop()
+    for end in ("-wal", "-shm"):
+        Path(f"{DB}{end}").unlink(missing_ok=True)
+    page = int((WORK / "pauses.page").read_text())
+    check("the page is in the file", DB.stat().st_size >= page * 4096, (DB.stat().st_size, page))
+    url = start()
+    check("it opens before the damage", state(url) is None)
+    stop()
+    for end in ("-wal", "-shm"):
+        Path(f"{DB}{end}").unlink(missing_ok=True)
+    with open(DB, "r+b") as f:
+        f.seek((page - 1) * 4096)
+        f.write(NOISE(4096))
+    consent.configure(DATA, True)                        # the user records
+    began, url = time.monotonic(), start()
+    before = pids()
+    check("it opens at first", state(url) is None, state(url))
+    url = again(before, 120)
+    say(f"   {time.monotonic() - began:.0f} s after the start")
+    now = state(url)
+    check("the app shows the recovery page by itself", bool(now) and now["kind"] == "damaged" and now["ways"], now)
+    front()
+    check("it is on the screen", sees("memory can’t be opened|memory can't be opened"))
+    photo("by-itself")
+
+
+STORIES = (nothing_wrong, key_damaged, both_keys_damaged, start_over, from_a_file, settings_damaged, damage_further_on, keychain_locked)
 
 
 def clean():

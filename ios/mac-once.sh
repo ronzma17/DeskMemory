@@ -36,7 +36,7 @@ if [[ "$1" == app ]]; then
     wait $question; cat "$RUNNER_TEMP/dialog.txt"
     grep -q "returned:Harbor" "$RUNNER_TEMP/dialog.txt" || { echo "Not with the mouse: System Events clicks instead"; export CLICK=osascript; }
     title "The packaged app"
-    limit 1100 python -u tools/ci_rescue_mac.py
+    limit 1100 python -u tools/ci_rescue_mac.py "${@:2}"
     title "DONE $?"
     exit 0
 fi
