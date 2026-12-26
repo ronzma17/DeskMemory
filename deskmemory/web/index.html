@@ -17637,7 +17637,7 @@ const introNote = () => localPrice(`First month $8.99, then ${proPrice().month}/
 const billingDate = ts => Number.isFinite(ts) && ts > 0 ? fmt(ts).slice(0, 10) : "";
 const balanceLabel = () => localPrice("Billing credit & details", "账单余额与抵扣明细", "帳單餘額與折抵明細");
 const balanceRefresh = () => localPrice("Refresh", "刷新", "重新整理");
-const billingUSD = cents => "US$" + (cents / 100).toFixed(2);
+const billingUSD = cents => "US$" + (cents / 100).toLocaleString("en-US", {minimumFractionDigits:2});
 const billingAmount = n => Number.isSafeInteger(n) && n >= 0;
 const validProCredit = row => [row.unused_months,row.pro_credit,row.remaining_credit].every(billingAmount) && row.unused_months <= 11;
 const nextName = n => planName({plan:n.plan, size:n.size || 100}) + " · " + cycleText(n.cycle === "year");

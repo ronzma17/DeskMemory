@@ -302,7 +302,7 @@ approve=false;
 post(quote);
 await run('max_year');
 assert.equal(calls.length,1);
-assert.match(confirmations[0][1],/1059\.67/);
+assert.match(confirmations[0][1],/US\$1,059\.67/);
 assert.match(confirmations[0][1],/1,068/);
 assert.match(confirmations[0][1],/1971-01-01/);
 approve=true;
@@ -454,7 +454,7 @@ assert.match(body,/1 full month of Pro/);
 assert.match(body,/US\$14\.99/);
 assert.match(body,/full year/);
 assert.match(body,/\$1,068 per year/);
-assert.match(button,/US\$1053\.01/);
+assert.match(button,/US\$1,053\.01/);
 assert.doesNotMatch(body,/remaining|refunded/);
 post({...annual,amount_due:10000,unused_months:0,pro_credit:0,remaining_credit:0});
 await run('max');
@@ -553,7 +553,7 @@ const yearly=balanceHtml({...balance,last_upgrade:{...last,cycle:'year',unused_m
   remaining_credit:0,amount_due:105301}});
 assert.match(yearly,/Max Yearly/);
 assert.match(yearly,/1 full month of Pro/);
-assert.match(yearly,/US\$1053\.01/);
+assert.match(yearly,/US\$1,053\.01/);
 me={...base,plan:'free',why:'credits'};
 assert.match(subscriptionHeading(),/id="subBalance"/);
 for (me of [null,{signed_in:false},{...base,preview:true}]) assert.doesNotMatch(subscriptionHeading(),/subBalance/);
@@ -571,7 +571,7 @@ for (const [lang,...texts] of [
   ['zh-Hant','最近一次 Max 5 倍年付升級','Max 5 倍年付 → Max 10 倍年付'],
 ]) {
   LANG=lang;
-  for (const text of [...texts,'US$979.00','US$1157.00']) assert.ok(html().includes(text),text);
+  for (const text of [...texts,'US$979.00','US$1,157.00']) assert.ok(html().includes(text),text);
 }
 LANG='en';
 assert.ok(html({from:'max200',to:'max500',cycle:'month'}).includes('Max 10× Yearly → Max 25× Monthly'));
