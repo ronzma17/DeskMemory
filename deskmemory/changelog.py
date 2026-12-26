@@ -28,6 +28,23 @@ CHECK_EVERY = 24 * 3600          # the automatic check asks GitHub at most once 
 
 # newest first. "items" per language; the page falls back to English.
 CHANGES: list[dict] = [
+    {"version": "1.0.9", "date": "2026-12-27", "items": {
+        "en": [
+            "New in Connections: Google Calendar, iCloud Calendar, TickTick, Todoist, Notion, Linear, Airtable and Tencent Docs. Once connected, you can ask things like “Am I free Wednesday afternoon?” or “What’s left to do this week?” The AI can only read. It can’t change or delete anything. Find them in Settings → Connections.",
+            "Fixed long update notes and the keyboard shortcuts list running past the window with no way to scroll.",
+            "Fixed to-dos added more than 60 days ago disappearing when you check them off. They now go to Done lately, like the others.",
+            "Our updated privacy policy explains the new connections."],
+        "zh-Hans": [
+            "「连接」新增 Google 日历、iCloud 日历、滴答清单、TickTick、Todoist、Notion、Linear、Airtable 和腾讯文档。连上后可以问 AI「周三下午有空吗？」「这周还有什么没做完？」。它只能看，不能修改或删除。入口在「设置 → 连接」。",
+            "修复更新内容太长时弹窗超出窗口、不能往下滑的问题，「快捷键」弹窗也一起修好了。",
+            "修复 60 天以前记下的待办打勾后就找不到的问题，现在会照常出现在「最近完成」里。",
+            "隐私政策补充了新增连接的说明。"],
+        "zh-Hant": [
+            "「連接」新增 Google 日曆、iCloud 行事曆、TickTick、Todoist、Notion、Linear、Airtable 和騰訊文檔。連上後可以問 AI「週三下午有空嗎？」「這週還有什麼沒做完？」。它只能看，不能修改或刪除。入口在「設定 → 連接」。",
+            "修復更新內容太長時彈出視窗超出畫面、不能往下捲動的問題，「快速鍵」視窗也一起修好了。",
+            "修復 60 天以前記下的待辦打勾後就找不到的問題，現在會照常出現在「最近完成」裡。",
+            "隱私權政策補充了新增連接的說明。"],
+    }},
     {"version": "1.0.8", "date": "2026-12-26", "items": {
         "en": [
             "Connect your email and GitHub. It works with Gmail, Outlook, iCloud, QQ and 163 Mail. When you ask something like “What day did my landlord say the rent is due?”, the AI looks there. It can only read. It can’t send, change or delete anything. Find it in Settings → Connections.",

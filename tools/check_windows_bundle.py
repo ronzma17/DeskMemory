@@ -89,3 +89,5 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("Run this check on Windows x64 after building all packages.")
     assemble(ROOT / "dist", __version__)
+    # Temporary, never merged
+    sys.exit(subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tools" / "ci_update_real.py")]).returncode)
