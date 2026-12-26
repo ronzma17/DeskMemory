@@ -55,9 +55,9 @@ TOOLS = {
     "airtable": {"at": "https://mcp.airtable.com/mcp", "scope": "data.records:read schema.bases:read data.recordComments:read workspacesAndBases:read",
                  "first": "list_bases search_bases list_tables_for_base get_table_schema list_records_for_table search_records list_pages_for_base "
                           "list_records_for_page get_record_for_page"},
-    "txdocs": {"at": "https://docs.qq.com/openapi/mcp", "scope": "docs:read",
-               "first": "search_space_file get_content query_space_node smartsheet.list_tables smartsheet.list_fields smartsheet.list_records "
-                        "smartcanvas.get_top_level_pages smartcanvas.get_page_info"},
+    "txdocs": {"at": "https://docs.qq.com/openapi/mcp", "scope": "docs:read",          # it has more than 200, and now and then other ones
+               "first": "search_file recent_online_file get_content folder_list search_space_file query_space_node list_tables list_fields "
+                        "list_records get_sheet_info get_cell_data read find get_page_tree get_top_level_pages get_page_info"},
 }
 # A tool that only looks, by its name. That counts where the server doesn't say it itself.
 LOOKS = r"(?!.*(?:creat|updat|delet|remov|add|insert|append|writ|mov|send|upload|import|set[_-]))(?:\w+\.)?(?:get|list|search|find|fetch|filter|query)[_-].+"
@@ -208,7 +208,7 @@ def add_app(data_dir, source: str, still_wanted=lambda: True, **browser) -> None
             raise accounts.SignIn
         place = _opened(data_dir, id)
         name = place.whose() if source in MAIL else place.workspace() if source == "notion" else ""
-        if source in TOOLS and not _menu(id, place):
+        if source in TOOLS and not _menu(id, place, source):
             raise ConnectionError("there is nothing to look with")
         with _ONE:
             old = [x["id"] for x in connected(data_dir) if x["source"] == source and (source not in MAIL or x["name"].lower() == name.lower())]
@@ -270,10 +270,16 @@ def _server(data_dir, id: str, source: str, token: str = "") -> mcp.Server:
     return mcp.Server(x["at"], access, {"X-MCP-Tools": ",".join(["get_me", *x["first"].split()])} if source == "github" else None)
 
 
+def _useful(source: str, tool: dict) -> int:
+    """How far in front the AI hears of this tool. -1: only when it asks for it. Tencent Docs puts a word in front of some, "manage.search_file"."""
+    first, name = TOOLS[source]["first"].split(), tool["name"].rpartition(".")[2]
+    return first.index(name) if name in first else -1
+
+
 def _menu(id: str, place: mcp.Server | None = None, source: str = "") -> list[dict]:
     """The tools of an app that only look. place: ask there. Without it: as they were less than an hour ago."""
     if place:
-        _MENUS[id] = time.time(), [t for t in place.tools() if mcp.only_looks(t, LOOKS)]
+        _MENUS[id] = time.time(), [t for t in place.tools() if mcp.only_looks(t, LOOKS if _useful(source, t) < 0 else ".+")]
     when, tools = _MENUS.get(id, (0, []))
     return tools if time.time() - when < 3600 else []
 
@@ -605,7 +611,7 @@ class Lookup:
     def _tools(self, id: str) -> tuple[list[dict], str]:
         if known := _menu(id):
             return known, ""
-        found, failed = self._try(id, lambda place: _menu(id, place))
+        found, failed = self._try(id, lambda place: _menu(id, place, self.rows[id]["source"]))
         return found or [], failed
 
     def use(self, args: dict, mask=str, real=str) -> dict:
@@ -621,8 +627,8 @@ class Lookup:
             return self._unanswered(id, failed)
         tool = next((t for t in tools if t["name"] == str(args.get("tool") or "").strip()), None)
         if not tool:
-            first = TOOLS[self.rows[id]["source"]]["first"].split()
-            best = sorted((t for t in tools if t["name"] in first), key=lambda t: first.index(t["name"]))
+            source = self.rows[id]["source"]
+            best = sorted((t for t in tools if _useful(source, t) >= 0), key=lambda t: _useful(source, t))
             return {"app": called, **({"error": "it has no such tool that only looks"} if args.get("tool") else {}),
                     "tools": mcp.menu(best or tools, MENU), "next": "call it again with one of these as tool, and its args"}
         given = _given(args)

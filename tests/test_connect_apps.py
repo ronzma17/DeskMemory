@@ -1,5 +1,6 @@
 """Calendars and the apps with tools of their own: connecting them, and what a question finds there (connect.py, mcp.py)."""
 import json
+import re
 import time
 from datetime import timedelta
 
@@ -202,6 +203,32 @@ def test_asking_an_app(linear, tmp_path):
     assert look.use({"app": "linear", "tool": "list_issues", "args": {"limit": 999}})["error"] == "limit must be at most 250"
     linear.valid = linear.once = set()
     assert "sign-in no longer works" in look.use({"app": "linear", "tool": "list_issues"})["error"] and connect.connected(tmp_path)[0]["state"] == "signin"
+
+
+def test_tencent_docs(tmp_path, monkeypatch):
+    """It has more than 200 tools, doesn't say of all of them whether they only look, and has put a word in front of some."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    names = ("get_content manage.create_file manage.folder_list manage.recent_online_file manage.search_file manage.set_privilege sheet.get_cell_data "
+             "sheet.get_filter sheet.set_range_value smartcanvas.edit smartcanvas.read smartsheet.list_records")
+    app = App([tool(name, f"{name} 的说明", looks=None) for name in names.split()], {
+        "manage.search_file": {"list": [{"file_id": "DQWdNSWhXbVpRSnRk", "title": "排期表", "url": "https://docs.qq.com/doc/DQWdNSWhXbVpRSnRk"}], "error_code": 0},
+        "get_content": lambda args: json.dumps({"content": f"{args['file_id']}：1 月 8 日拍摄"}), "sheet.get_filter": {"filter": "A1:C9"}})
+    monkeypatch.setitem(connect.TOOLS, "txdocs", {**connect.TOOLS["txdocs"], "at": f"{app.site}/mcp"})
+    try:
+        connect.add_app(tmp_path, "txdocs", open_browser=app.browser())
+        look, mask = connect.Lookup(tmp_path), Addresses().mail
+        assert [line.partition("(")[0] for line in look.use({"app": "腾讯文档"})["tools"].split("\n")] == [
+            "manage.search_file", "manage.recent_online_file", "get_content", "manage.folder_list", "smartsheet.list_records", "sheet.get_cell_data", "smartcanvas.read"]
+        found = look.use({"app": "txdocs", "tool": "manage.search_file", "args": {"search_key": "排期"}}, mask)
+        assert found["total"] == 1 and "title: 排期表" in found["text"]
+        file = re.search(r"file_id: ([^;]+)", found["text"])[1]
+        assert look.use({"app": "txdocs", "tool": "get_content", "args": {"file_id": file}}, mask)["text"].endswith("1 月 8 日拍摄") and app.asked[-1][1] == {"file_id": "DQWdNSWhXbVpRSnRk"}
+        assert look.use({"app": "txdocs", "tool": "sheet.get_filter"})["text"] == "filter: A1:C9"                  # it didn't hear of this one, but may know it
+        for name in ("manage.create_file", "manage.set_privilege", "sheet.set_range_value", "smartcanvas.edit"):
+            assert look.use({"app": "txdocs", "tool": name})["error"] == "it has no such tool that only looks"
+        assert [name for name, _ in app.asked] == ["manage.search_file", "get_content", "sheet.get_filter"]
+    finally:
+        app.close()
 
 
 def test_no_more_than_so_many_calls(linear, tmp_path, monkeypatch):
