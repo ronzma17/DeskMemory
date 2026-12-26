@@ -1082,9 +1082,15 @@ class SnipService:
         except ImportError:
             print("[snip] this copy of DeskMemory has no Tk: screenshots are off")
             return
-        root = self.root = tk.Tk()
-        root.withdraw()
-        root.title("DeskMemory")
+        from .appwindow import front_stays
+        front_stays(True)                            # Tk makes its first window the active one, even this hidden one
+        try:
+            root = self.root = tk.Tk()
+            root.withdraw()
+            root.title("DeskMemory")
+            root.update_idletasks()
+        finally:
+            front_stays(False)
         self.ready.set()
 
         def poll() -> None:

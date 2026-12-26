@@ -150,6 +150,7 @@ class Waiting:
         self.made_for = appwindow.start_size(data_dir), appwindow.screens_line(), appwindow.page_color(data_dir)
 
     def attach(self) -> None:
+        self.stay_behind()
         self.bridge._window.events.before_show += self.hide
         threading.Thread(target=self.run, name="spare", daemon=True).start()
 
@@ -215,10 +216,18 @@ class Waiting:
             time.sleep(.01)
 
     # ---- what Windows needs ------------------------------------------------------------------
+    def stay_behind(self) -> None:
+        """pywebview builds the window next, and Windows would let it take the keyboard from the program in front."""
+        import webview.platforms.winforms  # noqa: F401 (half a second, and nothing to see yet: first this, then the lock)
+        from .appwindow import front_stays
+        front_stays(True)
+
     def hide(self) -> None:
         """pywebview shows a hidden window once, see-through. Not in the taskbar, and without taking the keyboard."""
         import win32gui
+        from .appwindow import front_stays
         form = self.bridge._window.native
+        form.Shown += lambda *_: front_stays(False)             # that comes when it is hidden again
         form.Opacity = 0                  # pywebview does that next, and writes the styles anew: ours have to come after it
         hwnd = form.Handle.ToInt64()
         # with WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, without WS_EX_APPWINDOW
@@ -274,6 +283,9 @@ def memory(form, level: str) -> None:
 class WaitingOnMac(Waiting):
     """pywebview doesn't show a hidden window here, but its program would come to the front: see mac_native.wait_quietly.
     The page tells its colours itself (Bridge.title_colour), and WebKit saves memory for hidden pages without being asked."""
+
+    def stay_behind(self) -> None:
+        pass
 
     def hide(self) -> None:
         pass

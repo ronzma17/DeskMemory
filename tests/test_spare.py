@@ -77,7 +77,7 @@ def desk(monkeypatch, tmp_path, request):
     log, events = [], Events()
     now = NS(log=log, events=events, window=appwindow.AppWindow(), programs=[], styles={-20: 0x40000}, visible=False,
              page="ok", whole=False, screens="1920x1080@100%", loaded=threading.Event(), patience=None,
-             test_over=threading.Event(), mac=request.param == "darwin")
+             test_over=threading.Event(), mac=request.param == "darwin", begun=threading.Event(), front_stays=False)
     now.loaded.set()
 
     def settings(**new):
@@ -107,9 +107,10 @@ def desk(monkeypatch, tmp_path, request):
 
     now.engine = NS(ProcessFailed=Handlers())
     view = NS(Focus=lambda: log.append("keyboard"), CoreWebView2=now.engine, DefaultBackgroundColor="")
-    now.form = NS(Handle=NS(ToInt64=lambda: 99), Opacity=1, Show=show, Activate=lambda: None, browser=NS(webview=view))
+    now.form = NS(Handle=NS(ToInt64=lambda: 99), Opacity=1, Show=show, Shown=Handlers(), Activate=lambda: None,
+                  browser=NS(webview=view))
     window = NS(native=now.form, run_js=run_js, events=NS(
-        before_show=Handlers(), loaded=NS(wait=lambda seconds: now.loaded.wait(now.patience or seconds))))
+        before_show=Handlers(), loaded=NS(wait=lambda seconds: now.begun.wait(5) and now.loaded.wait(now.patience or seconds))))
     bridge = NS(_window=window, _mini=NS(saved=None), _placer=placer, _on_ui_thread=lambda work: work() or True)
 
     def start(url, more, pass_fds=(), startupinfo=None):
@@ -122,7 +123,12 @@ def desk(monkeypatch, tmp_path, request):
                 assert pass_fds == [int(name)]
                 name = str(socket.dup(int(name)))
             (spare.WaitingOnMac if now.mac else spare.Waiting)(name, bridge, url, tmp_path).attach()
+            # pywebview builds the window now, shows it once and hides it again. On Windows that must not take the keyboard
             window.events.before_show[0]()
+            assert now.front_stays == (not now.mac)
+            for tell in now.form.Shown:
+                tell(now.form, "")
+            now.begun.set()
         return now.programs[-1]
 
     def on_main(work):
@@ -132,12 +138,16 @@ def desk(monkeypatch, tmp_path, request):
             work()
 
     now.front = Mock()
-    monkeypatch.setattr("ctypes.windll", NS(user32=NS(AllowSetForegroundWindow=now.front)), raising=False)
+    monkeypatch.setattr("ctypes.windll", NS(user32=NS(
+        AllowSetForegroundWindow=now.front,
+        LockSetForegroundWindow=lambda how: setattr(now, "front_stays", {1: True, 2: False}[how]))), raising=False)
     monkeypatch.setitem(sys.modules, "win32event", events)
     monkeypatch.setitem(sys.modules, "win32api", NS(OpenProcess=lambda *a: "the tray is gone"))
     monkeypatch.setitem(sys.modules, "win32gui", NS(
         IsWindowVisible=lambda h: now.visible or now.test_over.is_set(), GetWindowLong=lambda h, i: now.styles[i],
         SetWindowLong=lambda h, i, v: now.styles.update({i: v})))
+    monkeypatch.setitem(sys.modules, "webview", NS())
+    monkeypatch.setitem(sys.modules, "webview.platforms.winforms", NS())
     monkeypatch.setitem(sys.modules, "Microsoft.Web.WebView2.Core", NS(
         CoreWebView2MemoryUsageTargetLevel=NS(Low="little", Normal="as usual")))
     monkeypatch.setitem(sys.modules, "System.Drawing", NS(ColorTranslator=NS(FromHtml=str)))
@@ -197,7 +207,7 @@ def test_it_waits_out_of_sight(desk):
     assert waiting.waits() and desk.window.proc is None and desk.log == []       # nothing ran in the page, nothing shown
     if not desk.mac:
         # pywebview shows a hidden window once, see-through: not in the taskbar, and without taking the keyboard
-        assert desk.form.Opacity == 0 and desk.styles[-20] == 0x08000080
+        assert desk.form.Opacity == 0 and desk.styles[-20] == 0x08000080 and not desk.front_stays
         assert not desk.busy_pointer
         assert desk.engine.MemoryUsageTargetLevel == "little"
     desk.window.prepare(URL)

@@ -4,6 +4,7 @@ shortcut, and that a screenshot you took lands in the library for good."""
 import json
 from types import SimpleNamespace as NS
 
+import pytest
 from PIL import Image
 
 from deskmemory import hotkey, retention, snipdraw as sd, uploads
@@ -208,6 +209,26 @@ def test_single_click_window_shows_toolbar_before_copy():
     overlay.on_press(e)
     overlay.on_release(SimpleNamespace(x=161,y=104))
     assert calls[-1] == "toolbar"
+
+
+def test_the_trays_hidden_window_leaves_the_keyboard_alone(monkeypatch):
+    """Tk makes its first window the active one, even a hidden one: after logging in, typing went nowhere (12-26)."""
+    import sys
+    import threading
+    from unittest.mock import Mock, call
+    from deskmemory import appwindow, snip
+    now, service = Mock(), snip.SnipService.__new__(snip.SnipService)
+    service.ready, service.want = now.ready, threading.Event()
+    monkeypatch.setitem(sys.modules, "tkinter", now)
+    monkeypatch.setattr(appwindow, "front_stays", now.front_stays)
+    service._run()
+    begin, there, end, ready = map(now.mock_calls.index, (
+        call.front_stays(True), call.Tk().update_idletasks(), call.front_stays(False), call.ready.set()))
+    assert begin == 0 < there < end < ready
+    now.Tk.side_effect = RuntimeError("no Tcl")
+    with pytest.raises(RuntimeError):
+        service._run()
+    assert now.mock_calls[-3:] == [call.front_stays(True), call.Tk(), call.front_stays(False)]
 
 
 def test_static_notice_only_after_successful_capture(tmp_path, monkeypatch):
