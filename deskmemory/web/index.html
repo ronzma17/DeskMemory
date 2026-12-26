@@ -424,6 +424,7 @@
   .spexp p { margin: 0 0 6px; font-size: 14px; line-height: 1.55; color: var(--ink); }
   .spopt { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .spopt span { flex: 1; } .spopt b { font-size: 13px; color: #1f9d55; }
+  .spopt.wait { cursor: default; } .spopt.wait span, .spopt.wait b { color: var(--muted); font-weight: 400; }
   .splines { display: grid; gap: 4px; font-size: 14px; }
   .splines .spdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
   .splines .spdot.n { background: var(--line); border: 1px solid var(--edge); }
@@ -21485,6 +21486,7 @@ function drawSpace(refresh = true) {
 }
 // Space cleanup is owned by the local server, not by the current Settings card.
 let cleaning = null, estimating = false;
+const countingShots = () => localPrice("Checking screenshots…","正在估算可释放空间…","正在估算可釋放空間…");
 function cleanControls() {
   document.querySelectorAll(".spgo").forEach(btn => {
     btn.disabled = !!cleaning || estimating;
@@ -21494,7 +21496,7 @@ function cleanControls() {
       btn.innerHTML = dmIcon("clean")+" "+esc(label);
     }
     const msg = btn.parentElement.querySelector(".spmsg");
-    if (msg) msg.textContent = estimating ? localPrice("Checking screenshots…","正在估算可释放空间…","正在估算可釋放空間…") : spaceNote;
+    if (msg) msg.textContent = estimating ? countingShots() : spaceNote;
   });
 }
 function paintClean(st) {
@@ -21569,35 +21571,55 @@ async function cleanUp() {
   estimating = true;
   spaceNote = "";
   cleanControls();
-  const P = await api("/api/storage/plan").catch(() => null);
+  // With a lot of screenshots every choice takes seconds to work out, so ask for one at a time, 0 being
+  // the first. The dialog opens as soon as there is one to choose, and the others follow.
+  const opts = [];
+  let P = null, more = [0], failed = false;
+  const nextChoice = async () => {
+    const r = await api("/api/storage/plan?keep=" + more[0] + (P ? "&at=" + P.preview_at : "")).catch(() => null);
+    const choice = r?.choices?.find(c => c.shots > 0);
+    P = P || r; failed = !r?.choices; more = r?.more || [];
+    if (choice) opts.push(choice);
+    return choice;
+  };
+  while (more.length && !opts.length) await nextChoice();
   estimating = false;
   cleanControls();
   if (cleaning || !$("spaceCard") || $("modal").classList.contains("on")) return;
-  const opts = P?.choices?.filter(c => c.shots > 0);
-  if (!opts?.length) { spaceNote = t(opts ? "spNothing" : "tryLater"); cleanControls(); return; }
+  if (!opts.length) { spaceNote = t(failed ? "tryLater" : "spNothing"); cleanControls(); return; }
   const smart = P.smart_storage ?? spaceCache?.smart_storage ?? false;
+  const row = (keep, c) => `<input type="radio" name="spKeep" value="${keep}" ${!c ? "disabled" : c === opts[0] ? "checked" : ""}>
+        <span>${t(keep === 1 ? "spKeep1" : "spKeep", keep)}</span><b>${c ? t("spFrees", c.free ? fmtBytes(c.free) : "0 B") : countingShots()}</b>`;
+  let open = true, rest;
   const keep = await new Promise((done) => {
     $("modalBody").innerHTML = `<h1 style="font-size:19px;margin:0 0 10px">${t("spCleanT")}</h1>
       <div class="spexp"><p>${t(smart ? "spSmartManual" : "spWhat")}</p><p>${t("spEffect")}</p><p>${t("spAfter")}</p></div>
       <div class="small" style="margin:12px 0 6px;font-weight:700">${t("spChoose")}</div>
-      ${opts.map((c, i) => `<label class="opt spopt"><input type="radio" name="spKeep" value="${c.keep}" ${i === 0 ? "checked" : ""}>
-        <span>${t(c.keep === 1 ? "spKeep1" : "spKeep", c.keep)}</span><b>${t("spFrees", c.free ? fmtBytes(c.free) : "0 B")}</b></label>`).join("")}
+      <label class="opt spopt">${row(opts[0].keep, opts[0])}</label>
+      ${more.map(k => `<label class="opt spopt wait" id="spOpt${k}">${row(k)}</label>`).join("")}
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px"><button class="btn" id="spNo">${t("cancel")}</button>
         <button class="btn dark" id="spYes">${t("spGo")}</button></div>`;
     $("modal").classList.add("on", "top");
-    let ended = false;
-    const end = (v) => { if (ended) return; ended = true; obs.disconnect(); $("modal").classList.remove("on", "top"); done(v); };
+    const end = (v) => { if (!open) return; open = false; obs.disconnect(); $("modal").classList.remove("on", "top"); done(v); };
     const obs = new MutationObserver(() => { if (!$("modal").classList.contains("on")) end(null); });
     obs.observe($("modal"), { attributes: true, attributeFilter: ["class"] });
     $("spNo").onclick = () => end(null);
     $("spYes").onclick = () => end(document.querySelector("input[name=spKeep]:checked").value);
     $("spYes").focus();
+    rest = (async () => {
+      while (more.length && open) {
+        const c = await nextChoice(), box = open && c && $("spOpt" + c.keep);
+        if (box) { box.innerHTML = row(c.keep, c); box.classList.remove("wait"); }
+      }
+      if (open) document.querySelectorAll(".spopt.wait").forEach(el => el.remove());   // the server gave no answer
+    })();
   });
   if (!keep || cleaning) return;
   const choice = opts.find(c => c.keep === +keep);
   const body = {keep:+keep, smart_storage:smart};
   if (choice?.preview) Object.assign(body, {preview:choice.preview, preview_at:choice.preview_at});
-  followClean({phase:"scan",start:Date.now()/1000}, api("/api/storage/clean", body).catch(()=>null));
+  // Not while it still works out another choice: the two would only slow each other down.
+  followClean({phase:"scan",start:Date.now()/1000}, rest.then(() => api("/api/storage/clean", body)).catch(()=>null));
 }
 async function showAbout() {
   const draw = (sys, log) => {

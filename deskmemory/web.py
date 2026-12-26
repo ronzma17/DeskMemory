@@ -419,6 +419,7 @@ class Api:
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
         self._clean_status = {"running": False}
+        self._estimated = {"at": 0}             # what storage_plan has worked out so far
         self._paused = paused.PausedAsks(data_dir)
         self._chat_progress = {}
         self._progress_lock = threading.Lock()
@@ -2911,7 +2912,7 @@ class Api:
         k = self._settings().keep_screenshots_days or 7
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
-    def _picture_plan(self, settings, keep, now, *, preview_costs=None, check=False):
+    def _picture_plan(self, settings, keep, now, *, preview_costs=None, preview_days=None, check=False):
         """One-off cleanup must never apply the age limits for keys or history."""
         import contextlib
         import dataclasses
@@ -2924,7 +2925,7 @@ class Api:
                 every = retention.auto_every(reader) if reader.get_meta(retention.CONFIRMED) == "1" else 0
                 mb = budget.project_for_store(reader, self.data_dir, settings, every)["effective_key_mb"]
                 return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb,
-                                           preview_costs=preview_costs, check=check)
+                                           preview_costs=preview_costs, preview_days=preview_days, check=check)
         with self.store.lock:
             return retention.make_plan(self.store, Path(self.data_dir), s, now, measure=False)
 
@@ -2935,15 +2936,28 @@ class Api:
         prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days, s.kept_pictures])
         return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
 
-    def storage_plan(self) -> dict:
-        """Estimate savings under the same policy used to carry out each choice."""
+    def storage_plan(self, keep: int | None = None, at: float = 0) -> dict:
+        """Estimate savings under the same policy used to carry out each choice.
+
+        With a lot of pictures each choice takes seconds. So the page asks for one at a time and shows
+        what it has: keep=0 is the first, "more" says which are left, and those are asked for with the
+        "preview_at" of the first. What was worked out for one is used again for the next."""
         from . import retention
-        s = self._settings()
-        out, sizes = [], {}
-        preview_costs = {}  # One request only. Cleanup remeasures independently.
-        now = time.time()
-        for k in self._keeps():
-            plan = self._picture_plan(s, k, now, preview_costs=preview_costs)
+        s, keeps, now = self._settings(), self._keeps(), time.time()
+        if keep:
+            if keep not in keeps or not now - 3600 <= at <= now:
+                raise ValueError("Preview cleanup again.")
+            now = at
+        known = self._estimated
+        if known["at"] != now:
+            # For this preview only. Cleanup remeasures independently.
+            known = self._estimated = {"at": now, "costs": {}, "days": {}, "sizes": {}}
+        sizes = known["sizes"]
+        todo = keeps if keep is None else [keep or keeps[0]]
+        more = [k for k in keeps if k < todo[-1]]
+        out = []
+        for k in todo:
+            plan = self._picture_plan(s, k, now, preview_costs=known["costs"], preview_days=known["days"])
             est = retention.thumb_estimate(plan.width)
 
             def size(rel):
@@ -2961,7 +2975,9 @@ class Api:
             out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
             if plan.smart:
                 out[-1].update(preview_at=now, preview=self._plan_digest(plan, s))
-        return {"choices": out, **self.storage(), "smart_storage": s.smart_storage}
+        if not more and self._estimated is known:
+            self._estimated = {"at": 0}
+        return {"choices": out, "more": more, "preview_at": now, "smart_storage": s.smart_storage}
 
     def clean_status(self) -> dict:
         # Snapshots are replaced as a unit, never blocked behind a database query.
@@ -6000,7 +6016,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/storage/progress":
                     return self._json(api.clean_status())
                 if url.path == "/api/storage/plan":
-                    return self._json(api.storage_plan())
+                    return self._json(api.storage_plan(int(qs.get("keep", ["0"])[0]), float(qs.get("at", ["0"])[0])))
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path == "/api/capture/near":

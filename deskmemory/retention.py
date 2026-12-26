@@ -24,6 +24,7 @@ before then keep it off until the user turns it on (Settings > Storage) or runs
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -177,8 +178,19 @@ def _expanded_size(key, src, preview_costs):
     return size
 
 
+def _worth_keeping(store, candidates, room, pixels, preview_days):
+    """The pictures of one day to keep. The choices of a preview (keep 7, 3 or 1 days) share most of
+    their days, and comparing a day's pictures by their text takes seconds: each day is worked out once."""
+    if preview_days is None:
+        return keyframes.select(store.conn, candidates, room, pixels=pixels)
+    day = hashlib.sha256(repr((candidates, room, sorted(pixels.items()))).encode()).digest()
+    if day not in preview_days:
+        preview_days[day] = frozenset(keyframes.select(store.conn, candidates, room, pixels=pixels))
+    return set(preview_days[day])
+
+
 def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float("-inf"), preview_costs=None,
-                check=False):
+                preview_days=None, check=False):
     """Score a complete local day even if only the morning is old enough.
 
     The remainder stays untouched until due. Subtract keys already retained on
@@ -245,7 +257,7 @@ def _smart_days(store, data_dir, s, now, protected, plan, key_mb, *, since=float
             continue
         sizes = {}                                    # of the ones opened. None: damaged
         while candidates:
-            chosen = keyframes.select(store.conn, candidates, max(0, remaining), pixels=pixels)
+            chosen = _worth_keeping(store, candidates, max(0, remaining), pixels, preview_days)
             if not chosen and remaining == key_mb * budget.MB:
                 # No previous keys and nothing fits. Preserve a representative
                 # rather than removing a whole day's pictures.
@@ -324,7 +336,7 @@ def preview_recent(store, data_dir, s, now=None):
 
 
 def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=True, key_mb=None,
-              preview_costs=None, check=False) -> Plan:
+              preview_costs=None, preview_days=None, check=False) -> Plan:
     """What to keep and what to remove. check (12-24), for a plan that will be carried out: open the
     pictures worth keeping first. A power cut can leave one that will never be read again. That one
     stays as it is and another one is kept instead. It used to stop every clean-up, for good."""
@@ -349,7 +361,8 @@ def make_plan(store, data_dir: Path, s, now: float | None = None, *, measure=Tru
     if s.keep_screenshots_days and plan.smart:
         if key_mb is None:
             key_mb = budget.project_for_store(store, data_dir, s, auto_every(store))["effective_key_mb"]
-        _smart_days(store, data_dir, s, now, starred, plan, key_mb, preview_costs=preview_costs, check=check)
+        _smart_days(store, data_dir, s, now, starred, plan, key_mb, preview_costs=preview_costs,
+                    preview_days=preview_days, check=check)
     elif s.keep_screenshots_days:
         cutoff = now - s.keep_screenshots_days * DAY
         last_key: dict[tuple, float] = {}   # (app, title) -> ts of its last key screenshot

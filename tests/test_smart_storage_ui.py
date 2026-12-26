@@ -123,7 +123,7 @@ async function choose(id, value) {
       spaceCache.smart_storage = !smart;
       const calls = [];
       api = async(path, body) => {
-        if (path === "/api/storage/plan") return {smart_storage:smart,choices:[{shots:3,keep:3,free:1e6,
+        if (path === "/api/storage/plan?keep=0") return {smart_storage:smart,preview_at:123,more:[],choices:[{shots:3,keep:3,free:1e6,
           ...(smart ? {preview:"selection",preview_at:123} : {})}]};
         calls.push([path,body]);
       };

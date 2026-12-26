@@ -1,10 +1,12 @@
 """Run the real desktop storage settings against a disposable encrypted profile."""
 import shutil
+import threading
+from datetime import timedelta
 
 from PIL import Image
 
 from test_phone_ui import browser, playwright  # noqa: F401
-from test_smart_storage import KEY, OLD, api, shot  # noqa: F401
+from test_smart_storage import KEY, OLD, TODAY, api, shot  # noqa: F401
 
 from deskmemory import crypto, preview, retention
 from deskmemory.config import Config
@@ -113,6 +115,105 @@ def test_storage_preview_and_commit_in_browser(api, browser, monkeypatch):
         assert api.search("ABC009901")["hits"]
         assert not errors
     finally:
+        page.close()
+        ui.stop()
+
+
+def test_the_first_choice_does_not_wait_for_the_others(api, browser, monkeypatch):
+    """12-25: with a lot of screenshots each choice takes seconds. The dialog opens with the first one and
+    the others follow. Starting waits for the one being worked out: together both would take longer."""
+    _disk_space(monkeypatch, api, 20)
+    for days in (12, 5, 2):
+        for name in ("one", "repeat"):
+            shot(api, f"{days}-{name}", at=TODAY - timedelta(days=days))
+    ui = WebUI(Config(api.data_dir), port=19682).start()
+    page = browser.new_page(viewport={"width": 900, "height": 800}, reduced_motion="reduce")
+    page.set_default_timeout(8000)
+    errors, log = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    ready = {3: threading.Event(), 1: threading.Event()}
+    broken = set()
+    plan, clean = ui.api.storage_plan, ui.api.storage_clean
+
+    def slow_plan(keep=None, at=0):
+        log.append(f"asked {keep}")
+        if keep:
+            assert ready[keep].wait(8)
+        if keep in broken:
+            raise RuntimeError("no answer")
+        result = plan(keep, at)
+        log.append(f"answered {keep}")
+        return result
+
+    def noted_clean(body):
+        log.append(f"clean {body['keep']}")
+        return clean(body)
+    monkeypatch.setattr(ui.api, "storage_plan", slow_plan)
+    monkeypatch.setattr(ui.api, "storage_clean", noted_clean)
+    rows = page.locator(".spopt")
+    expect = playwright.expect
+    counting = "正在估算可释放空间…"
+    try:
+        page.add_init_script("""
+            const localFetch = window.fetch.bind(window);
+            window.fetch = (url, opts) => String(url).startsWith("/api/storage")
+                ? localFetch(url, opts) : new Promise(() => {});
+        """)
+        page.goto(ui.url)
+        page.evaluate("""() => {
+            LANG = "zh-Hans"; applyLang(); document.body.classList.remove("boot");
+            openSettings("storage");
+        }""")
+        go = page.locator(".spgo").first
+        go.click()
+        page.locator("#spYes").wait_for()
+        assert rows.locator("span").all_text_contents() == ["保留最近 7 天", "保留最近 3 天", "只保留最近 1 天"]
+        numbers = rows.locator("b")
+        assert numbers.nth(0).inner_text().startswith("约释放 ")
+        assert numbers.all_text_contents()[1:] == [counting] * 2
+        assert rows.nth(0).locator("input").is_checked()
+        assert rows.nth(1).locator("input").is_disabled() and rows.nth(2).locator("input").is_disabled()
+
+        # Closed: what is being worked out is finished, and no more is asked for.
+        page.locator("#spNo").click()
+        ready[3].set()
+        page.wait_for_timeout(300)
+        assert log == ["asked 0", "answered 0", "asked 3", "answered 3"]
+        del log[:]
+        ready[3].clear()
+
+        # One that gets no answer goes away. The others stay.
+        broken.add(1)
+        go.click()
+        page.locator("#spYes").wait_for()
+        ready[3].set()
+        expect(numbers.nth(1)).to_contain_text("约释放 ")
+        expect(rows.nth(1).locator("input")).to_be_enabled()
+        ready[1].set()
+        expect(rows).to_have_count(2)
+        page.locator("#spNo").click()
+        del log[:]
+        broken.clear()
+        ready[1].clear()
+
+        # Choose the second while the third is still being worked out.
+        go.click()
+        page.locator("#spYes").wait_for()
+        rows.nth(1).click()
+        assert rows.nth(1).locator("input").is_checked() and rows.nth(2).locator("input").is_disabled()
+        page.locator("#spYes").click()
+        expect(go).to_be_disabled()
+        page.wait_for_timeout(300)
+        assert log == ["asked 0", "answered 0", "asked 3", "answered 3", "asked 1"]
+        with page.expect_response("**/api/storage/clean") as response:
+            ready[1].set()
+        assert log[-2:] == ["answered 1", "clean 3"]
+        result = response.value.json()
+        assert (result["keyframes"], result["dropped"]) == (2, 2)      # one of the two of each day
+        assert not errors
+    finally:
+        for event in ready.values():
+            event.set()
         page.close()
         ui.stop()
 
