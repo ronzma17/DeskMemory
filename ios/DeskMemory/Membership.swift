@@ -708,7 +708,8 @@ private struct MembershipDetails: View {
                 }
                 throw CloudProblem.billing
             }
-            let format: (Int) -> String = { String(format: "US$%.2f", Double($0) / 100) }
+            let style = FloatingPointFormatStyle<Double>(locale: Locale(identifier: "en_US")).precision(.fractionLength(2))
+            let format: (Int) -> String = { "US$" + (Double($0) / 100).formatted(style) }
             let due = format(quote.due)
             var message = wording("Due now · \(due). Max starts a new billing period after payment. ",
                                   "现在应付 \(due)。支付成功后立即启用 Max，并重新开始计费周期。")
