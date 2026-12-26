@@ -1,3 +1,4 @@
+throw "temporary: nothing to package on this branch"
 # Build dist\DeskMemory\ (DeskMemory.exe + deskmemory-cli.exe + _internal\).
 # Run from the repo folder:   .\packaging\build.ps1
 $ErrorActionPreference = "Stop"
