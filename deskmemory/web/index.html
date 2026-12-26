@@ -993,9 +993,10 @@
     .planReceipt { font-size:12px; }
     .prHero i { width:42px; }
   }
-  .modal .card { max-width: 460px; width: 100%; }
+  /* A pop-up that is taller than the window scrolls. */
+  .modal .card { max-width: 460px; width: 100%; max-height: calc(100vh / var(--z, 1) - 36px); overflow-y: auto; }
   /* A long list scrolls by itself, so the title and the buttons always stay in the window. */
-  #modalBody:has(> .mscroll) { display: flex; flex-direction: column; max-height: calc(100vh / var(--z, 1) - 36px); }
+  #modalBody:has(> .mscroll) { display: flex; flex-direction: column; }
   #modalBody > .mscroll { min-height: 0; overflow-y: auto; border-block: 1px solid var(--line); }
   #modalBody:has(> .vlist) { max-height: min(600px, calc(100vh / var(--z, 1) - 36px)); }
   #modalBody > .vlist { margin-top: 12px; padding-block: 8px; }
@@ -22300,6 +22301,13 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {               // Esc closes the small window
   if (e.key === "Escape" && $("modal").classList.contains("on") && !welcoming) $("modal").classList.remove("on", "top");
 });
+// Every pop-up opens at its top, even when the last one was scrolled down
+let modalShown = false;
+new MutationObserver(() => {
+  const on = $("modal").classList.contains("on");
+  if (on && !modalShown) $("modalBody").scrollTop = 0;
+  modalShown = on;
+}).observe($("modal"), { attributes: true, attributeFilter: ["class"] });
 // clicking the empty backdrop cancels modals (drag-selecting text inside the box doesn't)
 let modalDownBg = false;
 $("modal").addEventListener("mousedown", (e) => { modalDownBg = e.target === $("modal"); });

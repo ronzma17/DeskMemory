@@ -100,6 +100,25 @@ def test_the_windows_that_sell_credits_offer_it_first(page, window):
     assert box.count() == 0
 
 
+@pytest.mark.parametrize("window, last", [("outOfPoints()", "#outOk"), ("usagePacks()", "#usageLater"), ("reloadBox()", "#rlYes")])
+def test_the_windows_that_sell_credits_scroll_in_a_low_window(page, window, last):
+    """648 pixels: what a 1080p laptop at 150% leaves. Large text fills them sooner."""
+    p, see = page, playwright.expect
+    p.set_viewport_size({"width": 1200, "height": 648})
+    p.show(points_used=2500, reset={"until": LATER, "points": 2500})
+    p.evaluate("applyFont('xl')")
+    card, button = p.locator("#modalBody"), p.locator(last)
+    for _ in range(2):                                                          # the second time, from its top again
+        p.evaluate(f"() => {{ {window}; }}")
+        see(button).not_to_be_in_viewport()
+        assert card.evaluate("e => e.scrollTop") == 0
+        card.hover()
+        p.mouse.wheel(0, 3000)
+        see(button).to_be_in_viewport(ratio=.95)
+        p.keyboard.press("Escape")
+        see(p.locator("#modal.on")).to_have_count(0)
+
+
 def test_a_new_member_hears_of_it_once(page):
     p = page
     p.show(points_used=0, reset={"until": LATER, "points": 0})
