@@ -82,7 +82,7 @@ def show_state(icon, old: str | None, new: str) -> None:
 def state_of(control, safe: bool, error: str | None) -> str:
     if error:
         return "error"
-    if control.paused.is_set():
+    if control.paused.is_set() or control.status == "waiting":      # "waiting": just logged in, see recorder_main
         return "paused"
     if control.status.startswith("not capturing"):
         return "blocked"
@@ -329,6 +329,7 @@ STOPPED = {
 
 
 REMIND_SEC = 30
+EARLIER_SEC = 3600       # how often to look for an earlier memory that may go (restore.py)
 MEETING_WORDS = ("zoom meeting", "zoom 会议", "zoom 會議", "meeting | microsoft teams", "会议 | microsoft teams", "google meet", "腾讯会议", "webex")
 
 
@@ -597,9 +598,9 @@ def first_tray(data_dir: Path, *, notify: bool = True):
     import win32api
     import win32event
     import winerror
-    from .instance import TRAY_NAME, mutex_name
+    from .instance import BELL_NAME, TRAY_NAME, mutex_name, ring
     lock_name = mutex_name(data_dir, TRAY_NAME)
-    bell_name = mutex_name(data_dir, "Local\\DeskMemoryShow")
+    bell_name = mutex_name(data_dir, BELL_NAME)
     lock = win32event.CreateMutex(None, False, lock_name)
     # GetLastError RIGHT after CreateMutex: any Windows call in between (even working out a
     # folder path) overwrites it, and then a second tray thinks it is the first (12-04)
@@ -608,12 +609,7 @@ def first_tray(data_dir: Path, *, notify: bool = True):
         win32api.CloseHandle(lock)
         if not notify:
             return None
-        try:
-            bell = win32event.OpenEvent(win32event.EVENT_MODIFY_STATE, False, bell_name)
-            win32event.SetEvent(bell)
-            win32api.CloseHandle(bell)
-        except win32api.error:
-            pass
+        ring(data_dir)
         return None
     _keep.append(lock)       # held until we exit; Windows frees it even after a crash
     return win32event.CreateEvent(None, False, False, bell_name)   # auto-reset, starts off
@@ -621,6 +617,8 @@ def first_tray(data_dir: Path, *, notify: bool = True):
 
 # ---- the tray ------------------------------------------------------------------------
 LOGIN_DELAY = 30     # seconds: at login, let Windows and your other apps start first
+READY_AFTER = 3      # seconds after a window was closed until the next one is made (spare.py)
+READY_AT_LOGIN = 10  # ...and after LOGIN_DELAY. On the Mac, for the screenshot, after every start
 
 
 def is_store() -> bool:
@@ -658,11 +656,11 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
             return False
     try:
         old = window.proc
-        window.show(url)
+        ready = window.show(url, mode=mode)
         opened = window.proc is not None and window.proc is not old
         # Don't navigate again on startup. On macOS a command sent before
         # the new window starts listening would also be lost.
-        if not opened or mode not in ("full", "phone"):
+        if ready is not True and (not opened or mode not in ("full", "phone")):
             modes.request(mode)
         return opened
     except Exception as e:
@@ -674,8 +672,8 @@ def _show_desktop(window, modes, url, mode, *, beta_label=False):
 
 def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> int:
     """login=True: Windows started us at login. Then (12-09, "it doesn't slow your PC's
-    start-up"): only the tray icon at first, no window, and recording starts LOGIN_DELAY
-    seconds later, when the rush of start-up is over."""
+    start-up"): no window, and recording starts LOGIN_DELAY seconds later, when the rush of
+    start-up is over. The tray icon and the shortcuts are there at once (12-25)."""
     # WinRT supplies activation arguments just once. Read them before initializing the tray.
     name = "DeskMemory BETA" if beta_label else "DeskMemory"
     quiet = not beta_label and (login or _store_startup())
@@ -694,6 +692,9 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         show_event = first_tray(cfg.data_dir)
     if show_event is None:      # a tray is already running
         return 0
+    if sys.platform == "win32":
+        from .appwindow import empty_browser_folder
+        empty_browser_folder(cfg.data_dir)
     try:
         autostart_enabled()      # also repairs the entry if the program folder was renamed
         if not beta_label and installer_language() is None:  # Setup manages the desktop shortcut
@@ -702,11 +703,18 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
     except Exception:
         pass
     control = Control()
+    if quiet:
+        busy.start_up_ends = time.monotonic() + LOGIN_DELAY
+        control.status = "waiting"
     from . import diagnostics
     diagnostics.start(cfg.data_dir, control.stop)
     error: list[str] = []          # set if the recorder thread dies
 
     def recorder_main() -> None:
+        if quiet and control.stop.wait(busy.start_up_left()):
+            return
+        control.status = "starting"
+
         def collect():
             while not gate.enabled:
                 if control.stop.wait(.25):
@@ -833,10 +841,41 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if ui and ui[0].api.clips:
                 ui[0].api.clips.desktop_closed()
 
-    def watch_desktop(proc):
-        proc.wait()
+    def watch_desktop(proc, mode):
+        came = window.arrived(proc)
+        if came:
+            proc.wait()
         with ui_lock:
             desktop_closed(proc)
+        if came:
+            get_ready(READY_AFTER)
+        elif not quitting.is_set():
+            print("[tray] window failed: the one that was ready did not show")
+            show_mode(mode)
+
+    def get_ready(after) -> None:
+        """Make the next window ahead of time, so that it opens in a moment. Not during a game or a call, and only
+        once for each window that was closed: one that can't start isn't tried again and again."""
+        if sys.platform not in ("win32", "darwin") or quitting.wait(after):
+            return
+        busy.wait_until_free(quitting.is_set)
+        with ui_lock:
+            if window.proc is None and not quitting.is_set() and not closed():      # that page needs no second window
+                try:
+                    window.prepare(ui[0].url)
+                except Exception as e:      # then it opens the ordinary way
+                    print(f"[tray] window failed to get ready: {type(e).__name__}")
+
+    def snip_ready(after) -> None:
+        """The same for the next screenshot, which has a program of its own on the Mac."""
+        if quitting.wait(after):
+            return
+        busy.wait_until_free(quitting.is_set)
+        if not quitting.is_set():
+            try:
+                snips[0].get_ready()
+            except Exception as e:
+                print(f"[tray] screenshot failed to get ready: {type(e).__name__}")
 
     def serve(app=True):
         """ui[0], made on first use (hold ui_lock): what the window shows. A memory that can't be opened gets
@@ -870,7 +909,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             if mode == "toggle" and not running:
                 mode = "full" if load_settings(cfg.data_dir).quick_full else "mini"
             if _show_desktop(window, modes, ui[0].url, mode, beta_label=beta_label):
-                threading.Thread(target=watch_desktop, args=(window.proc,),
+                threading.Thread(target=watch_desktop, args=(window.proc, mode),
                                  name="desktop-exit", daemon=True).start()
 
     def quick_key() -> None:
@@ -1021,15 +1060,25 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 print(f"[tray] reminders: {e}")
                 st = None
 
+    def earlier_memories() -> None:
+        """12-26: the memory from before a restore goes after two weeks (restore.tidy_earlier). Not in
+        the recorder: it has to go while recording is paused too."""
+        from . import restore
+        while not control.stop.wait(EARLIER_SEC):
+            try:
+                if busy_now():           # thousands of files: not during a game or a talk
+                    continue
+                with busy.background():
+                    gone = restore.tidy_earlier(cfg.data_dir)
+                if gone:
+                    print(f"[restore] deleted what was put aside on {', '.join(gone)}")
+            except Exception as e:      # never let this stop the tray
+                print(f"[tray] earlier memories: {type(e).__name__}")
+
     def setup(icon) -> None:
         icon.visible = True
         if show_event is not True:
             threading.Thread(target=listen_for_show, name="show", daemon=True).start()
-        if quiet:
-            # at login: just the icon; no window, and the recorder waits until start-up is over
-            control.stop.wait(LOGIN_DELAY)
-            if control.stop.is_set():
-                return
         from .ask import RELAY_TOKEN_FILE
         try:
             with ui_lock:
@@ -1043,6 +1092,7 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
             return
         gate.refresh()
         threading.Thread(target=reminders, name="reminders", daemon=True).start()
+        threading.Thread(target=earlier_memories, name="earlier", daemon=True).start()
         from . import hotkey
         if sys.platform in ("win32","darwin"):
             try:
@@ -1050,6 +1100,10 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
                 snips.append(SnipService(cfg, lambda: load_settings(cfg.data_dir).ui_lang).start())
             except Exception as e:      # noqa: BLE001 (everything else still works)
                 print(f"[tray] screenshots: {e}")
+            if snips and sys.platform == "darwin":
+                snips[0].closed = lambda: snip_ready(READY_AFTER)
+                threading.Thread(target=snip_ready, args=(busy.start_up_left() + READY_AT_LOGIN,), name="snip-ready",
+                                 daemon=True).start()
         threading.Thread(target=hotkey.run, args=(lambda: load_settings(cfg.data_dir).shortcuts, pause_key, control.stop, quick_key,
                                                   snip_now if snips else None),
                          name="hotkey", daemon=True).start()
@@ -1057,6 +1111,8 @@ def run_tray(cfg: Config, login: bool = False, *, beta_label: bool = False) -> i
         # the tray. A second start just rings the doorbell (first_tray).
         if not quiet:
             open_ui(icon, None)
+        elif ui:
+            threading.Thread(target=get_ready, args=(busy.start_up_left() + READY_AT_LOGIN,), name="ready", daemon=True).start()
         # Keep icon and tooltip up to date (privacy pauses, `safe on` typed in a terminal).
         while not control.stop.is_set():
             gate.refresh()

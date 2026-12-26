@@ -1,7 +1,7 @@
 from PIL import Image
 
 from deskmemory.browser import clean_url
-from deskmemory.redact import (entropy, find_sensitive, join_words, luhn_ok, redact,
+from deskmemory.redact import (entropy, find_sensitive, join_words, luhn_ok, redact, redact_for_ai,
                                  sensitive_boxes)
 from deskmemory.store import Store
 
@@ -24,6 +24,35 @@ def test_keys_passwords_codes():
 
 
 # ---- what must NOT be caught (your everyday numbers) ------------------------------------
+def test_passwords_for_one_app():
+    """The pages where people make one for Settings > Connections show it in plain letters."""
+    for page, kept in (
+            ("Generated app password\nYour app password for your device\nqwtz uiop asdf ghjk\nHow to use it", "How to use it"),
+            ("生成的应用专用密码\n适用于您设备的应用专用密码\nhave been with them\n使用方法", "使用方法"),
+            ("應用程式密碼：qwtz uiop asdf ghjk，請妥善保存", "請妥善保存"),
+            ("Your app-specific password is:\nqwtz-uiop-asdf-ghjk\nDone", "Done"),
+            ("POP3/IMAP/SMTP 服务\n您的授权码：qwtzuiopasdfghjk\n请妥善保管", "请妥善保管"),
+            ("使用授权密码登录第三方邮件客户端\nQWTZUIOPASDFGHJK\n只显示一次", "只显示一次"),
+            ("Done\nqwtz uiop asdf ghjk\nBack", "Back"),                    # its name wasn't read
+            ("qwtz-uiop-asdf-ghjk", "")):
+        out = redact_for_ai(page)
+        assert "[SECRET]" in out and kept in out, out
+        assert not any(w in out.lower() for w in ("uiop", "ghjk", "been with")), out
+    for text in ("They have been with them\nhave been with them\nthis will help your", "An app password is a 16-digit passcode",
+                 "一次性授权码已过期，请重新获取", "look at the four-part-list-here now", "app passwords: how they work"):
+        assert redact_for_ai(text) == text
+
+
+def test_the_secret_address_of_a_calendar():
+    """Google shows it when somebody connects a calendar in Settings > Connections. Whoever has it can read all of the calendar."""
+    for text in ("Secret address in iCal format\nhttps://calendar.google.com/calendar/ical/mia%40example.com/private-0a1b2c3d4e5f60718293a4b5c6d7e8f9/basic.ics\nCopy",
+                 "…google.com/calendar/ical/mia%40example.com/private-0a1b2c3d4e5f6071\n8293a4b5c6d7e8f9/basic.ics\nCopy"):
+        out = redact_for_ai(text)
+        assert "private-[SECRET]/basic.ics\nCopy" in out and "0a1b" not in out and "8293" not in out, out
+    for text in ("https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics", "example.com/private-facade/notes"):
+        assert redact_for_ai(text) == text
+
+
 def test_freight_numbers_untouched():
     for t in ["Container CMAU1234567 / TCNU7075028", "HBL# CNJ260800529 MBL# HLCUSHA2608GMAN5",
               "HS 9403.20.0050 / 9403200000", "Tel 562-951-6018", "FedEx 7946 1234 5678",

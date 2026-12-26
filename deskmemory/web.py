@@ -132,9 +132,28 @@ def _data_location(folder) -> str:
     return "default"
 
 
-def page_html(data_dir) -> bytes:
+SCRIPT = b'<script id="pageScript">'       # index.html: the page's own script, the last one
+# 12-26: the page of a window that is made ahead of time (spare.py). Its script is there as text only, so no clock runs,
+# nothing is asked and nothing of the user's is in it. deskGo makes it an ordinary page that was opened just now.
+HELD = b"""<script>
+window.deskGo = (url, theme, font) => {
+  history.replaceState(null, "", url);
+  document.documentElement.dataset.font = font;
+  applyTheme(theme);
+  const held = document.getElementById("pageScript"), now = document.createElement("script");
+  now.textContent = held.textContent;
+  held.replaceWith(now);
+  window.dispatchEvent(new Event("pywebviewready"));      // it was too early for the script that runs only now
+  return "ok";
+};
+</script>
+<script id="pageScript" type="text/plain">"""
+
+
+def page_html(data_dir, *, held: bool = False) -> bytes:
     """The page, told the chosen theme BEFORE it draws anything (<html data-theme=...>):
-    asking for it afterwards would show the wrong colours for a moment."""
+    asking for it afterwards would show the wrong colours for a moment.
+    held: it does nothing yet (HELD)."""
     from .privacy import load_settings
     try:
         st = load_settings(data_dir)
@@ -152,6 +171,8 @@ def page_html(data_dir) -> bytes:
                         b"<style>" + (assets / "plans.css").read_bytes() + b"</style>")
     page = page.replace(b'<script src="../../site/plans.js"></script>',
                         b"<script>" + (assets / "plans.js").read_bytes() + b"</script>")
+    if held:
+        page = page.replace(SCRIPT, HELD, 1)
     return page.replace(b"<html ", f'<html data-theme="{theme}" data-font="{font}" '.encode(), 1)
 ATTACH_CHARS = 20_000  # of an attached text file
 WEB_CONFIRM_S = 60     # how long a question waits for "may the AI search for this?"
@@ -422,11 +443,13 @@ class Api:
         import collections
         self.problems = collections.deque(maxlen=200)
         self._me: tuple[float, bytes, dict] | None = None  # 60 s cache per relay session
+        self._offered: list | None = None               # the apps that may be connected, as the server said last
         from .incoming import Incoming
         self.incoming = Incoming(self)
         self._cloud: dict = {}                          # 12-09: turning on cloud backup, step by step
         self._restore: dict = {}                        # 12-09: Settings > Backup & restore, step by step
         self._clean_status = {"running": False}
+        self._estimated = {"at": 0}             # what storage_plan has worked out so far
         self._paused = paused.PausedAsks(data_dir)
         self._chat_progress = {}
         self._progress_lock = threading.Lock()
@@ -461,6 +484,7 @@ class Api:
         self._looked = -1e9                             # when the user had the app in front of them (time.monotonic)
         self._outside: dict = {}                        # 12-23: connecting another app's to-dos and calendar
         self._outside_tried: dict = {}
+        self._signing_in: dict = {}                     # 12-24: a sign-in to an app that waits for the browser
         self._phone_guard = threading.Lock()
         self._phone = None
         self._phone_closed = False
@@ -726,7 +750,7 @@ class Api:
     def outside_status(self) -> dict:
         from . import google, microsoft, outside
         from .phone_sync import APP_STORE_ID
-        here = {"apple": sys.platform == "darwin", "microsoft": bool(microsoft.CLIENT_ID), "google": google.READY,
+        here = {"apple": sys.platform == "darwin", "microsoft": microsoft.READY, "google": google.READY,
                 "iphone": self._phone_paired()}
         offer = [x for x in outside.SOURCES if here.get(x, x not in outside.UNTRIED)]
         connected, job = outside.summary(self.store), self._outside
@@ -787,6 +811,46 @@ class Api:
                 self._outside_tried[source] = now
                 changed |= outside.refresh(self.store, self.data_dir, source, self._settings().ui_lang or "en")["changed"]
         return changed
+
+    # ---- Settings > Connections (12-24): mailboxes, calendars and apps, where the AI may look when you ask something (connect.py)
+    def connect(self, body: dict) -> dict:
+        from . import connect, microsoft
+        action, id, error = body.get("action"), str(body.get("id") or ""), ""
+        if action == "open":
+            return connect.open_item(self.data_dir, id, str(body.get("ref") or ""))
+        if action == "add":
+            error = connect.add(self.data_dir, *(str(body.get(k) or "") for k in ("source", "address", "password", "like")))
+        elif action == "connect":
+            self._sign_in_to(str(body.get("source")))
+        elif action == "cancel":
+            self._signing_in = {}
+        elif action == "disconnect":
+            connect.disconnect(self.data_dir, id)
+            with self.store.lock:
+                self._paused.forget_app(self.store.key, id)
+        elif action != "list":
+            raise ValueError("unknown action")
+        offered = connect.scope.OFFERED if self._offered is None else self._offered
+        return {"offer": [x for x in connect.SOURCES if x in offered and (x != "outlook" or microsoft.CLIENT_ID)],
+                "connected": connect.connected(self.data_dir), "job": self._signing_in, **({"error": error} if error else {})}
+
+    def _sign_in_to(self, source: str) -> None:
+        """In the background: the browser asks the person first. The page polls "list"."""
+        from . import connect
+        if source not in connect.LOGINS:
+            raise ValueError("unknown app")
+        job = self._signing_in = {"source": source, "running": True, "state": ""}
+
+        def work() -> None:
+            try:
+                connect.add_app(self.data_dir, source, lambda: self._signing_in is job)
+                job["state"] = "ok"
+            except Exception as e:                               # noqa: BLE001 (said on the page)
+                print(f"[connect] {source}: {type(e).__name__}")
+                job["state"] = "error"
+            finally:
+                job["running"] = False
+        threading.Thread(target=work, name=f"connect-{source}", daemon=True).start()
 
     def events(self, first: str, last: str, words: str = "") -> dict:
         from . import outside
@@ -1047,7 +1111,7 @@ class Api:
         open_terminal("python -m deskmemory recovery")
         return {"ok": True}
 
-    def _ai_ok(self) -> bool:
+    def _ai_ok(self, opening: bool = False) -> bool:
         """May the app use AI right now? (12-08) AI is on and set up, and, through our server,
         the plan includes AI (welcome / Pro; the free plan doesn't). Own key: always.
         Can't reach the server: say yes, and let the server answer (402) if not."""
@@ -1057,8 +1121,8 @@ class Api:
         if st.ai_provider != "relay":
             from . import ask
             return ask.load_ai_key(self.data_dir, ask.AI_KEY_FILE) is not None
-        m = self.me()
-        if _pending_gift(m) or (m.get("preview") and _pending_gift(self._me_real())):
+        m = self.me(opening=opening)
+        if _pending_gift(m) or (m.get("preview") and _pending_gift(self._me_real(opening=opening))):
             return False
         if m.get("error"):
             return True
@@ -1066,7 +1130,7 @@ class Api:
             return False
         return bool(m.get("signed_in")) and m.get("ai", True) is not False
 
-    def _signin_needed(self) -> bool:
+    def _signin_needed(self, opening: bool = False) -> bool:
         """AI is off only because nobody is signed in (or the sign-in has expired)."""
         st = self._settings()
         if st.ai_provider != "relay":
@@ -1074,7 +1138,7 @@ class Api:
         if not st.ai_enabled:
             from . import ask
             return not ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE)
-        m = self.me()
+        m = self.me(opening=opening)
         return not m.get("signed_in") and not m.get("error")
 
     def _no_ai(self, why: str) -> str:
@@ -1109,9 +1173,9 @@ class Api:
                 "SELECT MIN(ts) FROM captures WHERE app IS NOT ?", (UPLOAD_APP,)).fetchone()
         return first is None or now - first < self.GIFT_FRESH_DAYS * 86400
 
-    def me(self, *, fresh=False) -> dict:
+    def me(self, *, fresh=False, opening=False) -> dict:
         p = self._preview()
-        real = self._me_real(fresh=True) if fresh else self._me_real()
+        real = self._me_real(fresh=fresh, opening=opening)
         if real.get("signed_in") or real.get("has_token"):
             with self.store.lock:
                 if self.store.get_meta("acct:ever") != "1":
@@ -1135,8 +1199,24 @@ class Api:
             self.store.set_meta("dev:preview", "" if state == "off" else state)
         return self.me()
 
-    def _me_real(self, *, fresh=False) -> dict:
-        """Who is signed in, the plan and the models it allows (from the relay)."""
+    def _me_known(self, session: bytes, info: dict | None = None, forget: bool = False) -> dict | None:
+        """What the server said about this account last time, also before DeskMemory was started again."""
+        with self.store.lock:
+            saved = self.store.get_meta("acct:last") or ""
+            text = json.dumps([session.hex(), info]) if info else "" if forget else saved
+            if text != saved:
+                self.store.set_meta("acct:last", text)
+        try:
+            owner, info = json.loads(text)
+        except ValueError:
+            return None
+        return info if owner == session.hex() else None
+
+    def _me_real(self, *, fresh=False, opening=False) -> dict:
+        """Who is signed in, the plan and the models it allows (from the relay).
+        opening (12-25): the window doesn't wait for the server, which can take seconds. It gets the last
+        answer, marked "old", and asks again by itself (catchUp in index.html). The server still decides
+        what the account may do."""
         from . import ask
         s = self._settings()
         base = {"login": self.login_state, "ai_enabled": s.ai_enabled,
@@ -1155,16 +1235,24 @@ class Api:
         cached = self._me
         if not fresh and cached and time.time() - cached[0] < 60 and cached[1] == session:
             info = cached[2]
+        elif opening and not fresh and (info := self._me_known(session)):
+            base["old"] = True
+            if 0 < (info.get("resets_at") or 0) <= time.time():     # those Credits were for a time that is over
+                info = {**info, "points_used": 0, "resets_at": None}
         else:
             try:
                 info = ask.RelayProvider(s.ai_relay_url, token).me()
             except ask.ProviderError as e:
                 if getattr(e, "code", None) == 401:      # the server no longer accepts this sign-in
+                    self._me_known(session, forget=True)
                     return {**base, "signed_in": False, "expired": True}
                 return {**base, "signed_in": False, "error": str(e)}
             if token != ask.load_ai_key(self.data_dir, ask.RELAY_TOKEN_FILE):
                 return {**base, "signed_in": False, "error": "session_changed"}
             self._me = (time.time(), session, info)
+            self._me_known(session, info)
+        if isinstance(info.get("apps"), list):
+            self._offered = info["apps"]
         allowed = info.get("models") or []
         everything = info.get("all_models") or {}
         def price(m):
@@ -1215,6 +1303,7 @@ class Api:
                 "team": info.get("team") if isinstance(info.get("team"), dict) else None,     # team.py
                 # how much one question may look up online
                 "web": web if isinstance(web, dict) and all(type(web.get(k)) is int for k in ("searches", "pages")) else None,
+                "apps": info.get("apps") if isinstance(info.get("apps"), list) else None,       # where the AI may look (connect.py)
                 "features": [f for f in info.get("features") or [] if isinstance(f, str)],
                 "admin": bool(info.get("admin"))}
 
@@ -1241,6 +1330,7 @@ class Api:
         if not mine:
             return
         self._me = None
+        self._me_known(b"", forget=True)
         backup = s.cloud_mode == "convenient"
         with self.store.lock:
             told = self.store.get_meta("signin:over") == mine
@@ -2880,12 +2970,29 @@ class Api:
         self._storage = (time.time(), r)
         return r
 
+    def storage_earlier(self, body: dict | None = None) -> dict:
+        """12-26: the memories from before a restore or a merge, beside the data folder (restore.py).
+        {"id", "ticket"} deletes one: it may hold screenshots that are nowhere else, so it asks for the PIN."""
+        from . import restore
+        if body is not None:
+            if body.get("id") not in {x["id"] for x in restore.earlier(self.data_dir)}:
+                raise ValueError("id")
+            self._use_ticket(body.get("ticket"))
+            try:
+                restore.drop_earlier(self.data_dir, body["id"])
+            except OSError:
+                return {"error": "in_use"}
+            finally:
+                self._storage = None              # the drive has more room soon
+                threading.Thread(target=restore.clear_dropped, args=(self.data_dir,), name="earlier", daemon=True).start()
+        return {"earlier": restore.earlier(self.data_dir)}
+
     # ---- one-click clean-up (12-09): old full screenshots become a few small key ones ----------
     def _keeps(self) -> list[int]:
         k = self._settings().keep_screenshots_days or 7
         return [x for x in sorted({k, 3, 1}, reverse=True) if x <= k]
 
-    def _picture_plan(self, settings, keep, now, *, preview_costs=None, check=False):
+    def _picture_plan(self, settings, keep, now, *, preview_costs=None, preview_days=None, check=False):
         """One-off cleanup must never apply the age limits for keys or history."""
         import contextlib
         import dataclasses
@@ -2898,7 +3005,7 @@ class Api:
                 every = retention.auto_every(reader) if reader.get_meta(retention.CONFIRMED) == "1" else 0
                 mb = budget.project_for_store(reader, self.data_dir, settings, every)["effective_key_mb"]
                 return retention.make_plan(reader, Path(self.data_dir), s, now, measure=False, key_mb=mb,
-                                           preview_costs=preview_costs, check=check)
+                                           preview_costs=preview_costs, preview_days=preview_days, check=check)
         with self.store.lock:
             return retention.make_plan(self.store, Path(self.data_dir), s, now, measure=False)
 
@@ -2909,15 +3016,28 @@ class Api:
         prefs.extend([s.keep_screenshots_days, s.keep_keyframes_days, s.keep_text_days, s.kept_pictures])
         return hashlib.sha256(json.dumps([prefs, plan.to_keyframe, plan.to_drop]).encode()).hexdigest()
 
-    def storage_plan(self) -> dict:
-        """Estimate savings under the same policy used to carry out each choice."""
+    def storage_plan(self, keep: int | None = None, at: float = 0) -> dict:
+        """Estimate savings under the same policy used to carry out each choice.
+
+        With a lot of pictures each choice takes seconds. So the page asks for one at a time and shows
+        what it has: keep=0 is the first, "more" says which are left, and those are asked for with the
+        "preview_at" of the first. What was worked out for one is used again for the next."""
         from . import retention
-        s = self._settings()
-        out, sizes = [], {}
-        preview_costs = {}  # One request only. Cleanup remeasures independently.
-        now = time.time()
-        for k in self._keeps():
-            plan = self._picture_plan(s, k, now, preview_costs=preview_costs)
+        s, keeps, now = self._settings(), self._keeps(), time.time()
+        if keep:
+            if keep not in keeps or not now - 3600 <= at <= now:
+                raise ValueError("Preview cleanup again.")
+            now = at
+        known = self._estimated
+        if known["at"] != now:
+            # For this preview only. Cleanup remeasures independently.
+            known = self._estimated = {"at": now, "costs": {}, "days": {}, "sizes": {}}
+        sizes = known["sizes"]
+        todo = keeps if keep is None else [keep or keeps[0]]
+        more = [k for k in keeps if k < todo[-1]]
+        out = []
+        for k in todo:
+            plan = self._picture_plan(s, k, now, preview_costs=known["costs"], preview_days=known["days"])
             est = retention.thumb_estimate(plan.width)
 
             def size(rel):
@@ -2935,7 +3055,9 @@ class Api:
             out.append({"keep": k, "shots": len(plan.to_keyframe) + len(plan.to_drop), "free": free})
             if plan.smart:
                 out[-1].update(preview_at=now, preview=self._plan_digest(plan, s))
-        return {"choices": out, **self.storage(), "smart_storage": s.smart_storage}
+        if not more and self._estimated is known:
+            self._estimated = {"at": 0}
+        return {"choices": out, "more": more, "preview_at": now, "smart_storage": s.smart_storage}
 
     def clean_status(self) -> dict:
         # Snapshots are replaced as a unit, never blocked behind a database query.
@@ -3155,9 +3277,10 @@ class Api:
                 paths = st.delete_everything()
                 self.memory.was.clear()
                 self.memory.leave_old()
-                from . import outside
+                from . import connect, outside
                 for source in outside.ACCOUNTS:
                     outside.account(source).forget(self.data_dir)
+                connect.forget_all(self.data_dir)
                 start = end = None
                 if body.get("cloud"):
                     st.set_meta("acct_synced", "")
@@ -3205,7 +3328,13 @@ class Api:
         files = self._gone_files(paths)
         if body.get("all"):
             import shutil
+            from . import restore
             shutil.rmtree(self.data_dir / "opened", ignore_errors=True)
+            try:
+                restore.drop_earlier(self.data_dir)       # 12-26: what was there before a restore is this memory too
+            except OSError:
+                print("[forget] an earlier memory is in use: it goes within the hour")
+            threading.Thread(target=restore.clear_dropped, args=(self.data_dir,), name="earlier", daemon=True).start()
         print(f"[forget] deleted {screens} screens, {files} pictures")
         return {"deleted": screens, "pictures": files}
 
@@ -3415,6 +3544,7 @@ class Api:
         if p.exists():
             p.unlink()
         self._me = None
+        self._me_known(b"", forget=True)
         self._signin_settled()
         return {"signed_in": False}
 
@@ -4015,7 +4145,7 @@ class Api:
     def _go_on(self, chat: str, items: list[dict]) -> dict:
         """Ask what came too late for the last answer, all of it as one question."""
         first, *more = items
-        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages") if first.get(k)}}
+        turn = {**self._new_turn(first["text"], first["attach"]), **{k: first[k] for k in ("by", "pages", "timed") if first.get(k)}}
         turn = self._with(turn, more)
         work = self._begin(chat, turn, model=items[-1]["model"], web=items[-1]["web"], attach=[x["attach"] for x in items if x["attach"]])
         threading.Thread(target=work, name="ask", daemon=True).start()
@@ -4071,12 +4201,12 @@ class Api:
 
     def _with(self, turn: dict, items: list[dict]) -> dict:
         """A turn with what was added to the question. "q" has all of it, "added" the later parts once more.
-        by, pages: of what the main chat of the project has added (team.py)."""
+        by, timed, pages: of what the main chat of the project has added (team.py)."""
         turn = dict(turn)
         for x in items:
             more = self._new_turn(x["text"], x["attach"])
             turn["q"] += "\n\n" + x["text"]
-            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **({"by": x["by"]} if x.get("by") else {})}]
+            turn["added"] = turn.get("added", []) + [{"q": x["text"], "att": more["att"], **{k: x[k] for k in ("by", "timed") if x.get(k)}}]
             if x.get("pages"):
                 turn["pages"] = turn.get("pages", []) + x["pages"]
             if more.get("file"):
@@ -4111,13 +4241,13 @@ class Api:
             self.team.ended()
 
     def _answer(self, question, chat, model, attach, online, interactive, saved, web, progress, begun, notes):
-        from . import addresses, conversation
+        from . import addresses, connect, conversation
         from .__main__ import make_asker
         from .ask import Answer, ProviderError, RelayProvider, scope
         from .clipboard import own_clips_question
         from .config import Config
         from .learn import FIRST
-        from .team import Orders, asks
+        from .team import Orders, asked, asks
         # Check the real plan before reading private context or writing a turn.
         # A preview never grants access, and a paid pack works independently.
         cfg = self._settings()
@@ -4251,6 +4381,9 @@ class Api:
             with self.store.lock:              # only when there are any
                 asker.past_chats = bool(self.store.conn.execute("SELECT 1 FROM chats WHERE id <> ? LIMIT 1", (chat,)).fetchone())
         asker.may_ask = bool(chat) and interactive is True and ("choices" in features or cfg.ai_provider != "relay")
+        # The user knows that the AI looks there only when they ask something. So never for a scheduled task (team.py).
+        if asker.assistant and asked(ours) and (cfg.ai_provider != "relay" or account.get("apps") is not None):
+            asker.apps = connect.Lookup(self.data_dir, turns, account.get("apps"))
         asker.chat = chat
         number = len(turns) + 1
         if saved and chat:
@@ -4340,6 +4473,9 @@ class Api:
             if not isinstance(e, ProviderError):
                 raise
             return failure
+        finally:
+            if asker.apps:
+                asker.apps.close()
         # What the user added has reached the AI, or else it is the next question. When they stopped the answer
         # it stays where it is, except for what they wrote after that.
         rest = live.finish()
@@ -4378,6 +4514,8 @@ class Api:
             out["choices"] = a.choices
         if orders and orders.chats and not a.stopped:
             out["team"] = orders.chats         # the chats it gives work to
+        if a.apps:
+            out["apps"] = a.apps
         mem = {}
         if asker.notebook and (asker.notebook.shown or asker.notebook.changes):
             mem = {"sent": asker.notebook.shown[:40], "used": a.used, "changes": asker.notebook.changes}
@@ -4399,6 +4537,8 @@ class Api:
                 turn["did"] = a.did
             if a.choices:
                 turn["choices"] = a.choices
+            if a.apps:
+                turn["apps"] = a.apps
             if mem:
                 turn["mem"] = mem
             if getattr(a, "window", None):
@@ -4412,7 +4552,7 @@ class Api:
                 if done and how and not a.stopped:
                     projects.note(self.store, chat, asks=needs_user)
                 if done and out.get("team"):
-                    self.team.begin(how["project"]["id"], turn["ts"], orders)
+                    self.team.begin(how["project"]["id"], turn, orders)
             if done and asker.assistant and explicit and number <= FIRST and not by:
                 self.memory.name(chat)         # when the question alone didn't say what it is about
             if done and explicit and not online and a.steps and not a.stopped:
@@ -5265,7 +5405,7 @@ class Api:
                 raise ValueError("op")
         return {**self.projects_list(), **({"open": self.project_get(id)} if id else {}), **({"made": made} if made else {})}
 
-    def today(self, d: str) -> dict:
+    def today(self, d: str, opening: bool = False) -> dict:
         """The Today page: facts (free, local) + the saved AI summary, if any."""
         from . import diary
         with self.store.lock:
@@ -5274,7 +5414,7 @@ class Api:
                 "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM captures ORDER BY 1")]
         stale = bool(s) and f["screens"] > s.get("screens_then", 0) + 20 \
             and time.time() - s.get("made_at", 0) > 1800          # at most every 30 min
-        can_write = self._ai_ok()
+        can_write = self._ai_ok(opening)
         with self.store.lock:
             lp = [o for o in diary.loops(self.store, d) if not o["pending"]]
         if not self._settings().auto_todos:            # "Find to-dos for me" is off
@@ -5287,15 +5427,15 @@ class Api:
         else:
             recording = "paused" if self.recorder.state().get("paused") else "enabled"
         return {"facts": f, "recording": recording, "summary": s, "stale": stale, "days": days, "can_write": can_write,
-                "signin": not can_write and self._signin_needed(), "loops": lp}
+                "signin": not can_write and self._signin_needed(opening), "loops": lp}
 
-    def loops(self) -> dict:
+    def loops(self, opening: bool = False) -> dict:
         from . import diary
         on = self._settings().auto_todos
         with self.store.lock:
             out = diary.all_loops(self.store, ai=on)
             out["check_due"] = on and diary.check_due(self.store) and bool(out["open"])
-        out["can_check"] = on and self._ai_ok()
+        out["can_check"] = on and self._ai_ok(opening)
         out["auto"] = on
         with self.store.lock:
             out["lists"] = diary.get_lists(self.store)
@@ -5781,6 +5921,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.favs_set(body))
                 if url.path == "/api/storage/clean":
                     return self._json(api.storage_clean(body))
+                if url.path == "/api/storage/earlier":
+                    return self._json(api.storage_earlier(body))
                 if url.path == "/api/forget":
                     return self._json(api.forget(body))
                 if url.path == "/api/forget/ticket":
@@ -5823,6 +5965,8 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.memories_set(body))
                 if url.path == "/api/import":
                     return self._json(api.import_data(body))
+                if url.path == "/api/connect":
+                    return self._json(api.connect(body))
                 if url.path == "/api/history/import-past":
                     return self._json(api.import_past(body))
                 if url.path == "/api/error/preview":
@@ -5945,7 +6089,7 @@ def make_handler(api: Api, token: str, port: int):
                     # 12-13: the Mac's window (pywebview on WebKit) builds window.pywebview.api with
                     # new Function(), which needs 'unsafe-eval'; WebView2 on Windows doesn't.
                     evals = " 'unsafe-eval'" if sys.platform == "darwin" else ""
-                    return self._send(200, page_html(api.data_dir), "text/html; charset=utf-8", {
+                    return self._send(200, page_html(api.data_dir, held="spare" in qs), "text/html; charset=utf-8", {
                         "Content-Security-Policy": "default-src 'self'; img-src 'self' blob: data:;"
                         " style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'" + evals})
                 if url.path == "/api/lock":       # free: the lock screen needs language + state
@@ -5963,8 +6107,10 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.storage())
                 if url.path == "/api/storage/progress":
                     return self._json(api.clean_status())
+                if url.path == "/api/storage/earlier":
+                    return self._json(api.storage_earlier())
                 if url.path == "/api/storage/plan":
-                    return self._json(api.storage_plan())
+                    return self._json(api.storage_plan(int(qs.get("keep", ["0"])[0]), float(qs.get("at", ["0"])[0])))
                 if url.path == "/api/search":
                     return self._json(api.search(qs.get("q", [""])[0]))
                 if url.path == "/api/capture/near":
@@ -6010,7 +6156,8 @@ def make_handler(api: Api, token: str, port: int):
                     d = qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]
                     return self._json(activity_icons.observe(api.day(d)))
                 if url.path == "/api/today":
-                    return self._json(activity_icons.observe(api.today(qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0])))
+                    return self._json(activity_icons.observe(api.today(
+                        qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0], opening="open" in qs)))
                 if url.path == "/api/today/summary":
                     return self._json(api.today_summary(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
@@ -6024,7 +6171,7 @@ def make_handler(api: Api, token: str, port: int):
                     return self._json(api.week_report(
                         qs.get("d", [datetime.now().strftime("%Y-%m-%d")])[0]))
                 if url.path == "/api/loops":
-                    return self._json(api.loops())
+                    return self._json(api.loops(opening="open" in qs))
                 if url.path == "/api/events":
                     return self._json(api.events(qs.get("from", [""])[0], qs.get("to", [""])[0], qs.get("q", [""])[0][:100]))
                 if url.path == "/api/loops/when":
@@ -6096,7 +6243,7 @@ def make_handler(api: Api, token: str, port: int):
                 if url.path == "/api/login/status":          # cheap: the page asks often while you sign in
                     return self._json(dict(api.login_state))
                 if url.path == "/api/me":
-                    return self._json(api.me(fresh=True) if qs.get("fresh") else api.me())
+                    return self._json(api.me(fresh="fresh" in qs, opening="open" in qs))
                 if url.path == "/api/settings":
                     return self._json(api.settings())
                 if url.path == "/api/feedback/usage":

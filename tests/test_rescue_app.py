@@ -73,7 +73,7 @@ def start(memory, monkeypatch):
             control.stop.wait()
         monkeypatch.setattr(recorder, "record", recording)
 
-        def show(url):
+        def show(url, **_):
             """The window: what does its page get? Then the user quits."""
             at = urlparse(url)
             c = http.client.HTTPConnection("127.0.0.1", at.port, timeout=10)

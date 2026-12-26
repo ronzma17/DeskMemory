@@ -390,8 +390,11 @@ class Learner:
         near = [projects.memory(self.store, x["id"]) for x in projects.remembered(self.store, home)[-KNOWN:]] if home else self._near(said)
         found = self._ask(provider, {
             "task": "chat", "said": redact_for_ai(said)[:6000], "today": when.strftime("%Y-%m-%d %A"), "known": self._listed(near),
-            "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600], "a": redact_for_ai(str(t.get("answer") or ""))[:600]}
-                        for t in turns[max(0, n - 2):n]]})
+            # The AI memory never learns from the user's connected apps (connect.py). So an answer from there stays out,
+            # and those after it, too: they may repeat what was in it.
+            "earlier": [{"q": redact_for_ai(str(t.get("q") or ""))[:600],
+                         "a": "" if any(x.get("apps") for x in turns[:i + 1]) else redact_for_ai(str(t.get("answer") or ""))[:600]}
+                        for i, t in enumerate(turns[:n]) if i >= n - 2]})
         self._mark(item, self._into(home, found.get("changes"), near) if home else
                    self.apply(found.get("changes"), near, "chat", item["chat"], when.strftime("%Y-%m-%d")))
 

@@ -19,13 +19,14 @@ import queue
 import sys
 import threading
 import time
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
 
 from . import snipdraw as sd
-from . import diagnostics
+from . import busy, diagnostics
 from .snipdraw import DESK, INK, LINE, MUTED, PAPER
 
 TEXT = {
@@ -1013,6 +1014,20 @@ def note(root, message: str, s: float, wa) -> None:
 
 
 # ---- the service the tray runs -----------------------------------------------------------------
+@contextmanager
+def front_stays():
+    """No program takes the keyboard from the one in front meanwhile. Windows lets a program that has just started do
+    that until somebody types or clicks, even with a hidden window (12-26). Keep it short: one that you open just then
+    would stay behind the others."""
+    import ctypes
+    lock = ctypes.windll.user32.LockSetForegroundWindow
+    lock(1)                                          # LSFW_LOCK. Refused when we couldn't take it anyway: just as good
+    try:
+        yield
+    finally:
+        lock(2)                                      # LSFW_UNLOCK
+
+
 class SnipService:
     """Made once by the tray; trigger() (from the shortcut or the menu) opens a screenshot."""
 
@@ -1024,6 +1039,7 @@ class SnipService:
         self._guard=threading.Lock()
         self._notice = ""
         self.ready = threading.Event()
+        self.closed = lambda: None               # Mac: a screenshot's program has ended
 
     def start(self) -> "SnipService":
         if sys.platform == "win32":
@@ -1063,9 +1079,17 @@ class SnipService:
             finally:
                 with self._guard:
                     self.busy, self._notice = False, result
+            self.closed()
 
         threading.Thread(target=take, daemon=True, name="mac-snip").start()
         return True
+
+    def get_ready(self) -> None:
+        """Mac: the program of the next screenshot, ahead of time."""
+        with self._guard:
+            if not self.busy:
+                from .mac_snip import prepare
+                prepare()
 
     def _run(self) -> None:
         try:
@@ -1076,6 +1100,11 @@ class SnipService:
         root = self.root = tk.Tk()
         root.withdraw()
         root.title("DeskMemory")
+        # Tk makes its first window the active one here, even this hidden one. Good when you open DeskMemory yourself:
+        # that is how its own window, which comes next, gets to the front. But at login another program may have come up
+        # by itself, and what you type there would go nowhere
+        with front_stays() if busy.start_up_left() else nullcontext():
+            root.update_idletasks()
         self.ready.set()
 
         def poll() -> None:

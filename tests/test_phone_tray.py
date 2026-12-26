@@ -42,7 +42,7 @@ def test_tray_starts_once_then_focuses_existing_window(monkeypatch):
         return proc
 
     monkeypatch.setattr(appwindow.subprocess, "Popen", launch)
-    monkeypatch.setattr(appwindow, "bring_to_front", focus.append)
+    monkeypatch.setattr(appwindow, "bring_to_front", lambda pid: focus.append(pid) or True)
     assert tray._show_desktop(window, modes, URL, "phone", beta_label=True)
     assert launches == [URL + "&page=phone"] and commands == []
     assert not tray._show_desktop(window, modes, URL, "phone", beta_label=True)

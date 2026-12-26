@@ -375,6 +375,39 @@ def activate(pid: int) -> bool:
         return False
 
 
+_waits = False        # this program's window is made ahead of time, and nobody has asked for it yet
+
+
+def wait_quietly() -> None:
+    """The next window's program (spare.py), before pywebview is loaded: pywebview gives it an icon in the Dock and brings
+    it to the front, also for a hidden window. Somebody is working in another app then. So neither until come_forward()."""
+    global _waits
+    import AppKit
+    import objc
+
+    class DeskMemoryWaiting(AppKit.NSApplication):
+        def setActivationPolicy_(self, policy):
+            return _waits or objc.super(DeskMemoryWaiting, self).setActivationPolicy_(policy)
+
+        def activateIgnoringOtherApps_(self, others):
+            if not _waits:
+                objc.super(DeskMemoryWaiting, self).activateIgnoringOtherApps_(others)
+
+    DeskMemoryWaiting.sharedApplication().setActivationPolicy_(AppKit.NSApplicationActivationPolicyAccessory)
+    _waits = True
+
+
+def come_forward(ns) -> None:
+    """...and from now on it is like any other window. Main thread only."""
+    global _waits
+    import AppKit
+    _waits = False
+    app = AppKit.NSApplication.sharedApplication()
+    app.setActivationPolicy_(AppKit.NSApplicationActivationPolicyRegular)
+    ns.makeKeyAndOrderFront_(None)
+    app.activateIgnoringOtherApps_(True)
+
+
 _delegate = None      # NSApplication itself only keeps a weak link to it
 
 

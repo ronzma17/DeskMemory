@@ -17,9 +17,11 @@ from . import accounts, outside
 from .accounts import Kept, NotYours, SignIn, from_browser
 from .login import LoginError, _json
 
-# The app's public id at Microsoft (Entra admin center > App registrations). Not a secret. Empty: the
-# app doesn't offer Microsoft.
-CLIENT_ID = os.environ.get("DESKMEMORY_MICROSOFT_CLIENT", "")
+# The app's public id at Microsoft (Entra admin center > App registrations). Not a secret. Mail is read with it, too
+# (outlook.py). Empty: the app doesn't offer Microsoft.
+CLIENT_ID = os.environ.get("DESKMEMORY_MICROSOFT_CLIENT", "fcc7aa0a-ce7c-41df-b4a3-26267d632c9d")
+# To-dos and the calendar wait for their part of the privacy page.
+READY = bool(CLIENT_ID and os.environ.get("DESKMEMORY_MICROSOFT_IMPORT"))
 AUTH = "https://login.microsoftonline.com/common/oauth2/v2.0/"
 GRAPH = "https://graph.microsoft.com/v1.0"
 # Not Calendars.ReadBasic: the documentation says it's enough, but personal accounts get a 401 with it
@@ -32,13 +34,15 @@ CLOSED = (401, 403, 404)                     # not yours to read (with a token f
 forget = KEPT.forget
 
 
+def page(scopes: str):
+    """The page to sign in at, for accounts.from_browser."""
+    return lambda redirect, challenge, state: AUTH + "authorize?" + urllib.parse.urlencode({
+        "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "response_mode": "query",      # it ignores the port, for "localhost" only
+        "scope": scopes, "state": state, "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "select_account"})
+
+
 def sign_in(data_dir, conn: str, open_browser=webbrowser.open) -> None:
-    def page(redirect: str, challenge: str, state: str) -> str:        # Microsoft ignores the port, for "localhost" only
-        return AUTH + "authorize?" + urllib.parse.urlencode({
-            "client_id": CLIENT_ID, "response_type": "code", "redirect_uri": redirect, "response_mode": "query",
-            "scope": SCOPES, "state": state, "code_challenge": challenge, "code_challenge_method": "S256",
-            "prompt": "select_account"})
-    code, redirect, verifier = from_browser(page, open_browser)
+    code, redirect, verifier = from_browser(page(SCOPES), open_browser)
     token = _json(AUTH + "token", {"client_id": CLIENT_ID, "grant_type": "authorization_code", "code": code,
                                    "redirect_uri": redirect, "code_verifier": verifier, "scope": SCOPES})
     if not token.get("refresh_token"):

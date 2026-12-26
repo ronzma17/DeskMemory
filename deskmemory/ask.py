@@ -60,6 +60,7 @@ SEARCH_CONTEXT = 3       # of those, how many get nearby lines (was 5)
 SCREEN_PAGE = 2500       # read_screen gives a screen in pages of this many characters
 ONLINE_CHARS = 8000      # what a web search or a page says. The server keeps it to half of that
 ONLINE_AT_ONCE = 3       # searches and pages of one round that run at the same time
+APP_CHARS = 6000         # what a search in the connected apps or a part of a mail says
 # Why smaller (11-27): every step re-sends ALL earlier results, so each extra character
 # is paid for again at every later step. One question on 3.8 Flash took 140,568 input
 # tokens. Smaller results up front are cheaper AND keep the cache working (unlike
@@ -236,7 +237,7 @@ class RelayProvider(GeminiProvider):
         self.can_stop = False              # the server ends a request when it is told to (/v1/stop)
         self.tells = False                 # it says how far the AI is while it works on an answer or a summary
         self.on_live = None                # called with that: Draft.hear
-        self.more: dict = {}               # what else goes along: "project" and "effort" of a chat in a project
+        self.more: dict = {}               # what else goes along: "project" and "effort" of a chat in a project, "apps" (scope.APPS)
         self.patient = False               # nobody waits for this answer: rather let the others finish first
 
     def _send(self, url: str, body: dict, **more) -> dict:
@@ -442,6 +443,7 @@ class Answer:
     online: bool = False
     widget: str = ""
     web: list[dict] = field(default_factory=list)          # looked up online: {"query", "sites"}, with "page" for one it read
+    apps: list[dict] = field(default_factory=list)         # looked up in the connected apps (connect.Lookup.used)
     memory: dict = field(default_factory=dict)  # bounded activity summary, never raw tool results
     did: list[dict] = field(default_factory=list)          # every lookup in its order, for the user (Asker._began)
     used: list[str] = field(default_factory=list)          # which of the user's memories shaped the answer (ids)
@@ -600,21 +602,24 @@ def _what_was_checked(q, last, lang):
              scope.CHATS_TOOL: ("Earlier chats", "以前的聊天", "以前的聊天"),
              scope.THIS_CHAT_TOOL: ("Earlier in this chat", "这个聊天前面的内容", "這個聊天前面的內容"),
              scope.READ_TOOL: ("Other chats of the project", "项目里的其他对话", "專案裡的其他對話"),
-             scope.PROJECT_TOOL: ("Project files", "项目资料", "專案資料")}
+             scope.PROJECT_TOOL: ("Project files", "项目资料", "專案資料"),
+             scope.APPS_TOOL: ("Your connected apps", "连接的 app", "連接的 app"),
+             scope.USE_TOOL: ("Your connected apps", "连接的 app", "連接的 app"),
+             scope.ITEM_TOOL: ("Opened", "打开看了", "打開看了")}
     lines = [say("Yes. I looked here:", "查过，查了这些：", "查過，查了這些：")]
     for entry in info["searches"]:
         count, web = entry.get("returned"), entry["tool"] in scope.WEB_NAMES
         if count is None:
             found = say(" (didn’t work)", "（没查成）", "（沒查成）")
-        elif not count and entry["tool"] == scope.PAGE_TOOL:
+        elif not count and entry["tool"] in (scope.PAGE_TOOL, scope.ITEM_TOOL):
             found = say(" (couldn’t be read)", "（没读到内容）", "（沒讀到內容）")
         elif not count:
             found = say(" (nothing found)", "（没找到）", "（沒找到）")
         else:
-            found = "" if web or entry["tool"] == "read_screen" else say(f" ({count} found)", f"（找到 {count} 条）",
+            found = "" if web or entry["tool"] in ("read_screen", scope.ITEM_TOOL) else say(f" ({count} found)", f"（找到 {count} 条）",
                                                                          f"（找到 {count} 筆）")
-        lines.append("- " + say(*names[entry["tool"]]) + say(": ", "：", "：")
-                     + (entry.get("query") or "#" + (entry.get("id") or entry.get("number", ""))) + found)
+        about = entry.get("query") or entry.get("from") or entry.get("since") or (f"#{ref}" if (ref := entry.get("id") or entry.get("number")) else "")
+        lines.append("- " + say(*names[entry["tool"]]) + (say(": ", "：", "：") + about if about else "") + found)
     if info.get("more_searches"):
         lines.append(say("…and a few more.", "还有几次没列出来。", "還有幾次沒列出來。"))
     return "\n".join(lines)
@@ -659,13 +664,13 @@ def _activity(tool, args, result):
         args = {"query": result.get("chat", "")}
     if tool == scope.PROJECT_TOOL and not args.get("query"):
         args = {"query": result.get("file", "")}
-    for k in ("query", "since", "until", "id", "number"):
+    for k in ("query", "from", "since", "until", "spam", "people", "id", "number"):
         if k in args:
             entry[k] = redact_for_ai(str(args[k]))[:64]
     if "error" in result:
         entry["error"] = True
     else:
-        entry["returned"] = 1 if "text" in result else len(result.get("results", []))
+        entry["returned"] = result.get("total", 1) if "text" in result else len(result.get("results", []))
     return entry
 
 
@@ -715,6 +720,7 @@ class Asker:
         self.mine = True                    # the question is the user's own, not one that the main chat's AI wrote
         self.team = False                   # nobody waits in front of this answer: it is a task
         self.effort = ""                    # how long the AI thinks: low, medium, high. "": as long as the model does here
+        self.apps = None                    # connect.Lookup: mailboxes, calendars and other apps. None: the app or the server has no connections
         self.chat = ""                      # the open one
         self.earlier = None                 # it, in the versions of conversation.py. None: the last few exchanges
         self.window: dict = {}              # how much of it went along
@@ -932,6 +938,53 @@ class Asker:
                     self._ended(ans, step, told[i] if "error" in told[i] else {"results": row["sites"]}, row.get("failed"))
         return {i: _tool_json(result, ONLINE_CHARS) for i, result in told.items()}
 
+    def _look_in_apps(self, calls, ans) -> dict[int, str]:
+        """The same for the connected apps. Their servers can take a while, so never while the database is locked."""
+        jobs = [(i, call["name"], call.get("args") or {}) for i, call in enumerate(calls) if call.get("name") in scope.APP_NAMES]
+        if not jobs:
+            return {}
+        if not self.apps:
+            return {i: _tool_json({"error": "nothing is connected"}) for i, *_ in jobs}
+        self.on_stage(self.apps.stage([(tool, args) for _, tool, args in jobs]))
+        steps = [self._began(ans, tool, self.apps.sought(tool, args), app=self.apps.stage([(tool, args)]).partition("_")[2]) for _, tool, args in jobs]
+
+        def look(job):
+            _, tool, args = job
+            how = {scope.APPS_TOOL: self.apps.search, scope.ITEM_TOOL: self.apps.read, scope.USE_TOOL: self.apps.use}[tool]
+            try:
+                return self.live.do(lambda: how(args, self.addresses.mail, *([self.addresses.real] if tool == scope.USE_TOOL else [])), free=True)
+            except Cut:
+                return INTERRUPTED
+            except Exception as e:             # noqa: BLE001 (never lose the question)
+                print(f"[connect] {tool}: {type(e).__name__}")
+                return {"error": "couldn't look there"}
+        with ThreadPoolExecutor(ONLINE_AT_ONCE) as pool:
+            found = list(pool.map(look, jobs))
+        ans.apps = self.apps.used
+        for (_, tool, args), step, result in zip(jobs, steps, found):
+            if "tools" in result:              # it only asked which tools there are
+                ans.did[:] = [x for x in ans.did if x is not step]
+                self.on_did(ans.did)
+                continue
+            missed = "error" in result or bool(result.get("not searched")) and not result["results"]
+            args = self.apps.sought(tool, args)
+            if tool == scope.ITEM_TOOL:
+                args = {"query": str(result.get("title") or "")}
+                step["query"] = self.addresses.real(args["query"])[:80]
+            self._ended(ans, step, {"error": True} if missed else {"results": result.get("results", []), "total": result.get("total")} if tool != scope.ITEM_TOOL else {},
+                        "stopped" if result is INTERRUPTED else "enough" if result is self.apps.ENOUGH or "tool" in result else None)
+            if tool == scope.ITEM_TOOL:
+                opened = {"id": result.get("id"), "title": args["query"][:80]}
+                if "text" in result and opened not in ans.memory.get("opened", []):
+                    ans.memory["opened"] = [*ans.memory.get("opened", []), opened][-6:]
+            if tool == scope.USE_TOOL:
+                args = {"query": " · ".join(filter(None, [scope.APPS.get(step["app"], ""), args.get("query")]))}
+            if len(ans.memory["searches"]) < 6:
+                ans.memory["searches"].append(_activity(tool, args, result))
+            else:
+                ans.memory["more_searches"] = True
+        return {i: _tool_json(result, APP_CHARS) for (i, *_), result in zip(jobs, found)}
+
     def _wanted(self, tool, args, ans) -> dict:
         """One search or page the AI asks for: its row in ans.web, or an error."""
         page = tool == scope.PAGE_TOOL
@@ -990,9 +1043,9 @@ class Asker:
         loose = {} if found.get("cited", True) else {"note": "it doesn't say which of these pages a fact is from"}
         return {"results": [dict(shown[0], says=text) if page else {"summary": text, "sources": shown, **loose}]}
 
-    def _began(self, ans, tool, args) -> dict:
+    def _began(self, ans, tool, args, **more) -> dict:
         """The user sees every lookup while they wait: what the AI is looking for, then what came of it (_ended)."""
-        step = {"tool": tool, "round": ans.steps, "on": True, **{
+        step = {"tool": tool, "round": ans.steps, "on": True, **more, **{
             k: self.addresses.real(" ".join(str(args[k]).split()))[:80] for k in ("query", "since", "until") if args.get(k)}}
         if len(ans.did) < DID:
             ans.did.append(step)
@@ -1154,14 +1207,14 @@ class Asker:
         today = today or datetime.now().strftime("%Y-%m-%d %A")
         web = self.assistant and self.web == "auto"
         if not self.assistant:
-            self.notebook, self.past_chats = None, False
+            self.notebook, self.past_chats, self.apps = None, False, None
         masked = redact_for_ai if not self.assistant else self.addresses.given if self.mine else self.addresses.seen
         q = masked(prompt)
         known = masked(self.notebook.start(q, history[-1][1] if history else "")) if self.notebook else ""
         if self.notebook and not known and not self.notebook.may_write and not self.notebook.stay:
             self.notebook = None               # nothing remembered, nothing to note: the question needn't pay for it
         system = (scope.assistant_system(today, records=self.records, web=web, memory=bool(self.notebook), chats=self.past_chats,
-                                         long=bool(earlier), choices=self.may_ask)
+                                         long=bool(earlier), choices=self.may_ask, apps=self.apps and self.apps.names)
                   if self.assistant else SYSTEM.format(today=today))
         project = "\n\n".join(scope.project_parts(self.project)) if self.project else ""
         if project and not isinstance(self.provider, RelayProvider):       # our server adds it itself
@@ -1224,6 +1277,7 @@ class Asker:
             notebook=self.notebook.state if self.notebook else None, past_chats=self.past_chats, versions=versions,
             may_ask=self.may_ask,
             orders=self.orders.state if self.orders else None,
+            apps=self.apps.state if self.apps else None,
             classifier=self.auto, classify_text=previous + q if self.auto else ""), started=started)
 
     def continue_ask(self, state: dict, *, started: float | None = None) -> Answer:
@@ -1256,11 +1310,17 @@ class Asker:
             self.orders.resume(state["orders"])
         else:
             self.orders = None
+        self.apps = self.apps if state.get("apps") else None
+        if self.apps:
+            self.apps.resume(state["apps"], state["answer"].get("apps") or [])
+        if self.apps and isinstance(self.provider, RelayProvider):
+            self.provider.more["apps"] = self.apps.names
         long = bool(state.get("versions"))
         tools = ((self.tools if self.records else [])
                  + (scope.WEB_TOOLS + (scope.PAGE_TOOLS if self.lookups["pages"] else []) if self.web != "off" else [])
                  + (scope.MEMORY_TOOLS if self.notebook else []) + (scope.CHAT_TOOLS if self.past_chats else [])
-                 + (scope.LONG_CHAT_TOOLS if long else []) + (scope.ASK_TOOLS if self.may_ask else [])
+                 + (scope.LONG_CHAT_TOOLS if long else [])
+                 + (self.apps.tools if self.apps else []) + (scope.ASK_TOOLS if self.may_ask else [])
                  + (scope.PROJECT_TOOLS if self.project and any(f.get("size") for f in self.project["files"]) else [])
                  + (scope.TEAM_TOOLS if self.orders else []))
         self.waited = 0.0
@@ -1377,7 +1437,7 @@ class Asker:
                 error = ProviderError("AI quota reached", 429)
                 error.quota = "points"
                 raise error
-            parts, online = [], self._look_online(calls, ans)
+            parts, online = [], {**self._look_online(calls, ans), **self._look_in_apps(calls, ans)}
             requested = {(c.get("name"), _query_key(c.get("args") or {})) for c in calls}
             for i, c in enumerate(calls):
                 self.say(f"    {c.get('name')} {json.dumps(c.get('args') or {}, ensure_ascii=False)}")
@@ -1416,7 +1476,8 @@ class Asker:
     def _general(self, turn, ans: Answer) -> bool:
         """Without records or attachments the reply has no private text to mask, and masking would damage ordinary
         code (`password = input(...)`)."""
-        return self.assistant and not turn.supplied and all(s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
+        return self.assistant and not turn.supplied and not ans.apps and all(
+            s["tool"] in scope.WEB_NAMES for s in ans.memory["searches"])
 
     def _begin_draft(self, contents: list, ans: Answer, stage: str) -> None:
         """The next round. What the AI writes in it can be seen at once, the way it will look in the answer."""

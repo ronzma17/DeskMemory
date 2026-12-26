@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 from deskmemory import __main__ as cli
-from deskmemory import browser, clipboard, consent, display, privacy, recorder, restore, tray, web
+from deskmemory import browser, busy, clipboard, consent, display, privacy, recorder, restore, tray, web
 from deskmemory.config import Config
 from deskmemory.store import Store
 from test_browser import T0, fake_chrome
@@ -226,7 +226,7 @@ def test_login_tray_starts_recorder_only_after_consent(tmp_path, monkeypatch, ch
     monkeypatch.setattr(quicksearch, "WindowModes", Mock())
     monkeypatch.setattr(tray, "sys", NS(platform="test"))
     monkeypatch.setattr(tray, "threading", NS(Thread=thread, Event=threading.Event, Lock=threading.Lock))
-    monkeypatch.setattr(tray, "LOGIN_DELAY", 0)
+    monkeypatch.setattr(busy, "start_up_ends", 0.0)
     monkeypatch.setattr(tray, "first_tray", lambda _: True)
     monkeypatch.setattr(tray, "installer_language", lambda: "en")
     monkeypatch.setattr(tray, "autostart_enabled", Mock())

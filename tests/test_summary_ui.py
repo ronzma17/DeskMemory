@@ -44,7 +44,7 @@ def app(browser, tmp_path, monkeypatch):  # noqa: F811
             api.store.add(ts=start + n * 100, image_path="", dhash=str(n), app="WINWORD.EXE", window_title="Campaign plan.docx - Word",
                           size=(1, 1), text=f"Spring campaign plan, page {n}")
         monkeypatch.setattr(api, "_diary_provider", lambda task: (Writer(task), ""))
-        monkeypatch.setattr(api, "_ai_ok", lambda: True)
+        monkeypatch.setattr(api, "_ai_ok", lambda *a: True)
         real = {"/api/today": api.today, "/api/today/summary": api.today_summary, "/api/week": api.week, "/api/week/report": api.week_report}
         page.expose_function("answer", lambda path, day, body: api.edit_week(body) if body else real[path](day))
         page.expose_function("progress", api.summary_progress)

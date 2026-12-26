@@ -1,12 +1,13 @@
-"""Share measured WebP lengths only within one desktop cleanup preview."""
+"""Share measured WebP lengths and each day's selection only within one desktop cleanup preview."""
 import io
 import os
+from datetime import timedelta
 
 import pytest
 from PIL import Image
 
-from deskmemory import crypto, delta, favs
-from test_smart_storage import OLD, api  # noqa: F401
+from deskmemory import budget, crypto, delta, favs, keyframes
+from test_smart_storage import OLD, TODAY, api, shot  # noqa: F401
 
 
 @pytest.fixture
@@ -78,3 +79,57 @@ def test_atomic_replacement_with_same_size_and_time_invalidates_cost(api, edit, 
     monkeypatch.setattr(api, "_picture_plan", replace_after_first)
     api.storage_plan()
     assert expansions == [edit[1]] * 2
+
+
+@pytest.fixture
+def history(api, monkeypatch):
+    """Five pictures on each of three days, two of which fit into a day's budget. And the days compared."""
+    for days in (12, 5, 2):
+        for i in range(5):
+            shot(api, f"{days}-{i}", at=TODAY - timedelta(days=days, minutes=20 * i), title=f"Report {i}")
+    monkeypatch.setattr(budget, "allocated", lambda path: 10_000_000)
+    compared, select = [], keyframes.select
+
+    def noted(conn, candidates, room, **kwargs):
+        compared.append(candidates[0][0])
+        return select(conn, candidates, room, **kwargs)
+    monkeypatch.setattr(keyframes, "select", noted)
+    return compared
+
+
+def test_each_day_is_compared_once_for_all_choices(api, history):
+    choices = api.storage_plan()["choices"]
+    assert [c["shots"] for c in choices] == [5, 10, 15]
+    assert len(history) == len(set(history)) == 3
+    s = api._settings()
+    for c in choices:                                 # the same pictures as each worked out by itself
+        plan = api._picture_plan(s, c["keep"], c["preview_at"])
+        assert len(plan.to_keyframe) == 2 * c["shots"] // 5 and api._plan_digest(plan, s) == c["preview"]
+    assert len(history) == 3 + (1 + 2 + 3)
+
+
+def test_the_choices_can_be_asked_for_one_at_a_time(api, history):
+    whole = api.storage_plan()
+    del history[:]
+    first = api.storage_plan(0)
+    assert [c["keep"] for c in first["choices"]] == [7] and first["more"] == [3, 1] and len(history) == 1
+    at = first["preview_at"]
+    second = api.storage_plan(3, at)
+    assert [c["keep"] for c in second["choices"]] == [3] and second["more"] == [1] and len(history) == 2
+    third = api.storage_plan(1, at)
+    assert [c["keep"] for c in third["choices"]] == [1] and third["more"] == [] and len(history) == 3
+    got = first["choices"] + second["choices"] + third["choices"]
+    assert {c["preview_at"] for c in got} == {at}
+    assert [(c["shots"], c["free"], c["preview"]) for c in got] == \
+        [(c["shots"], c["free"], c["preview"]) for c in whole["choices"]]
+    assert api._estimated == {"at": 0}                # nothing is kept once the last one is there
+    assert api.storage_plan(3, at)["choices"][0]["preview"] == got[1]["preview"]     # nor needed
+    result = api.storage_clean({**got[1], "smart_storage": True})
+    assert (result["keyframes"], result["dropped"]) == (4, 6)
+
+
+def test_only_the_choices_of_a_recent_preview(api, history):
+    at = api.storage_plan(0)["preview_at"]
+    for keep, when in ((5, at), (3, 0), (3, at - 3700), (3, at + 3700), (3, float("nan"))):
+        with pytest.raises(ValueError):
+            api.storage_plan(keep, when)

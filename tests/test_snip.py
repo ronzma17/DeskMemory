@@ -4,6 +4,7 @@ shortcut, and that a screenshot you took lands in the library for good."""
 import json
 from types import SimpleNamespace as NS
 
+import pytest
 from PIL import Image
 
 from deskmemory import hotkey, retention, snipdraw as sd, uploads
@@ -208,6 +209,30 @@ def test_single_click_window_shows_toolbar_before_copy():
     overlay.on_press(e)
     overlay.on_release(SimpleNamespace(x=161,y=104))
     assert calls[-1] == "toolbar"
+
+
+@pytest.mark.parametrize("login", [True, False])
+def test_the_trays_hidden_window_and_the_keyboard(monkeypatch, login):
+    """Tk makes its first window the active one, even a hidden one. What was typed in a program that Windows had started at
+    login went nowhere (12-26). But when you open DeskMemory yourself, that is how its own window gets to the front."""
+    import sys
+    import threading
+    import time
+    from unittest.mock import Mock, call
+    from deskmemory import busy, snip
+    now, service = Mock(), snip.SnipService.__new__(snip.SnipService)
+    service.ready, service.want = now.ready, threading.Event()
+    monkeypatch.setitem(sys.modules, "tkinter", now)
+    monkeypatch.setattr("ctypes.windll", now, raising=False)
+    monkeypatch.setattr(busy, "start_up_ends", time.monotonic() + 60 if login else 0.0)
+    lock, unlock = map(call.user32.LockSetForegroundWindow, (1, 2))
+    service._run()
+    steps = [x for x in now.mock_calls if x in (lock, unlock, call.Tk().update_idletasks(), call.ready.set())]
+    assert steps == [*([lock] if login else []), call.Tk().update_idletasks(), *([unlock] if login else []), call.ready.set()]
+    now.Tk().update_idletasks.side_effect = RuntimeError("no screen")
+    with pytest.raises(RuntimeError):
+        service._run()
+    assert (now.mock_calls[-1] == unlock) is login                 # never left locked
 
 
 def test_static_notice_only_after_successful_capture(tmp_path, monkeypatch):

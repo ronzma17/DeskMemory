@@ -1,4 +1,7 @@
 import sys
+import time
+
+import pytest
 
 from deskmemory import appwindow
 
@@ -19,6 +22,10 @@ def test_the_link_goes_in_the_environment_not_the_command_line(monkeypatch):
 
         def poll(self):
             return None
+
+        def wait(self, timeout):
+            time.sleep(timeout)
+            raise appwindow.subprocess.TimeoutExpired("window", timeout)
 
     def fake_popen(cmd, env, cwd, creationflags):
         seen.update(cmd=cmd, env=env)
@@ -59,9 +66,10 @@ def test_autostart_runs_the_installed_exe(monkeypatch):
     assert tray.launch_command() == r'"C:\Users\a\AppData\Local\Programs\DeskMemory\DeskMemory.exe" --login'
 
 
-def test_launcher_starts_the_tray_without_arguments(monkeypatch):
+def test_launcher_starts_the_tray_without_arguments(monkeypatch, tmp_path):
     import runpy
     seen = []
+    monkeypatch.setenv("DESKMEMORY_HOME", str(tmp_path))       # not the DeskMemory that may run on this computer
     monkeypatch.setattr("deskmemory.__main__.main", lambda args: seen.append(args) or 0)
     monkeypatch.setattr(sys, "argv", ["DeskMemory.exe"])
     try:
@@ -69,6 +77,26 @@ def test_launcher_starts_the_tray_without_arguments(monkeypatch):
     except SystemExit as e:
         assert e.code == 0
     assert seen == [["tray"]]
+
+
+@pytest.mark.parametrize("args, more, store, loads_the_rest", [
+    ([], {}, False, False),                                  # a double-click while it runs: the tray shows the window
+    ([], {}, True, True),                                    # the Store version: maybe Windows, at login
+    ([], {"DESKMEMORY_WAIT_PID": "77"}, False, True),        # it starts itself again, and the old one is still leaving
+    (["--login"], {}, False, True), (["window"], {}, False, True)])
+def test_a_second_start_only_rings_the_bell(monkeypatch, args, more, store, loads_the_rest):
+    import runpy
+    seen, rung = [], []
+    for name, value in more.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr("deskmemory.packaged.is_packaged", lambda: store)
+    monkeypatch.setattr("deskmemory.instance.ring", lambda folder: rung.append(folder) or True)
+    monkeypatch.setattr("deskmemory.__main__.main", lambda args: seen.append(args) or 0)
+    monkeypatch.setattr(sys, "argv", ["DeskMemory.exe", *args])
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path("packaging/launcher.py", run_name="__main__")
+    assert not end.value.code and bool(seen) is loads_the_rest and bool(rung) is not loads_the_rest
 
 
 def test_only_one_window_per_data_folder(tmp_path):

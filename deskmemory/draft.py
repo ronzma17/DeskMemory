@@ -41,7 +41,7 @@ class Draft:
 
 
 # A link or the number of a memory that isn't written to its end, and a table until its second line is over.
-_HALF = re.compile(r"\s*(?:\[(?![^\]\n]*#\d+\])[^\]\n]{0,80}(?:\](?:\([^)\s]*)?)?|[【(（][^】)）\n]{0,12})\Z")
+_HALF = re.compile(r"\s*(?:\[(?![^\]\n]*#\d+\])[^\]\n]{0,80}(?:\](?:\([^)\s]*(?:\[link [0-9a-f]*)?)?)?|[【(（][^】)）\n]{0,12})\Z")
 _HALF_TABLE = re.compile(r"(?<!\|\n)^[ \t]*\|.*(?:\n[ \t]*(?:\|.*)?)?\Z", re.M)
 
 

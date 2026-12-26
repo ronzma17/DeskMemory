@@ -172,32 +172,34 @@ def read_both(access, todos, events, days: tuple[datetime, datetime]) -> dict:
 
 
 class Open:
-    """An app where any program may introduce itself. name: of the file with its permission."""
+    """An app where any program may introduce itself. kept: where its permission goes. asks: what else its
+    sign-in page wants to be told."""
 
-    def __init__(self, name: str, scope: str):
-        self.kept, self.scope = Kept(name), scope
-        self.forget = self.kept.forget
+    def __init__(self, kept: Kept | str, scope: str = "", **asks):
+        self.kept, self.scope, self.asks = Kept(kept) if isinstance(kept, str) else kept, {"scope": scope} if scope else {}, asks
+        self.forget, self.lock = self.kept.forget, threading.Lock()
 
     def addresses(self) -> dict:
-        """registration_endpoint, authorization_endpoint and token_endpoint"""
+        """registration_endpoint, authorization_endpoint and token_endpoint. resource: what the permission is for, if it has to be said."""
         raise NotImplementedError
 
     def sign_in(self, data_dir, conn: str, open_browser=webbrowser.open) -> None:
         at, me = self.addresses(), {}
+        meant = {"resource": at["resource"]} if at.get("resource") else {}
 
         def page(redirect: str, challenge: str, state: str) -> str:
             me.update(ask(at["registration_endpoint"], body={
                 "client_name": "DeskMemory", "client_uri": SITE, "redirect_uris": [redirect], "response_types": ["code"],
-                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", "scope": self.scope}))
+                "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "none", **self.scope}))
             return at["authorization_endpoint"] + "?" + urllib.parse.urlencode({
-                "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "scope": self.scope,
-                "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+                "client_id": me["client_id"], "response_type": "code", "redirect_uri": redirect, "state": state,
+                "code_challenge": challenge, "code_challenge_method": "S256", **self.scope, **meant, **self.asks})
         code, redirect, verifier = from_browser(page, open_browser, "/callback")
-        self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": ""}, {
+        self._keep(data_dir, conn, {"client": me["client_id"], "url": at["token_endpoint"], "refresh": "", **meant}, {
             "grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "code_verifier": verifier})
 
     def _keep(self, data_dir, conn: str, kept: dict, grant: dict) -> str:
-        token = ask(kept["url"], form={"client_id": kept["client"], **grant})
+        token = ask(kept["url"], form={"client_id": kept["client"], **grant, **({"resource": kept["resource"]} if "resource" in kept else {})})
         if not token.get("access_token"):
             raise LoginError("no permission in the answer")
         self.kept.save(data_dir, conn, {**kept, "access": token["access_token"], "refresh": token.get("refresh_token") or kept["refresh"],
@@ -206,17 +208,18 @@ class Open:
 
     def _access(self, data_dir, conn: str, again: bool = False) -> str:
         """again: the one we have was just refused."""
-        kept = self.kept.load(data_dir, conn)
-        if not again and time.time() < kept["until"] - 120:
-            return kept["access"]
-        if not kept["refresh"]:
-            raise SignIn
-        try:                                                   # it can only be used once: the answer has the next one
-            return self._keep(data_dir, conn, kept, {"grant_type": "refresh_token", "refresh_token": kept["refresh"]})
-        except urllib.error.HTTPError as e:
-            if e.code in (400, 401):
-                raise SignIn from None
-            raise
+        with self.lock:
+            kept = self.kept.load(data_dir, conn)
+            if not again and time.time() < kept["until"] - 120:
+                return kept["access"]
+            if not kept["refresh"]:
+                raise SignIn
+            try:                                               # it can only be used once: the answer has the next one
+                return self._keep(data_dir, conn, kept, {"grant_type": "refresh_token", "refresh_token": kept["refresh"]})
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 401):
+                    raise SignIn from None
+                raise
 
     def todos(self, token: str, waiting: dict, since: float) -> tuple[list, set]:
         """(every list with its open to-dos, the ones of waiting that were finished there)"""
