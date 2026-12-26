@@ -8,6 +8,11 @@ derived="$PWD/build/DerivedData"
 result="$reports/DeskMemory.xcresult"
 rm -rf "$result" "$reports/Screenshots" "$reports/DeskMemory-Simulator.zip"
 xcodebuild -version
+# Temporary: GitHub's two Macs run the desktop app's tests instead.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    if [[ "$(xcodebuild -version)" == "Xcode 16.4"* ]]; then exec bash tests-once.sh changed; fi
+    exec bash tests-once.sh workflow
+fi
 plutil -lint -- Info.plist DeskMemory/PrivacyInfo.xcprivacy DeskMemory.xcodeproj/project.pbxproj DeskMemory/*.lproj/InfoPlist.strings
 device=$(python3 simulator-device.py --temporary)
 echo "Testing on $device"
