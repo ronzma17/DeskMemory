@@ -1023,6 +1023,20 @@
   .imitem label { flex:1; min-width:0; overflow-wrap:anywhere; }
   .imitem small { color:var(--muted); white-space:nowrap; }
   .imfoot { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:16px; }
+  /* ==== connections: mailboxes, calendars and other apps (12-24) ==== */
+  .cnbox .imsrc { flex-wrap:nowrap; }
+  .cnbox .imsrc > div { flex:1 1 0; overflow-wrap:anywhere; } .cnbox .imsrc .err { color:color-mix(in srgb, #D9534F 78%, var(--ink)); }
+  .cnbox .imsrc > .imdo { max-width:none; }
+  .cnbox .imsrc > .cnicon { background:#fff; }
+  .cnbox .imsrc > .cnicon:has(img) { border:0; } .cnicon img { border-radius:9px; display:block; }
+  .cnfields .meta { display:block; margin-top:6px; line-height:1.6; } .cnfields .imais { margin-bottom:6px; }
+  .cngrid + h2 { margin-top:20px; }
+  .cngrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap:8px; margin-top:8px; }
+  .cngrid .imsrc { margin:0; padding:10px 12px; gap:12px; }
+  .cnsmall { margin:14px 2px 0; font-size:12.5px; line-height:1.65; }
+  .cnfields { display:grid; gap:10px; margin-top:8px; }
+  .cnfields .pwf { position:relative; }
+  .cnmail { max-height:min(52vh,460px); overflow:auto; margin-top:12px; padding:12px 14px; border:1.5px solid var(--edge); border-radius:10px; font-size:14px; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
   /* ==== what the AI remembers (12-23) ==== */
   #modalBody:has(.mmbox) { width:min(660px,100%); max-width:660px; display:flex; max-height:calc(100vh / var(--z, 1) - 36px); overflow-y:auto; }
   .mmbox { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; }
@@ -3991,6 +4005,7 @@ applyTheme(document.documentElement.dataset.theme);
     <button id="sBack" class="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><span data-t="back"></span></button>
    <div class="ngroup" id="setNav">
     <button id="sGeneral"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t="general"></span></button>
+    <button id="sConn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v5M16 3v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v3"/></svg><span data-t="cnT"></span></button>
     <button id="sStore"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span data-t="spT"></span></button>
     <button id="sBackup"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5A3.8 3.8 0 0 1 17 18z"/><path d="M12 15V10M9.5 12.5L12 10l2.5 2.5"/></svg><span data-t="brT"></span></button>
     <button id="sAccount"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span data-t="secT"></span></button>
@@ -5372,6 +5387,298 @@ const IMPORT_TEXT = {
   },
 };
 for (const [lang, words] of Object.entries(IMPORT_TEXT)) Object.assign(I18N[lang], words);
+// 12-24: Settings > Connections
+const CONNECT_TEXT = {
+  en: {
+    cnT: "Connections",
+    cnNote: "Connect your email, calendar and the apps you use, and the AI can look there when you ask something like “What day did my landlord say the rent is due?” or “Am I free Wednesday afternoon?” It can only read. It can’t send, change or delete anything.",
+    cnNoteMail: "Connect your email and the apps you use, and the AI can look there when you ask something like “What day did my landlord say the rent is due?” It can only read. It can’t send, change or delete anything.",
+    cnOn: "Connected",
+    cnAdd: "Add a connection",
+    cnPrivate: "The AI looks only when you ask something, and sends just what your question needs to Claude or Gemini. We never sell this text or use it to train AI. Card numbers, passwords and codes are masked first, but some may be missed. Your sign-in is stored encrypted on this computer and never sent to us.",
+    cnGo: "Connect",
+    cnAgain: "Connect again",
+    cnOff: "Disconnect",
+    cnBroken: "The sign-in no longer works. Please connect again.",
+    cnPages: "Pages and databases",
+    cnGMail: "Email",
+    cnGPlan: "Calendars and to-dos",
+    cnGWork: "Notes and work",
+    cnGCal: "Google Calendar",
+    cnICal: "iCloud Calendar",
+    cnTx: "Tencent Docs",
+    cnEvents: "Events",
+    cnTasks: "Tasks",
+    cnDocs: "Documents and sheets",
+    cnTables: "Tables and records",
+    cnCode: "Code, issues and pull requests",
+    cnProjects: "Issues and projects",
+    cnGCal1: "Open Google Calendar’s settings",
+    cnGCal1N: "On the left, click the calendar you want, then Integrate calendar.",
+    cnGCal2: "Copy the “Secret address in iCal format”",
+    cnGCal2N: "It’s at the bottom of that page. Anyone who has this address can see your calendar, so don’t share it.",
+    cnGCalK: "Secret address",
+    cnGCalF: "Paste it here",
+    cnGCalNo: "Can’t find it? With a work or school account, your administrator may have turned it off.",
+    cnGCalBad: "This isn’t the “Secret address in iCal format”, or it was reset. Please copy it again.",
+    cnGitHub1: "Open GitHub’s token page",
+    cnGitHub1N: "The name and permissions are filled in for you. They only allow reading.",
+    cnGitHub2: "Generate a token",
+    cnGitHub2N: "Under Repository access, choose All repositories. Then click Generate token and copy it.",
+    cnGitHubK: "Token",
+    cnGitHubBad: "This token isn’t right, or it has expired.",
+    cnUse: "Your iCloud Mail {0} is connected. Its password works for the calendar, too.",
+    cnUseOther: "Use another account",
+    cnUseNo: "That password doesn’t work for the calendar. Please make a new one.",
+    cnAppleId: "Email address of your Apple Account",
+    cnSafeAt: "Stored encrypted on this computer and never sent to us.",
+    cnOffCal: "Your sign-in is deleted from this computer right away, and the AI can’t look in this calendar anymore. Your chats stay.",
+    cnOffReset: "To take back access completely, also click Reset next to this address in Google Calendar’s settings.",
+    cnOffToken: "To take back access completely, also delete the token named DeskMemory on GitHub.",
+    cnICloud: "iCloud Mail",
+    cnQQ: "QQ Mail",
+    cn163: "163 Mail",
+    cnApple: "Apple Account",
+    cnBoxT: "Connect {0}",
+    cnOpen: "Open {0}",
+    cnGmail1: "Open Google’s app password page",
+    cnGmail1N: "If it says the setting isn’t available, turn on 2-Step Verification for your Google Account first.",
+    cnGmail2: "Create an app password",
+    cnGmail2N: "Name it DeskMemory, click Create, and copy the 16 letters.",
+    cnGmailK: "App password",
+    cnICloud1: "Open your Apple Account page",
+    cnICloud1N: "Sign in, then choose Sign-In and Security, and App-Specific Passwords.",
+    cnICloud2: "Generate an app-specific password",
+    cnICloud2N: "Name it DeskMemory and copy the password you get.",
+    cnICloudK: "App-specific password",
+    cnQQ1: "Open QQ Mail",
+    cnQQ1N: "Sign in, then go to Settings → Account and security → Security settings (设置 → 账号与安全 → 安全设置).",
+    cnQQ2: "Turn on the IMAP/SMTP service",
+    cnQQ2N: "You’ll send a text from the phone linked to your account. Then copy the 16-letter authorization code (授权码).",
+    cnQQK: "Authorization code",
+    cn1631: "Open 163 Mail",
+    cn1631N: "Sign in, then go to Settings → POP3/SMTP/IMAP (设置 → POP3/SMTP/IMAP).",
+    cn1632: "Turn on the IMAP/SMTP service",
+    cn1632N: "You’ll confirm with your phone once. Then copy the authorization password (授权密码).",
+    cn163K: "Authorization password",
+    cnFill: "Enter both here",
+    cnICloudOnly: "Use your address ending in @icloud.com.",
+    cnICloudWhere: " If you don’t remember it, it’s in Settings in iCloud Mail. If you don’t have one yet, you can create it there.",
+    cnAddr: "Email address",
+    cnSafe: "Stored encrypted on this computer and never sent to us.",
+    cnTrying: "Connecting",
+    cnAddrBad: "Enter your full email address.",
+    cnBad: "The address or password isn’t right. Your usual password doesn’t work here.",
+    cnBadCn: "The address or password isn’t right, or the IMAP/SMTP service isn’t on yet. Your usual password doesn’t work here.",
+    cnNet: "Can’t reach {0}. Check your internet connection and try again.",
+    cnWeb: "Sign in to {0} in your browser and allow the connection.",
+    cnWork: "For a work or school account, your administrator may have to approve it first.",
+    cnDone: "{0} connected",
+    cnOffT: "Disconnect {0}?",
+    cnOffMail: "Your sign-in is deleted from this computer right away, and the AI can’t look in this mailbox anymore. Your chats stay.",
+    cnOffKey: "To take back access completely, also delete the password named DeskMemory at {0}.",
+    cnOffKeyCn: "To take back access completely, also delete the authorization code in {0}’s settings.",
+    cnOffNotion: "Your sign-in is deleted from this computer right away, and the AI can’t look in your {0} anymore. Your chats stay.",
+    cnOffDone: "Disconnected",
+    cnGone: "This email couldn’t be opened. It may have been moved or deleted.",
+    cnGoneEvent: "This event couldn’t be opened. It may have been moved or deleted.",
+    cnFiles: "Attachments: {0}",
+    cnCut: "This email is long. Only the first part is shown here.",
+  },
+  "zh-Hans": {
+    cnT: "连接",
+    cnNote: "连上邮箱、日历和常用的 app 以后，提问时 AI 可以去里面找答案，比如「房东说几号交房租？」「周三下午有空吗？」。它只能看，不能发送、修改或删除。",
+    cnNoteMail: "连上邮箱和常用的 app 以后，提问时 AI 可以去里面找答案，比如「房东说几号交房租？」。它只能看，不能发送、修改或删除。",
+    cnOn: "已连接",
+    cnAdd: "添加连接",
+    cnPrivate: "AI 只在你提问时才去查，只把和问题有关的内容发给 Claude 或 Gemini。我们不会出售这些内容，也不会用来训练 AI。卡号、密码和验证码会先遮住，但可能有遗漏。登录信息加密存在这台电脑上，不会发给我们。",
+    cnGo: "连接",
+    cnAgain: "重新连接",
+    cnOff: "断开",
+    cnBroken: "登录已失效，请重新连接。",
+    cnPages: "页面和数据库",
+    cnGMail: "邮箱",
+    cnGPlan: "日历和待办",
+    cnGWork: "文档和工作",
+    cnGCal: "Google 日历",
+    cnICal: "iCloud 日历",
+    cnTx: "腾讯文档",
+    cnEvents: "日程",
+    cnTasks: "任务",
+    cnDocs: "文档和表格",
+    cnTables: "表格和记录",
+    cnCode: "代码、issue 和 PR",
+    cnProjects: "任务和项目",
+    cnGCal1: "打开 Google 日历的设置",
+    cnGCal1N: "在左边点要连的日历，再点「集成日历」。",
+    cnGCal2: "复制「以 iCal 格式显示的非公开网址」",
+    cnGCal2N: "在那一页的最下面。拿到这个网址的人都能看你的日历，不要发给别人。",
+    cnGCalK: "非公开网址",
+    cnGCalF: "粘贴在这里",
+    cnGCalNo: "找不到这一项？公司或学校的账号，可能是管理员关掉了。",
+    cnGCalBad: "这不是「以 iCal 格式显示的非公开网址」，或者它已经重置过。请重新复制。",
+    cnGitHub1: "打开 GitHub 的密钥页面",
+    cnGitHub1N: "名称和权限都替你填好了，只能看。",
+    cnGitHub2: "生成密钥",
+    cnGitHub2N: "「Repository access」选「All repositories」，再点「Generate token」，复制显示的密钥。",
+    cnGitHubK: "密钥",
+    cnGitHubBad: "密钥不对，或者已经过期。",
+    cnUse: "已经连了 iCloud 邮件 {0}，日历用同一个密码就行，不用再填。",
+    cnUseOther: "用别的账户",
+    cnUseNo: "这个密码不能用在日历上，请重新生成一个。",
+    cnAppleId: "Apple 账户的邮箱地址",
+    cnSafeAt: "加密存在这台电脑上，不会发给我们。",
+    cnOffCal: "登录信息会马上从这台电脑上删掉，AI 不能再查这个日历。以前的对话会保留。",
+    cnOffReset: "想彻底收回，再到 Google 日历的设置里，点这个网址旁边的「重置」。",
+    cnOffToken: "想彻底收回，再到 GitHub 删掉名称是 DeskMemory 的密钥。",
+    cnICloud: "iCloud 邮件",
+    cnQQ: "QQ 邮箱",
+    cn163: "163 邮箱",
+    cnApple: "Apple 账户",
+    cnBoxT: "连接 {0}",
+    cnOpen: "打开 {0}",
+    cnGmail1: "打开 Google 的应用专用密码页面",
+    cnGmail1N: "如果提示不能用，先给 Google 账号开启两步验证。",
+    cnGmail2: "生成一个应用专用密码",
+    cnGmail2N: "名称填 DeskMemory，点「创建」，复制那 16 位密码。",
+    cnGmailK: "应用专用密码",
+    cnICloud1: "打开 Apple 账户页面",
+    cnICloud1N: "登录后点「登录和安全」，再点「App 专用密码」。",
+    cnICloud2: "生成一个 App 专用密码",
+    cnICloud2N: "名称填 DeskMemory，复制显示的密码。",
+    cnICloudK: "App 专用密码",
+    cnQQ1: "打开 QQ 邮箱",
+    cnQQ1N: "登录后进「设置 → 账号与安全 → 安全设置」。",
+    cnQQ2: "开启「IMAP/SMTP 服务」",
+    cnQQ2N: "要用绑定的手机发一条短信，再复制显示的 16 位授权码。",
+    cnQQK: "授权码",
+    cn1631: "打开 163 邮箱",
+    cn1631N: "登录后进「设置 → POP3/SMTP/IMAP」。",
+    cn1632: "开启「IMAP/SMTP 服务」",
+    cn1632N: "要用手机验证一次，再复制显示的授权密码。",
+    cn163K: "授权密码",
+    cnFill: "填在这里",
+    cnICloudOnly: "要填 @icloud.com 结尾的地址。",
+    cnICloudWhere: "不记得的话，在 iCloud 邮件的「设置」里能看到；还没有的话，打开后按提示建一个。",
+    cnAddr: "邮箱地址",
+    cnSafe: "密码加密存在这台电脑上，不会发给我们。",
+    cnTrying: "正在连接",
+    cnAddrBad: "请填完整的邮箱地址。",
+    cnBad: "邮箱地址或密码不对。平时的登录密码在这里不能用。",
+    cnBadCn: "邮箱地址或密码不对，或者还没开启「IMAP/SMTP 服务」。平时的登录密码在这里不能用。",
+    cnNet: "连不上 {0}。请检查网络后重试。",
+    cnWeb: "在浏览器里登录 {0}，按提示同意连接。",
+    cnWork: "公司或学校的账号，可能要管理员先批准。",
+    cnDone: "已连接 {0}",
+    cnOffT: "断开 {0}？",
+    cnOffMail: "登录信息会马上从这台电脑上删掉，AI 不能再查这个邮箱。以前的对话会保留。",
+    cnOffKey: "想彻底收回，再到 {0} 删掉名称是 DeskMemory 的密码。",
+    cnOffKeyCn: "想彻底收回，再到 {0} 的设置里删掉这个授权码。",
+    cnOffNotion: "登录信息会马上从这台电脑上删掉，AI 不能再查你的 {0}。以前的对话会保留。",
+    cnOffDone: "已断开",
+    cnGone: "打不开这封邮件，可能已经移走或删除了。",
+    cnGoneEvent: "打不开这个日程，可能已经移走或删除了。",
+    cnFiles: "附件：{0}",
+    cnCut: "邮件比较长，这里只显示前面一部分。",
+  },
+  "zh-Hant": {
+    cnT: "連接",
+    cnNote: "連上信箱、行事曆和常用的 App 以後，提問時 AI 可以去裡面找答案，例如「房東說幾號交房租？」「週三下午有空嗎？」。它只能看，不能傳送、修改或刪除。",
+    cnNoteMail: "連上信箱和常用的 App 以後，提問時 AI 可以去裡面找答案，例如「房東說幾號交房租？」。它只能看，不能傳送、修改或刪除。",
+    cnOn: "已連接",
+    cnAdd: "新增連接",
+    cnPrivate: "AI 只在你提問時才去查，只把和問題有關的內容傳給 Claude 或 Gemini。我們不會出售這些內容，也不會用來訓練 AI。卡號、密碼和驗證碼會先遮蔽，但可能有遺漏。登入資訊加密存在這台電腦上，不會傳給我們。",
+    cnGo: "連接",
+    cnAgain: "重新連接",
+    cnOff: "中斷連接",
+    cnBroken: "登入已失效，請重新連接。",
+    cnPages: "頁面和資料庫",
+    cnGMail: "電子郵件",
+    cnGPlan: "行事曆和待辦",
+    cnGWork: "文件和工作",
+    cnGCal: "Google 日曆",
+    cnICal: "iCloud 行事曆",
+    cnTx: "騰訊文檔",
+    cnEvents: "行程",
+    cnTasks: "任務",
+    cnDocs: "文件和表格",
+    cnTables: "表格和記錄",
+    cnCode: "程式碼、issue 和 PR",
+    cnProjects: "任務和專案",
+    cnGCal1: "打開 Google 日曆的設定",
+    cnGCal1N: "在左邊點要連接的日曆，再點「整合日曆」。",
+    cnGCal2: "複製「非公開網址 (iCal 格式)」",
+    cnGCal2N: "在那一頁的最下面。拿到這個網址的人都能看你的日曆，不要傳給別人。",
+    cnGCalK: "非公開網址",
+    cnGCalF: "貼在這裡",
+    cnGCalNo: "找不到這一項？公司或學校的帳號，可能是管理員關掉了。",
+    cnGCalBad: "這不是「非公開網址 (iCal 格式)」，或者它已經重設過。請重新複製。",
+    cnGitHub1: "打開 GitHub 的金鑰頁面",
+    cnGitHub1N: "名稱和權限都替你填好了，只能看。",
+    cnGitHub2: "產生金鑰",
+    cnGitHub2N: "「Repository access」選「All repositories」，再點「Generate token」，複製顯示的金鑰。",
+    cnGitHubK: "金鑰",
+    cnGitHubBad: "金鑰不對，或者已經過期。",
+    cnUse: "已經連接 iCloud 郵件 {0}，行事曆用同一個密碼就可以，不用再填。",
+    cnUseOther: "用別的帳號",
+    cnUseNo: "這個密碼不能用在行事曆上，請重新產生一個。",
+    cnAppleId: "Apple 帳號的電子郵件地址",
+    cnSafeAt: "加密存在這台電腦上，不會傳給我們。",
+    cnOffCal: "登入資訊會馬上從這台電腦上刪掉，AI 不能再查這個行事曆。以前的對話會保留。",
+    cnOffReset: "想完全收回，再到 Google 日曆的設定裡，點這個網址旁邊的「重設」。",
+    cnOffToken: "想完全收回，再到 GitHub 刪掉名稱是 DeskMemory 的金鑰。",
+    cnICloud: "iCloud 郵件",
+    cnQQ: "QQ 郵箱",
+    cn163: "163 郵箱",
+    cnApple: "Apple 帳號",
+    cnBoxT: "連接 {0}",
+    cnOpen: "打開 {0}",
+    cnGmail1: "打開 Google 的應用程式密碼頁面",
+    cnGmail1N: "如果顯示無法使用，請先為 Google 帳號開啟兩步驟驗證。",
+    cnGmail2: "建立一組應用程式密碼",
+    cnGmail2N: "名稱填 DeskMemory，點「建立」，複製那 16 位密碼。",
+    cnGmailK: "應用程式密碼",
+    cnICloud1: "打開 Apple 帳號頁面",
+    cnICloud1N: "登入後點「登入與安全」，再點「App 專用密碼」。",
+    cnICloud2: "產生一組 App 專用密碼",
+    cnICloud2N: "名稱填 DeskMemory，複製顯示的密碼。",
+    cnICloudK: "App 專用密碼",
+    cnQQ1: "打開 QQ 郵箱",
+    cnQQ1N: "登入後進入「設置 → 賬號與安全 → 安全設置」。",
+    cnQQ2: "開啟「IMAP/SMTP 服務」",
+    cnQQ2N: "要用綁定的手機傳一則簡訊，再複製顯示的 16 位授權碼。",
+    cnQQK: "授權碼",
+    cn1631: "打開 163 郵箱",
+    cn1631N: "登入後進入「設置 → POP3/SMTP/IMAP」。",
+    cn1632: "開啟「IMAP/SMTP 服務」",
+    cn1632N: "要用手機驗證一次，再複製顯示的授權密碼。",
+    cn163K: "授權密碼",
+    cnFill: "填在這裡",
+    cnICloudOnly: "要填 @icloud.com 結尾的地址。",
+    cnICloudWhere: "不記得的話，在 iCloud 郵件的「設定」裡可以看到；還沒有的話，打開後依提示建立一個。",
+    cnAddr: "電子郵件地址",
+    cnSafe: "密碼加密存在這台電腦上，不會傳給我們。",
+    cnTrying: "正在連接",
+    cnAddrBad: "請填完整的電子郵件地址。",
+    cnBad: "電子郵件地址或密碼不對。平常的登入密碼在這裡不能用。",
+    cnBadCn: "電子郵件地址或密碼不對，或者還沒開啟「IMAP/SMTP 服務」。平常的登入密碼在這裡不能用。",
+    cnNet: "無法連線 {0}。請檢查網路後重試。",
+    cnWeb: "在瀏覽器裡登入 {0}，依提示同意連接。",
+    cnWork: "公司或學校的帳號，可能要管理員先核准。",
+    cnDone: "已連接 {0}",
+    cnOffT: "中斷 {0} 的連接？",
+    cnOffMail: "登入資訊會馬上從這台電腦上刪掉，AI 不能再查這個信箱。以前的對話會保留。",
+    cnOffKey: "想完全收回，再到 {0} 刪掉名稱是 DeskMemory 的密碼。",
+    cnOffKeyCn: "想完全收回，再到 {0} 的設定裡刪掉這個授權碼。",
+    cnOffNotion: "登入資訊會馬上從這台電腦上刪掉，AI 不能再查你的 {0}。以前的對話會保留。",
+    cnOffDone: "已中斷連接",
+    cnGone: "無法打開這封郵件，可能已經移走或刪除了。",
+    cnGoneEvent: "無法打開這個行程，可能已經移走或刪除了。",
+    cnFiles: "附件：{0}",
+    cnCut: "郵件比較長，這裡只顯示前面一部分。",
+  },
+};
+for (const [lang, words] of Object.entries(CONNECT_TEXT)) Object.assign(I18N[lang], words);
 // 12-23: what the AI remembers
 const MEMORY_TEXT = {
   en: {
@@ -7661,12 +7968,18 @@ function chatWaitText(stage) {
     start_chats: ["Handing out the work", "正在安排其他对话", "正在安排其他對話"],
     message_chat: ["Writing to another chat", "正在转告其他对话", "正在轉告其他對話"],
     read_chat: ["Reading another chat", "正在看其他对话", "正在看其他對話"],
+    search_apps: ["Looking in your connected accounts", "正在查你连接的账号", "正在查你連接的帳號"],
+    read_mail: ["Reading emails", "正在看邮件", "正在看郵件"],
+    read_calendar: ["Reading your calendar", "正在看日程", "正在看行程"],
+    read_notion: ["Reading Notion", "正在看 Notion 页面", "正在看 Notion 頁面"],
     confirm_page: ["Open this page?", "可以打开这个网页吗？", "可以打開這個網頁嗎？"],
     confirm_pages: ["Open these pages?", "可以打开这些网页吗？", "可以打開這些網頁嗎？"],
     review: ["Reviewing results", "正在整理查找结果", "正在整理搜尋結果"],
     writing: ["Writing the answer", "正在写回答", "正在寫回答"],
     stopping: ["Stopping", "正在停止", "正在停止"]
   };
+  const app = String(stage).replace("search_", "");                    // search_gmail and so on: in one of the connected ones
+  if (CN_FROM[app]) return localPrice(`Looking in ${cnName(app)}`, `正在查 ${cnName(app)}`, `正在查 ${cnName(app)}`);
   return localPrice(...(labels[stage] || labels.prepare));
 }
 function chatWait(ts) {
@@ -7677,7 +7990,7 @@ function chatWait(ts) {
 function stepLines(did) {
   const lines = [];
   for (const s of did || []) {
-    if (s.failed && /^(save|forget|read|start|message)_/.test(s.tool)) continue;    // its own slip: there was nothing to look up
+    if (s.failed === "enough" || s.failed && /^(save|forget|read|start|message)_/.test(s.tool)) continue;    // its own slip: there was nothing to look up
     const line = lines.find(l => l.tool === s.tool && l.rows[0].round === s.round);
     if (line) line.rows.push(s); else lines.push({tool:s.tool, rows:[s]});
   }
@@ -7692,6 +8005,14 @@ function stepWhat(s) {
     !from ? localPrice(`until ${to}`, `到 ${to}`) : `${from} – ${to}`;
 }
 const stepWords = (all, and) => (" " + [...new Set(all.filter(Boolean))].join(and)).trimEnd().replace(/ 「/g, "「").replace(/」 /g, "」");
+const inApps = names => [`Looked in ${names.join(", ")}`, `查了 ${names.join("、")}`, `查了 ${names.join("、")}`];
+function readInApps(rows) {                                           // "Read emails, events and Notion"
+  const all = [["mail", "email", "邮件", "郵件"], ["calendar", "event", "日程", "行程"], ["notion", "Notion", "Notion 页面", "Notion 頁面"]];
+  const kinds = all.filter(([kind]) => rows.some(s => s.app === kind)), some = kinds.length ? kinds : all.slice(0, 1);
+  const list = (names, comma, and) => names.length > 1 ? names.slice(0, -1).join(comma) + and + names.at(-1) : names[0];
+  const zh = n => `看了${list(some.map(k => k[n]), "、", "和")}`.replace(/(看了|和)N/, "$1 N");
+  return [`Read ${list(some.map(([kind, name]) => kind === "notion" ? name : rows.length === 1 ? `an ${name}` : name + "s"), ", ", " and ")}`, zh(2), zh(3)];
+}
 function stepLine({tool, rows}) {
   const labels = {
     search_screen: ["Searched screen history", "查了屏幕记录", "查了螢幕記錄"],
@@ -7709,7 +8030,11 @@ function stepLine({tool, rows}) {
     read_project_files: ["Read the project’s files", "看了项目资料", "看了專案資料"],
     start_chats: ["Gave out work", "安排了其他对话", "安排了其他對話"],
     message_chat: ["Wrote to a chat", "转告了", "轉告了"],
-    read_chat: ["Read a chat", "看了对话", "看了對話"]
+    read_chat: ["Read a chat", "看了对话", "看了對話"],
+    search_connected_apps: rows.every(s => CN_FROM[s.app]) ? inApps([...new Set(rows.map(s => cnName(s.app)))]) :
+      ["Looked in your connected accounts", "查了你连接的账号", "查了你連接的帳號"],
+    use_connected_app: inApps([...new Set(rows.filter(s => CN_FROM[s.app]).map(s => cnName(s.app)))]),
+    read_connected_item: readInApps(rows)
   };
   const came = s => s.failed === "stopped" ? chatStopped() : s.failed === "points" ? localPrice("not enough Credits", "点数不够", "點數不夠") :
     s.failed === "unread" ? localPrice("couldn’t be read", "没读到内容", "沒讀到內容") :
@@ -8371,15 +8696,15 @@ function webEvidence(x) {
 }
 // What an answer drew on: a button each for memories and the web, which show the details in place.
 function drewOn(x) {
-  const parts = [stepsTaken(x), memUsed(x), webTurns(x)].filter(Boolean);
+  const parts = [stepsTaken(x), memUsed(x), appsUsed(x), webTurns(x)].filter(Boolean);
   if (!parts.length) return "";
   return `<div class="drew">${parts.map(([label, , open], i) => `<button type="button" class="btn sm" data-drew="${i}" aria-expanded="${open}">${label}${ASKCHEV}</button>`).join("")}</div>
     ${parts.map(([, rows, open]) => `<div class="webTurns"${open ? "" : " hidden"}>${rows}</div>`).join("")}`;
 }
-// The steps the user saw while they waited. Memories and the web have a button of their own, the chats of a project a list.
+// The steps the user saw while they waited. Memories, the web and connected accounts have a button of their own, the chats of a project a list.
 function stepsTaken(x) {
   const lines = stepLines(x.did);
-  return lines.some(l => !/_memory$|_memories$|^search_public_web$|^open_web_page$|^start_chats$|^message_chat$/.test(l.tool)) ?
+  return lines.some(l => !/_memory$|_memories$|^search_public_web$|^open_web_page$|^start_chats$|^message_chat$|_connected_/.test(l.tool)) ?
     [localPrice(lines.length === 1 ? "Took 1 step" : `Took ${lines.length} steps`, `用了 ${lines.length} 步`), `<ol class="steps">${lines.map(stepLine).join("")}</ol>`, false] : null;
 }
 // Automatic searches and the pages it read: what left this computer and what came back.
@@ -8443,9 +8768,10 @@ function paintMem(x, all) {
   if (atEnd) sc.scrollTop = sc.scrollHeight;
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest?.("#chatScroll [data-drew], #chatScroll [data-mem]");
+  const b = e.target.closest?.("#chatScroll [data-drew], #chatScroll [data-mem], #chatScroll [data-mail]");
   if (!b) return;
   if (b.dataset.mem) return memAct(b).catch(showErr);
+  if (b.dataset.mail) return openMail(b.dataset.c, b.dataset.mail, "event" in b.dataset);
   const box = b.closest(".drewOn").querySelectorAll(".webTurns")[+b.dataset.drew];
   box.hidden = !box.hidden;
   b.setAttribute("aria-expanded", String(!box.hidden));
@@ -10001,6 +10327,209 @@ async function importUpdate() {
   if (!phoneLoopsReady()) return;                       // you're in the middle of something: next time
   const x = await api("/api/loops").catch(() => null);
   if (x?.open && phoneLoopsReady()) { loopData = x; afterLoops(); }
+}
+// ---- Settings > Connections (12-24): mailboxes, calendars and other apps, where the AI may look when you ask something (connect.py).
+// It can search and read, nothing else. The sign-ins stay encrypted on this computer.
+// Their own icons. iCloud and Outlook have a drawing of ours: Apple and Microsoft don't let others use theirs.
+const CN_ICON = (box, d) => `<i class="cnicon" aria-hidden="true"><svg width="24" height="24" viewBox="${box}" fill="none">${d}</svg></i>`;
+// key: the words of its steps. page: where its password is made, at: whose page that is.
+// how: "mail" = an address and a password for apps. "key" = one thing that is copied there and pasted here. "web" = a sign-in in the browser.
+// many: one can connect several of its accounts, each called by its address. at: who asks for the sign-in, where that has another name.
+const CN_FROM = {
+  gmail: { icon: CN_ICON("0 0 192 192", `<path fill="url(#cnGa)" d="M146 44h38v110c0 6.627-5.373 12-12 12h-20a6 6 0 0 1-6-6z"/><path fill="#fc413d" d="M46 44H8v110c0 6.627 5.373 12 12 12h20a6 6 0 0 0 6-6z"/><path fill="url(#cnGb)" d="M39.226 30.456c-8.033-6.752-20.018-5.714-26.77 2.319-6.752 8.032-5.714 20.017 2.319 26.77l76.078 63.949a8 8 0 0 0 10.295 0l76.078-63.95c8.032-6.752 9.07-18.737 2.318-26.77-6.752-8.032-18.737-9.07-26.769-2.318L96 78.18z"/><defs><linearGradient id="cnGa" x1="165" x2="165" y1="44" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#60d673"/><stop offset=".17" stop-color="#42c868"/><stop offset=".39" stop-color="#0ebc5f"/><stop offset=".62" stop-color="#00a9bb"/><stop offset=".86" stop-color="#3c90ff"/><stop offset="1" stop-color="#3186ff"/></linearGradient><linearGradient id="cnGb" x1="8" x2="184" y1="46.13" y2="46.13" gradientUnits="userSpaceOnUse"><stop offset=".08" stop-color="#ff63a0"/><stop offset=".3" stop-color="#fc413d"/><stop offset=".5" stop-color="#fc413d"/><stop offset=".65" stop-color="#fc413d"/><stop offset=".72" stop-color="#fc5c30"/><stop offset=".86" stop-color="#feb10c"/><stop offset=".91" stop-color="#fec700"/><stop offset=".96" stop-color="#ffdb0f"/></linearGradient></defs>`), name: "Gmail", how: "mail", takes: "@gmail.com",
+    key: "cnGmail", page: "https://myaccount.google.com/apppasswords", at: "Google" },
+  outlook: { icon: CN_ICON("0 0 24 24", `<path stroke="#0F6CBD" stroke-width="2" stroke-linejoin="round" d="M5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5v-9A2.5 2.5 0 0 1 5.5 5zM3.6 7.2 12 13l8.4-5.8"/>`), name: "Outlook", how: "web", many: true, takes: "@outlook.com, @hotmail.com, @live.com", at: "Microsoft", more: "cnWork" },
+  icloud: { icon: CN_ICON("0 0 24 24", `<path stroke="#2F7DE1" stroke-width="2" d="M7 18.5a4.5 4.5 0 0 1-.6-9 6 6 0 0 1 11.4 1.5 3.8 3.8 0 0 1-.8 7.5z"/>`), name: "cnICloud", how: "mail", takes: "@icloud.com, @me.com, @mac.com",
+    key: "cnICloud", page: "https://account.apple.com/", at: "cnApple", only: "cnICloudOnly", where: "cnICloudWhere", mail: "https://www.icloud.com/mail" },
+  qq: { icon: `<i class="cnicon" aria-hidden="true"><img width="38" height="38" alt="" src="data:image/webp;base64,UklGRjIIAABXRUJQVlA4ICYIAAAQLACdASpyAHIAPjEUiUKiISEVSe44IAMEtABnNbtlH+I/In8ivler39z+/37of6HqzEV9lf4X7tfhp/oPxV+bXiHf1f8of7p3m/Mj/Nv7X/0v8B7xv7AeyH0AP7v/letu9AD9kPS3/Zv4Sv2k/cz2V/v///56w1S76bE/1+u2maxwbrlZAoz+ix+DzZNGt8MfvjK+BcqFYwnyHugGUFTARFujo43XoAB6li+yAOVHk42sDIMlEDbfy3d05AJlkTSDLv+Hc7ZSrNurPHDnN+F1zCYPlBzV1Sv5pw54rj4c16tw1mrWbTCV/ZvBI0vi4FqX+Qctqeh0GMDMXA3QgY+VnqfIdrT4P7iYSiTtpTnwf6kcdWBTYSktljT+9MUlzhrnjkCP7shbZ0WkerOodSftpW0E9dbvXKetCgK71QZnWmwjL8YrFc5miFMCd0OROGn57+UmvaHxBduKDDn8Fr956ptN+xNH0VtAAP7/+RTWVBIknWi5k8tZW/O6fy7hBEMN4FS/69C88b+I9t+fIS47Mq/5e+Bp12OgyfvVHPVZqUhkOHeN7xWOlcDcENG0Il8ictveKnPZLB07Mi/Hx0KVHnCfSrRFWHO16DGXK//1NH5gYq2KsjBy6mS90RXQiyl/gUo12luEpQu0Cn7TC93jFNm/TflIZ6A1hqW76UbNaY1ptI/f6cewxPcperVEGOv3/74j2Glcz6snPK6zJKtBJnC0ADblP2ylRSV5UPzruej23Pt6j9/Zc/G+iqa31H6OeVmwlksgtOGu0mff//ggAETWUIqTZEUIVFeY/1ktD2cba2W95WjobfTNpnm2B9S2LIScdLL2+fsKNvGTqo93dQZyw6bUvQ0tP3IOpv0wxecTKpwt5dRsRL6zSkj/gAD3iFVN4EWC4kolq/0d+gGYffyro19CYCQRiX+cOaRPk/6lEC6SH/wHoehuqRV/0eyD1+Gzp5Wssc6ZXa/kf1NRfRRNDfckPlmsvDDvGey6ZTbWiv8b8QmLhD/CQjK5B/8W/4V/f/8/hu3xC0uHAfvTS/F8o6l4dTMWi1nNbzwc/vWi44ycqOmKowjNwalk8c/+Eb2JCg/Inw5atc/GwBE93io+8Bic25lW593CkxpM5jCFTOP8WfvLUh+y+uvdOM6LBZD0+hrlYDF55sf7hwXAn4O/BfqSUq6kx2XWgKFe7/3F8Uj4sppQvlH0Jb1W7PRPsl01UJ+YB895hnKPfG1/dWzOjHjXxqcikTQ/zmxnj5BXAkHGoDWs3/BV4WbBErdcVXZYUh0sGQNAN34bTtsP6XB5fbzC99b6JDBRoBPJyy969FyWRhDgMiSpkrw0UqbZGSpIyOC2lvgEQbVkBCE+i0yt15iFnkWbpQwRS8/bbPUG8cvRGd8XFL8SxiDeDwxkRYct8a4tW+s2HQ6xujKVeV3rIAMry/M0d4/4q6c399I+gf3YZnL5VfnNWrQSxjCBnT1Eq+wazsMdfYNevk/3X6QzsGXouYXCDUNHt+j+trLHi7HFOUDbePGcl2Hm34bwAKWXHKp/PKdploCTLdwOXi1DdL7R9VOsl2RC8hTb09QgnDOwzt4DHZaUC90I9MIhKVP30BOt67u62EBog6bDzrZLChTGO6ILz28y+3kf9BkgakyRM0g1zfPBQzf0oiMcqYPKqnBOcCaah91D7c4tyFqGSOVdUVP6onwIKHiAkEPqUfBXAs/427RdFdnLeFntGbor0PLLbBHE8B93A2Z0gMEXN93Z1Aub/2c1uMupXL+MZd1bbnLKT3kxVnNQwqTe+yZxIqrkjmndyJXB5MBMdHlUiy7FjmeEk+n00J/BfyYl487SuHZSxGEw+QYxB/n8SNlAGE8o4M1VLTUWjSpkPQlbpRP8g8Nt0jJxJnhlBEnoRWrk9g8WOYWKDPNA2gvNQABVm2cJTarQvEJzv4jAVVbfTcqZyJrpfjiQsdDwC99EWdHLAh2CNMgWAG2/Q2MyCPMUHEMDqvkj95nXl+S+OKvdFNSX9g0SyYqZDcBFifr/FkqGvwyGc4tCwuGN40JS6fzsD04B58x74j/LTXYHNMSYCweFoY6t7XKFl8Gifz8aXTubu8e7bEaWpL2ZqX8+e+1C8MvUxwbLff1NYi8Ke9JD4lkMnTAvF2zuQUuUeI9dACsSXNPy08LUi10Qn9/I/b5xC9iSe7lEbjtrgD/+3ZJkDCTwTvGyLEG1YL9wmsX2dYJ9dBVlRLLDxEEZGm/DQ6mBGwmb7JuANTPYZJgr7i3Htx28hOwLd536s7km/Qf4jTQF/EHb/9sT0VNMC6GRgBPRjoU9S/UfOWI+n9cHR9ZYAohC21b5QUzVucPRL36+0fo8X8s4nQyNTUNX1Lvx3dr/P1weP/io/0ZzOZQ0/7hNV+6jX3MLsEMTlGt23GRg5Mo5zI5QYPt+CQeaRpdX+gKN8j9ZGRGfh54WO9N5HlsmqUtZq8+or8t+E2syn0I+Tk4K9qB4jjfWm1CgyNqn00sUsJYKUl7J5SKm3KZSgEpDuU3lQEYxSFhQkb9JicRPRsgUj6rVEVTMliDL5skvRyvmng4q4xYYF+exkVKKORp0FaRVOSH3jPnRSYEbLB/W/aTrSChcyerAExlM5ToHnJ2mwxUg8fbmSrjXeKWLedYgKXw3CAP/bxG0OqBtA5lblF+ZDec9Bm1ZOR/UTMFhUCvjekt2/WqIzzGdJA1KPiplCidZK53zi/8sXJlliqFzqk06Uxf339njJx0TsA1vHKC1H/GFoSkOuqow/7nKj5IAAAAA"></i>`, name: "cnQQ", how: "mail", takes: "@qq.com, @foxmail.com", key: "cnQQ", page: "https://mail.qq.com/", at: "cnQQ", cn: true },
+  163: { icon: CN_ICON("0 0 48 48", `<path fill="#db0816" fill-rule="evenodd" d="M10.3 47.8C7.4 47.2 8.1 43.5 11.2 42.9C11.7 42.9 12.3 42.7 12.6 42.6C13.6 42.3 13.9 42.2 14.5 42C14.9 41.9 15.5 41.7 15.8 41.5C16.1 41.3 16.8 41.1 17.2 40.9C17.7 40.8 18.2 40.6 18.5 40.4C18.7 40.3 19.1 40.1 19.4 40C19.7 39.9 20.1 39.7 20.3 39.5C20.6 39.4 21 39.2 21.2 39C21.5 38.9 21.9 38.7 22.1 38.5C22.3 38.3 22.7 38.1 23 38C23.3 37.8 23.7 37.6 23.9 37.5C24.1 37.3 24.4 37.1 24.7 36.9C24.9 36.8 25.6 36.4 26 36C26.5 35.6 27.2 35.1 27.4 35C28.6 34.1 32.6 29.9 33 29.1C33.7 27.7 31 26.9 30.1 28.2C29.2 29.2 28.7 29.8 26.9 31.6C25.7 32.7 24.7 33.7 24.5 33.9C24.2 34 23.9 34.3 23.6 34.5C23.4 34.6 23.1 34.9 22.9 35C22.7 35.1 22.3 35.4 22.1 35.5C21.9 35.7 21.6 35.9 21.4 36C21.1 36.1 20.7 36.4 20.5 36.5C20.2 36.7 19.8 36.9 19.5 37.1C19.3 37.2 18.9 37.4 18.7 37.5C18.5 37.7 18 37.9 17.7 38C17.3 38.1 16.8 38.4 16.5 38.5C16 38.8 15.7 38.9 15.1 39.1C14.7 39.2 14.1 39.4 13.9 39.5C12.6 40.1 9 40.8 8.1 40.7C6.2 40.5 5.3 38.1 6.7 36.6C7.1 36.1 7.4 36 8.6 35.7C9.2 35.6 9.8 35.5 10.1 35.4C10.4 35.3 11 35.1 11.5 35C12.4 34.8 12.9 34.7 13.4 34.4C13.6 34.4 14 34.2 14.3 34C14.7 33.9 15.2 33.7 15.4 33.5C15.7 33.4 16.2 33.1 16.5 33C18.6 32.1 22.5 29.3 23 28.3C23.4 27.5 23 27.2 21.5 27.1C20.7 27 20.5 27.1 19.8 27.6C19 28.2 18.3 28.7 17.7 29.1C17.5 29.3 17.1 29.5 16.9 29.6C16.8 29.7 16.4 29.9 16 30.1C15.7 30.2 15.2 30.4 15 30.5C14.7 30.7 14.3 30.9 14 30.9C13.7 31 13 31.2 12.5 31.4C10.3 32.1 7.1 32.2 5.9 31.7C4.5 31 4.2 29 5.2 27.9C5.9 27.2 6.2 27.1 8.1 27C10.2 26.9 12.5 26.4 13.7 25.7C15.2 24.8 15.2 24.7 13.5 23C12.2 21.6 11.4 20.7 11 19.7C10.9 19.5 10.6 18.9 10.4 18.5C9.8 17.3 9.3 14.3 9.4 13.1C9.7 11 10.1 9.3 10.6 8.6C10.6 8.5 10.8 8.1 11 7.7C11.6 6.4 13.8 3.9 15.2 3C15.5 2.8 15.8 2.6 15.9 2.5C18.8 0.2 25.8 -0.7 29.4 0.7C29.7 0.8 30.3 1 30.7 1.1C31.3 1.3 32.7 2 33.6 2.6C33.9 2.7 34.3 3 34.5 3.1C35.3 3.7 37.5 6.1 38.1 7.1C38.3 7.5 38.5 7.9 38.7 8.1C38.8 8.4 39 8.8 39.1 9.2C39.2 9.5 39.4 10.1 39.5 10.4C40.2 12 40.1 15.6 39.5 17C39.5 17.2 39.3 17.7 39.2 18.2C38.8 19.2 38.4 20 37.1 21.8C36 23.2 36 23.5 37 24.1C37.2 24.2 37.6 24.4 37.7 24.5C37.8 24.6 38.2 24.8 38.5 24.9C39.3 25.3 40.4 26.3 41 27.2C41.2 27.5 41.5 27.8 41.6 28C42.2 28.7 42.8 30.1 43 31C43.1 31.4 43.2 32 43.3 32.5C43.5 33.4 43.6 35.7 43.4 36.7C43.3 37 43.2 37.6 43.1 38C42.9 39.1 42.8 39.5 42.5 40.2C42.3 40.6 42.1 41.1 42 41.3C41.9 41.5 41.7 41.8 41.5 42C41.3 42.2 41.1 42.5 41 42.7C40.6 43.4 39.6 44.4 38.7 45.1C38.4 45.2 38.1 45.5 38 45.6C37.8 45.7 37.4 45.9 37.1 46.1C36.7 46.2 36.4 46.4 36.2 46.5C34.3 47.6 29.7 48.2 27.4 47.5C25.4 46.9 24.7 46 24.9 44C25 43 24.6 42.9 23.6 43.5C23.3 43.7 22.8 43.9 22.5 44C22.2 44.2 21.7 44.4 21.5 44.5C21.2 44.7 20.7 44.9 20.4 45C20.1 45.2 19.6 45.3 19.4 45.5C19.2 45.6 18.6 45.8 18.1 46C17.6 46.1 17 46.4 16.6 46.6C16.3 46.7 15.6 46.9 15 47.1C14.5 47.2 13.7 47.4 13.3 47.5C12.2 47.8 11 47.9 10.3 47.8zM31.8 42.8C32.1 42.7 32.5 42.6 32.7 42.5C32.9 42.4 33.4 42.2 33.7 42.1C34.3 41.9 35.5 41.2 36.1 40.7C37.9 39.3 38.9 35.5 38.3 33C37.9 31.6 37.5 31.5 36.5 32.9C35.1 34.6 31.5 38.2 30.3 39C30.1 39.1 29.6 39.5 29.1 39.9C28.7 40.3 28.1 40.7 27.9 40.9C26.7 41.6 26.9 42.1 28.6 42.7C29.4 42.9 30.8 43 31.8 42.8zM28.2 22.7C30.9 22.3 31.9 21.8 31.9 20.9C31.9 19 31.1 18.1 29.8 18.5C26.1 19.4 22.1 18.3 22 16.4C22 15.4 22.1 15.4 24.7 15.4C30.2 15.5 32.1 15.4 32.3 15.3C32.8 15 33 14.4 33 13.1C33 9.9 31.7 7.1 29.4 5.7C27.4 4.4 22.8 4.4 20.9 5.7C20.7 5.8 20.2 6.1 20 6.3C19.4 6.7 18.4 7.6 18.1 8.2C18 8.4 17.8 8.8 17.6 9C17.2 9.7 17.1 10.1 16.8 11.4C16.2 13.8 16.2 14.3 16.8 16.5C17.1 17.7 17.1 17.8 17.8 19.1C18.6 20.3 20.2 21.7 21.4 22C21.7 22.1 22.2 22.3 22.7 22.4C24.1 22.8 26.5 22.9 28.2 22.7zM22.6 11.7C21.4 11.4 21.8 9.8 23.3 8.7C24.9 7.5 27.7 8.8 27.7 10.7C27.7 11.2 27.6 11.5 27.3 11.6C27.1 11.8 23 11.9 22.6 11.7z"/>`), name: "cn163", how: "mail", takes: "@163.com, @126.com, @yeah.net", key: "cn163", page: "https://mail.163.com/", at: "cn163", cn: true },
+  notion: { icon: CN_ICON("0 0 256 268", `<path fill="#fff" d="M16.092 11.538L164.09.608c18.179-1.56 22.85-.508 34.28 7.801l47.243 33.282C253.406 47.414 256 48.975 256 55.207v182.527c0 11.439-4.155 18.205-18.696 19.24L65.44 267.378c-10.913.517-16.11-1.043-21.825-8.327L8.826 213.814C2.586 205.487 0 199.254 0 191.97V29.726c0-9.352 4.155-17.153 16.092-18.188"/><path fill="#000" d="M164.09.608L16.092 11.538C4.155 12.573 0 20.374 0 29.726v162.245c0 7.284 2.585 13.516 8.826 21.843l34.789 45.237c5.715 7.284 10.912 8.844 21.825 8.327l171.864-10.404c14.532-1.035 18.696-7.801 18.696-19.24V55.207c0-5.911-2.336-7.614-9.21-12.66l-1.185-.856L198.37 8.409C186.94.1 182.27-.952 164.09.608M69.327 52.22c-14.033.945-17.216 1.159-25.186-5.323L23.876 30.778c-2.06-2.086-1.026-4.69 4.163-5.207l142.274-10.395c11.947-1.043 18.17 3.12 22.842 6.758l24.401 17.68c1.043.525 3.638 3.637.517 3.637L71.146 52.095zm-16.36 183.954V81.222c0-6.767 2.077-9.887 8.3-10.413L230.02 60.93c5.724-.517 8.31 3.12 8.31 9.879v153.917c0 6.767-1.044 12.49-10.387 13.008l-161.487 9.361c-9.343.517-13.489-2.594-13.489-10.921M212.377 89.53c1.034 4.681 0 9.362-4.681 9.897l-7.783 1.542v114.404c-6.758 3.637-12.981 5.715-18.18 5.715c-8.308 0-10.386-2.604-16.609-10.396l-50.898-80.079v77.476l16.1 3.646s0 9.362-12.989 9.362l-35.814 2.077c-1.043-2.086 0-7.284 3.63-8.318l9.351-2.595V109.823l-12.98-1.052c-1.044-4.68 1.55-11.439 8.826-11.965l38.426-2.585l52.958 81.113v-71.76l-13.498-1.552c-1.043-5.733 3.111-9.896 8.3-10.404z"/>`), name: "Notion", how: "web", takes: "cnPages" },
+  gcal: { icon: CN_ICON("0 0 256 275", `<defs><linearGradient id="cnCa" x1="83" x2="83" y1="76" gradientUnits="userSpaceOnUse"><stop stop-color="#4fa0ff"/><stop offset="1" stop-color="#3186ff"/></linearGradient><linearGradient id="cnCb" x1="89.06" x2="89.06" y1="21.75" y2="96.39" gradientUnits="userSpaceOnUse"><stop stop-color="#a9a8ff"/><stop offset=".8" stop-color="#3c90ff"/></linearGradient><filter id="cnCc" width="152" height="112" x="20" y="-4" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feFlood flood-opacity="0" result="BackgroundImageFix"/><feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/><feGaussianBlur result="effect1_foregroundBlur_37330_7673" stdDeviation="6"/></filter></defs><mask id="cnCd" width="154" height="152" x="19" y="20" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#3c90ff" d="M19.867 49.392C17.818 33.82 29.94 20 45.645 20h100.71c15.706 0 27.827 13.82 25.778 29.392L166 96l6.133 46.608C174.182 158.18 162.061 172 146.355 172H45.645c-15.706 0-27.827-13.82-25.778-29.392L26 96z"/></mask><mask id="cnCe" width="154" height="152" x="19" y="20" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#3186ff" d="M19.867 49.392C17.818 33.82 29.94 20 45.645 20h100.71c15.706 0 27.827 13.82 25.778 29.392L166 96l6.133 46.608C174.182 158.18 162.061 172 146.355 172H45.645c-15.706 0-27.827-13.82-25.778-29.392L26 96z"/></mask><path fill="#bbe2ff" d="M20.824 48.078c0-26.641 21.596-48.239 48.238-48.239h117.917c26.641 0 48.238 21.598 48.238 48.239v50.918c0 26.641-21.597 48.239-48.238 48.239H69.062c-26.642 0-48.238-21.598-48.238-48.239z"/><path fill="#3c90ff" d="M.502 69.169c-3.432-26.082 16.871-49.23 43.177-49.23h168.683c26.306 0 46.609 23.148 43.178 49.23l-10.273 78.066l10.273 78.066c3.431 26.082-16.872 49.23-43.178 49.23H43.679c-26.307 0-46.609-23.148-43.177-49.23l10.272-78.066z"/><g mask="url(#cnCd)" transform="translate(-32.775 -13.56)scale(1.67495)"><path fill="url(#cnCa)" d="M0 0h166v76H0z" transform="matrix(1 0 0 -1 13 172)"/></g><g mask="url(#cnCe)" transform="translate(-32.775 -13.56)scale(1.67495)"><path fill="url(#cnCb)" d="M32 27.2C32 16.596 40.596 8 51.2 8h89.6c10.604 0 19.2 8.596 19.2 19.2V96H32z" filter="url(#cnCc)"/></g><path fill="#fff" d="M93.438 209.77q-10.521 0-18.051-3.421q-7.528-3.422-12.746-9.153q-5.133-5.82-7.273-11.379q-2.137-5.558-1.711-6.758a3.47 3.47 0 0 1 1.711-1.882l9.497-3.765q1.196-.598 2.395-.17q1.196.34 2.822 3.935q1.714 3.592 4.79 7.613a24 24 0 0 0 7.529 6.245q4.368 2.226 10.779 2.225q10.351 0 16.426-5.99q6.16-5.986 6.16-15.226q0-10.01-6.503-15.4q-6.5-5.476-17.195-5.476h-8.981a3.17 3.17 0 0 1-2.225-.853q-.853-.94-.855-2.139v-9.153q0-1.284.854-2.14a3.06 3.06 0 0 1 2.226-.94h7.783q9.583 0 15.4-5.22q5.817-5.218 5.816-13.517q.002-8.21-5.218-13.258t-14.371-5.049q-5.135.001-8.898 1.712a19.3 19.3 0 0 0-6.502 4.791a38.3 38.3 0 0 0-4.705 6.33q-1.964 3.252-3.165 3.593q-1.195.256-2.31-.426l-8.983-4.364q-1.11-.599-1.454-1.882q-.342-1.284 2.055-5.989q2.48-4.788 7.526-9.752a35.2 35.2 0 0 1 11.807-7.7q6.758-2.74 15.741-2.738q16.681.001 26.434 8.81q9.752 8.73 9.753 23.099q0 9.926-4.79 17.196q-4.706 7.27-13.347 10.268v.341q10.438 3.08 16.425 11.291c4.05 5.421 6.075 11.891 6.074 19.419q0 16.17-11.293 26.522q-11.29 10.35-29.429 10.35zm85.841-1.967q-1.452 0-2.567-1.112a3.78 3.78 0 0 1-1.026-2.652v-95.131l-19.249 13.859q-1.026.77-2.396.514a3.3 3.3 0 0 1-2.052-1.283l-5.561-7.871a3.32 3.32 0 0 1-.6-2.397q.258-1.365 1.369-2.136l34.133-24.382q.43-.343.942-.514q.515-.256 1.197-.256h7.188q1.455.001 2.31 1.027q.941.94.941 2.396v116.174q0 1.542-1.112 2.652a3.35 3.35 0 0 1-2.568 1.112z"/>`), name: "cnGCal", how: "key", takes: "cnEvents",
+    key: "cnGCal", page: "https://calendar.google.com/calendar/r/settings", at: "cnGCal", more: "cnGCalNo", safe: "cnSafeAt", bad: "cnGCalBad", off: "cnOffReset" },
+  icloudcal: { icon: CN_ICON("0 0 24 24", `<path stroke="#2F7DE1" stroke-width="2" d="M3.5 10h17M8 2.8v4M16 2.8v4M6 4.8h12a2.5 2.5 0 0 1 2.5 2.5V18a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V7.3a2.5 2.5 0 0 1 2.5-2.5z"/>`), name: "cnICal", how: "mail", takes: "cnEvents",
+    key: "cnICloud", page: "https://account.apple.com/", at: "cnApple", address: "cnAppleId", like: "icloud" },
+  dida: { icon: CN_ICON("0 0 512 512", `<path fill="#ffb000" fill-rule="evenodd" d="m178.9 193.7l-42.7 52l101.1 82.9c14.4 11.8 35.6 9.7 47.4-4.7c.1-.1.2-.2.2-.3L466.4 97.1l-52.5-42L253.8 255z"/><path fill="#4772fa" fill-rule="evenodd" d="M256 454.4c-109.4 0-198.4-89-198.4-198.4S146.6 57.6 256 57.6V0C114.8 0 0 114.8 0 256s114.8 256 256 256s256-114.8 256-256h-57.6c0 109.4-89 198.4-198.4 198.4"/>`), name: "滴答清单", how: "web", takes: "cnTasks" },
+  ticktick: { icon: CN_ICON("0 0 512 512", `<path fill="#ffb000" fill-rule="evenodd" d="m178.9 193.7l-42.7 52l101.1 82.9c14.4 11.8 35.6 9.7 47.4-4.7c.1-.1.2-.2.2-.3L466.4 97.1l-52.5-42L253.8 255z"/><path fill="#4772fa" fill-rule="evenodd" d="M256 454.4c-109.4 0-198.4-89-198.4-198.4S146.6 57.6 256 57.6V0C114.8 0 0 114.8 0 256s114.8 256 256 256s256-114.8 256-256h-57.6c0 109.4-89 198.4-198.4 198.4"/>`), name: "TickTick", how: "web", takes: "cnTasks" },
+  todoist: { icon: CN_ICON("0 0 256 256", `<path fill="#e44332" d="M224.002 0H31.998C14.358.04.061 14.337 0 32v192c0 17.6 14.397 32 31.998 32h192.004c17.6 0 31.998-14.4 31.998-32V32c0-17.6-14.397-32-31.998-32"/><path fill="#fff" d="M54.133 120.802c4.463-2.606 100.343-58.325 102.535-59.616c2.192-1.275 2.311-5.196-.16-6.615c-2.454-1.41-7.117-4.089-8.846-5.117a8.03 8.03 0 0 0-7.907.096c-1.227.717-83.151 48.299-85.885 49.86c-3.292 1.882-7.333 1.914-10.6 0L0 74.019v21.583c10.52 6.2 36.718 21.599 43.062 25.225c3.786 2.152 7.413 2.105 11.079-.024"/><path fill="#fff" d="M54.133 161.61c4.463-2.607 100.343-58.326 102.535-59.617c2.192-1.275 2.311-5.196-.16-6.615c-2.454-1.41-7.117-4.089-8.846-5.117a8.03 8.03 0 0 0-7.907.096c-1.227.717-83.151 48.298-85.885 49.86c-3.292 1.882-7.333 1.913-10.6 0L0 114.826v21.583c10.52 6.2 36.718 21.599 43.062 25.225c3.786 2.152 7.413 2.104 11.079-.024"/><path fill="#fff" d="M54.133 204.967c4.463-2.607 100.343-58.326 102.535-59.617c2.192-1.275 2.311-5.196-.16-6.615c-2.454-1.41-7.117-4.088-8.846-5.117a8.03 8.03 0 0 0-7.907.096c-1.227.717-83.151 48.299-85.885 49.86c-3.292 1.882-7.333 1.914-10.6 0L0 158.183v21.583c10.52 6.2 36.718 21.6 43.062 25.225c3.786 2.152 7.413 2.105 11.079-.023"/>`), name: "Todoist", how: "web", takes: "cnTasks" },
+  github: { icon: CN_ICON("0 0 256 250", `<path fill="#161614" d="M128.001 0C57.317 0 0 57.307 0 128.001c0 56.554 36.676 104.535 87.535 121.46c6.397 1.185 8.746-2.777 8.746-6.158c0-3.052-.12-13.135-.174-23.83c-35.61 7.742-43.124-15.103-43.124-15.103c-5.823-14.795-14.213-18.73-14.213-18.73c-11.613-7.944.876-7.78.876-7.78c12.853.902 19.621 13.19 19.621 13.19c11.417 19.568 29.945 13.911 37.249 10.64c1.149-8.272 4.466-13.92 8.127-17.116c-28.431-3.236-58.318-14.212-58.318-63.258c0-13.975 5-25.394 13.188-34.358c-1.329-3.224-5.71-16.242 1.24-33.874c0 0 10.749-3.44 35.21 13.121c10.21-2.836 21.16-4.258 32.038-4.307c10.878.049 21.837 1.47 32.066 4.307c24.431-16.56 35.165-13.12 35.165-13.12c6.967 17.63 2.584 30.65 1.255 33.873c8.207 8.964 13.173 20.383 13.173 34.358c0 49.163-29.944 59.988-58.447 63.157c4.591 3.972 8.682 11.762 8.682 23.704c0 17.126-.148 30.91-.148 35.126c0 3.407 2.304 7.398 8.792 6.14C219.37 232.5 256 184.537 256 128.002C256 57.307 198.691 0 128.001 0m-80.06 182.34c-.282.636-1.283.827-2.194.39c-.929-.417-1.45-1.284-1.15-1.922c.276-.655 1.279-.838 2.205-.399c.93.418 1.46 1.293 1.139 1.931m6.296 5.618c-.61.566-1.804.303-2.614-.591c-.837-.892-.994-2.086-.375-2.66c.63-.566 1.787-.301 2.626.591c.838.903 1 2.088.363 2.66m4.32 7.188c-.785.545-2.067.034-2.86-1.104c-.784-1.138-.784-2.503.017-3.05c.795-.547 2.058-.055 2.861 1.075c.782 1.157.782 2.522-.019 3.08m7.304 8.325c-.701.774-2.196.566-3.29-.49c-1.119-1.032-1.43-2.496-.726-3.27c.71-.776 2.213-.558 3.315.49c1.11 1.03 1.45 2.505.701 3.27m9.442 2.81c-.31 1.003-1.75 1.459-3.199 1.033c-1.448-.439-2.395-1.613-2.103-2.626c.301-1.01 1.747-1.484 3.207-1.028c1.446.436 2.396 1.602 2.095 2.622m10.744 1.193c.036 1.055-1.193 1.93-2.715 1.95c-1.53.034-2.769-.82-2.786-1.86c0-1.065 1.202-1.932 2.733-1.958c1.522-.03 2.768.818 2.768 1.868m10.555-.405c.182 1.03-.875 2.088-2.387 2.37c-1.485.271-2.861-.365-3.05-1.386c-.184-1.056.893-2.114 2.376-2.387c1.514-.263 2.868.356 3.061 1.403"/>`), name: "GitHub", how: "key", takes: "cnCode",
+    key: "cnGitHub", page: "https://github.com/settings/personal-access-tokens/new?name=DeskMemory&expires_in=366&contents=read&issues=read&pull_requests=read", at: "GitHub", safe: "cnSafeAt", bad: "cnGitHubBad", off: "cnOffToken" },
+  linear: { icon: CN_ICON("0 0 256 256", `<path fill="#222326" d="m8.174 102.613l145.213 145.213c2.12 2.12 1.097 5.72-1.85 6.27a128 128 0 0 1-15.02 1.896a3.78 3.78 0 0 1-2.92-1.109L1.117 122.403a3.78 3.78 0 0 1-1.109-2.92c.34-5.095.978-10.107 1.896-15.02c.55-2.947 4.15-3.97 6.27-1.85m-4.092 58.796c-.97-3.614 3.3-5.894 5.946-3.248l87.81 87.811c2.647 2.646.367 6.915-3.247 5.946c-44.03-11.805-78.704-46.478-90.51-90.509m12.727-97.245c1.233-2.135 4.147-2.463 5.89-.719L192.556 233.3c1.744 1.744 1.417 4.658-.72 5.891a128 128 0 0 1-11.1 5.705c-1.43.65-3.11.322-4.22-.79L11.893 79.487c-1.111-1.112-1.439-2.79-.79-4.221a128 128 0 0 1 5.706-11.1M127.86 0C198.63 0 256 57.37 256 128.14c0 37.57-16.168 71.362-41.926 94.8c-1.487 1.354-3.768 1.264-5.19-.157L33.217 47.116c-1.421-1.422-1.51-3.703-.158-5.19C56.498 16.168 90.291 0 127.86 0"/>`), name: "Linear", how: "web", takes: "cnProjects" },
+  airtable: { icon: CN_ICON("0 0 256 215", `<path fill="#ffbf00" d="M114.259 2.701L18.86 42.176c-5.305 2.195-5.25 9.73.089 11.847l95.797 37.989a35.54 35.54 0 0 0 26.208 0l95.799-37.99c5.337-2.115 5.393-9.65.086-11.846L141.442 2.7a35.55 35.55 0 0 0-27.183 0"/><path fill="#26b5f8" d="M136.35 112.757v94.902c0 4.514 4.55 7.605 8.746 5.942l106.748-41.435a6.39 6.39 0 0 0 4.035-5.941V71.322c0-4.514-4.551-7.604-8.747-5.941l-106.748 41.434a6.39 6.39 0 0 0-4.035 5.942"/><path fill="#ed3049" d="m111.423 117.654l-31.68 15.296l-3.217 1.555L9.65 166.548C5.411 168.593 0 165.504 0 160.795V71.72c0-1.704.874-3.175 2.046-4.283a7.3 7.3 0 0 1 1.618-1.213c1.598-.959 3.878-1.215 5.816-.448l101.41 40.18c5.155 2.045 5.56 9.268.533 11.697"/><path fill-opacity=".25" d="m111.423 117.654l-31.68 15.296L2.045 67.438a7.3 7.3 0 0 1 1.618-1.213c1.598-.959 3.878-1.215 5.816-.448l101.41 40.18c5.155 2.045 5.56 9.268.533 11.697"/>`), name: "Airtable", how: "web", takes: "cnTables" },
+  txdocs: { icon: CN_ICON("0 0 27.13 23.78", `<path fill="#2A65F5" d="M21.93 0H4.523a.496.496 0 0 0-.488.408L.008 23.19a.495.495 0 0 0 .487.58h9.596l.76-.235h4.457l.623.235h7.392a.495.495 0 0 0 .487-.408l3.313-18.74z"/><path fill="#00DCFF" d="M21.703 4.622h5.42L21.93 0l-.715 4.043a.495.495 0 0 0 .488.58"/><path fill="#fff" d="m14.125.976-.975 5.525-9.496.016 4.126 4.452h4.58l-2.269 12.801h5.84l2.27-12.8h6.895l.24-.006z"/>`), name: "cnTx", how: "web", takes: "cnDocs" },
+};
+// As the page shows them. 滴答清单 is TickTick in mainland China.
+const CN_GROUPS = [["cnGMail", ["gmail", "outlook", "icloud", "qq", "163"]], ["cnGPlan", ["gcal", "icloudcal", "dida", "ticktick", "todoist"]],
+  ["cnGWork", ["notion", "github", "linear", "airtable", "txdocs"]]];
+let cnState = { offer: [], connected: [], job: {} }, cnWatched = 0;
+const cnSend = (body) => api("/api/connect", body).then(r => { if (r?.connected) cnState = r; return r; });
+const cnName = (x) => t(CN_FROM[x].name);
+const CN_CALENDARS = ["gcal", "icloudcal"], cnCalendar = (x) => CN_CALENDARS.includes(x);
+const cnTakes = (x) => LANG === "en" ? t(CN_FROM[x].takes) : t(CN_FROM[x].takes).replaceAll(", ", "、");
+function showConnect() {
+  drawConnect();
+  cnSend({ action:"list" }).then(() => cnState.job.running ? cnWatch() : drawConnect()).catch(showErr);
+}
+function drawConnect() {
+  if (page !== "set:conn") return;
+  const row = (x, note, buttons, bad) => `<div class="imsrc">${CN_FROM[x].icon}<div><b>${esc(cnName(x))}</b><span>${esc(note)}</span>
+    ${bad ? `<br><span class="err" role="status">${t("cnBroken")}</span>` : ""}</div><span class="imdo">${buttons}</span></div>`;
+  const button = (label, does, what, dark) => `<button class="btn sm${dark ? " dark" : ""}" data-do="${does}" data-what="${esc(what)}">${t(label)}</button>`;
+  const on = cnState.connected.filter(c => CN_FROM[c.source]);
+  // One account of each app, but as many mailboxes and calendars as you like.
+  const more = (x) => cnState.offer.includes(x) && (x !== "dida" || LANG === "zh-Hans") && (CN_FROM[x].how === "mail" || CN_FROM[x].many || x === "gcal" || !on.some(c => c.source === x));
+  mainFor("set:conn").innerHTML = `<div class="head"><h1>${t("cnT")}</h1></div>
+    <div class="cols"><section class="col-main cnbox"><p class="meta" style="margin:0 2px 14px">${t(CN_CALENDARS.some(x => cnState.offer.includes(x)) ? "cnNote" : "cnNoteMail")}</p>
+      ${on.length ? `<div class="card"><h2>${t("cnOn")}</h2>${on.map(c => row(c.source, c.name === cnName(c.source) ? cnTakes(c.source) : c.name, (c.state === "ok" ? "" : button("cnAgain", "again", c.id, true)) + button("cnOff", "off", c.id), c.state !== "ok")).join("")}</div>` : ""}
+      <div class="card">${CN_GROUPS.map(([title, apps]) => [title, apps.filter(more)]).filter(([, apps]) => apps.length).map(([title, apps]) =>
+        `<h2>${t(title)}</h2><div class="cngrid">${apps.map(x => row(x, cnTakes(x), button("cnGo", "go", x))).join("")}</div>`).join("")}</div>
+      <p class="meta cnsmall">${t("cnPrivate")}</p></section></div>`;
+  $("main").querySelectorAll("[data-do]").forEach(b => b.onclick = () => {
+    const what = b.dataset.what, c = cnState.connected.find(c => c.id === what), x = c?.source || what;
+    if (b.dataset.do === "off") return connectOff(c);
+    if (blockAI()) return;
+    if (CN_FROM[x].how === "web") return connectWeb(x);
+    const same = !c && cnState.connected.find(o => o.source === CN_FROM[x].like && o.state === "ok");
+    same ? connectSame(x, same) : connectForm(x, c);
+  });
+}
+// A mailbox, or anything else where a page of theirs makes a password, an address or a token that is pasted here. `old`: one that stopped working.
+// "one-time-code": with "off", Chrome still fills in a password it has saved for this page, and that one would go to the mailbox.
+function connectForm(x, old, wrong) {
+  const c = CN_FROM[x], mail = c.how === "mail", bad = (words) => { $("cnErr").textContent = words; };
+  const step = (n, title, note, more) => `<div class="imstep"><em>${n}</em><div><b>${esc(t(title))}</b>${note ? `<span>${esc(t(note))}</span>` : ""}${more}</div></div>`;
+  const run = importStep(`<h1>${esc(t("cnBoxT", cnName(x)))}</h1>
+    ${step(1, c.key + "1", c.key + "1N", `<div class="imais"><button type="button" class="btn sm" id="cnPage">${esc(t("cnOpen", t(c.at)))}</button></div>`)}
+    ${step(2, c.key + "2", c.key + "2N", c.more ? `<span style="display:block">${esc(t(c.more))}</span>` : "")}
+    <form id="cnForm" novalidate>${step(3, mail ? "cnFill" : "cnGCalF", "", `<div class="cnfields">
+        ${mail ? `<div class="fld"><label for="cnAddr">${t(c.address || "cnAddr")}</label><input class="inp" id="cnAddr" type="email" autocomplete="off" spellcheck="false" placeholder="name${c.address ? "@example.com" : c.takes.split(",")[0]}" value="${esc(old?.name || "")}">
+          ${c.only ? `<span class="meta">${t(c.only)}${t(c.where)}</span><div class="imais"><button type="button" class="btn sm" id="cnMail">${t("cnOpen", cnName(x))}</button></div>` : ""}</div>` : ""}
+        <div class="fld"><label for="cnKey">${t(c.key + "K")}</label><div class="pwf"><input class="inp" id="cnKey" type="password" autocomplete="one-time-code" spellcheck="false">
+          <button type="button" class="pweye" tabindex="-1" id="cnEye" title="${t("scShow")}" aria-label="${t("scShow")}">${EYE}</button></div></div></div>
+      <div class="small err" role="alert" id="cnErr" style="margin-top:8px"></div><span style="display:block;margin-top:8px">${t(c.safe || "cnSafe")}</span>`)}
+    <div class="imfoot"><button type="button" class="btn" id="cnNo">${t("cancel")}</button><button class="btn dark" id="cnYes">${t("cnGo")}</button></div></form>`);
+  $("cnPage").onclick = () => openExternal(c.page);
+  if (c.mail) $("cnMail").onclick = () => openExternal(c.mail);
+  $("cnNo").onclick = importClose;
+  $("cnEye").onclick = () => { const show = $("cnKey").type === "password"; $("cnKey").type = show ? "text" : "password"; $("cnEye").classList.toggle("on", show); };
+  $("cnKey").oninput = () => bad("");
+  if (mail) $("cnAddr").oninput = $("cnKey").oninput;
+  if (wrong) bad(t(wrong));
+  $("cnForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const address = mail ? $("cnAddr").value.trim() : "", password = $("cnKey").value;
+    if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { bad(t("cnAddrBad")); return $("cnAddr").focus(); }
+    if (c.only && !c.takes.split(", ").some(x => address.toLowerCase().endsWith(x))) { bad(t(c.only)); return $("cnAddr").focus(); }
+    if (!password.trim()) return $("cnKey").focus();
+    const error = await connectKey(run, x, { address, password });
+    if (error) bad(t(error === "password" ? c.bad || (c.cn ? "cnBadCn" : "cnBad") : "cnNet", c.at === "cnApple" ? "iCloud" : cnName(x)));
+  };
+  (old ? $("cnKey") : $("cnPage")).focus();
+}
+// Try it. What went wrong, if the window is still there to say it.
+async function connectKey(run, x, body) {
+  const label = $("cnYes").textContent;
+  $("cnYes").disabled = true; $("cnYes").innerHTML = `${t("cnTrying")}<i class="dots"></i>`;
+  const r = await cnSend({ action:"add", source:x, ...body }).catch(() => null);
+  if (r && !r.error) { drawConnect(); toast(t("cnDone", CN_FROM[x].how === "mail" ? body.address : cnName(x))); }
+  if (!importOpen(run)) return "";
+  if (r && !r.error) return importClose();
+  $("cnYes").disabled = false; $("cnYes").textContent = label;
+  return r?.error || "offline";
+}
+// The calendar of an iCloud account whose mail is connected: the same password opens it.
+function connectSame(x, c) {
+  const run = importStep(`<h1>${esc(t("cnBoxT", cnName(x)))}</h1><p class="meta" style="margin:0">${esc(t("cnUse", c.name))}</p>
+    <div class="small err" role="alert" id="cnErr" style="margin-top:8px"></div>
+    <div class="imfoot"><button class="btn" id="cnNo">${t("cnUseOther")}</button><button class="btn dark" id="cnYes">${t("cnGo")}</button></div>`);
+  $("cnNo").onclick = () => connectForm(x);
+  $("cnYes").onclick = async () => {
+    const error = await connectKey(run, x, { like:c.id, address:c.name });
+    if (error === "password") connectForm(x, { name:c.name }, "cnUseNo"); else if (error) $("cnErr").textContent = t("cnNet", "iCloud");
+  };
+  $("cnYes").focus();
+}
+// The others: a sign-in in the browser. The window waits for it.
+function connectWeb(x) {
+  cnState = { ...cnState, job: { source:x, running:true } };
+  drawWeb();
+  cnSend({ action:"connect", source:x }).catch(() => { cnState = { ...cnState, job: { source:x, running:false, state:"error" } }; }).then(cnWatch);
+}
+function drawWeb() {
+  const { running, source } = cnState.job, name = cnName(source), from = CN_FROM[source];
+  importStep(`<h1>${esc(t("cnBoxT", name))}</h1>
+    <div class="imwait" id="cnWeb"><span role="status">${esc(running ? t("cnWeb", from.at || name) : t("imNoLogin"))}</span>${running ? loading("") : `<button class="btn sm dark" id="cnMore">${t("dfRetry")}</button>`}</div>
+    ${from.more ? `<p class="meta" style="margin:10px 0 0">${esc(t(from.more))}</p>` : ""}
+    <div class="imfoot"><span></span><button class="btn" id="cnNo">${t(running ? "cancel" : "close")}</button></div>`);
+  if (!running) $("cnMore").onclick = () => connectWeb(source);
+  $("cnNo").onclick = () => { importClose(); if (running) cnSend({ action:"cancel" }).catch(() => {}); };
+}
+async function cnWatch() {
+  const run = ++cnWatched;
+  for (let missed = 0; cnState.job.running;) {
+    await new Promise(r => setTimeout(r, 700));
+    if (run !== cnWatched) return;
+    missed = await cnSend({ action:"list" }).catch(() => null) ? 0 : missed + 1;
+    if (run !== cnWatched) return;
+    if (missed > 20) cnState = { ...cnState, job: { ...cnState.job, running:false, state:"error" } };
+  }
+  drawConnect();
+  const open = $("modal").classList.contains("on") && $("cnWeb");
+  if (cnState.job.state === "ok") { if (open) importClose(); toast(t("cnDone", cnName(cnState.job.source))); }
+  else if (open) cnState.job.source ? drawWeb() : importClose();
+}
+function connectOff(c) {
+  const from = CN_FROM[c.source], name = cnName(c.source), at = from.page && t(from.at), calendar = cnCalendar(c.source), mail = from.how === "mail" || from.many;
+  importStep(`<h1>${esc(t("cnOffT", mail ? c.name : name))}</h1>
+    <p class="meta" style="margin:0">${esc(calendar ? t("cnOffCal") : mail ? t("cnOffMail") : t("cnOffNotion", name))}</p>
+    ${from.page ? `<p class="meta" style="margin:10px 0 0">${esc(t(from.off || (from.cn ? "cnOffKeyCn" : "cnOffKey"), at))}</p>
+      <div class="imais"><button class="btn sm" id="cnPage">${esc(t("cnOpen", at))}</button></div>` : ""}
+    <div class="imfoot"><button class="btn" id="cnNo">${t("cancel")}</button><button class="btn danger" id="cnYes">${t("cnOff")}</button></div>`);
+  if (from.page) $("cnPage").onclick = () => openExternal(from.page);
+  $("cnNo").onclick = importClose;
+  $("cnYes").onclick = async () => {
+    $("cnYes").disabled = true;
+    const r = await cnSend({ action:"disconnect", id:c.id }).catch(() => null);
+    importClose(); drawConnect(); toast(t(r ? "cnOffDone" : "tryLater"));
+  };
+  $("cnNo").focus();
+}
+// What an answer looked at there: who wrote, the subject, the day. The text itself isn't kept, a click loads it again.
+function appsUsed(x) {
+  const runs = (Array.isArray(x.apps) ? x.apps : []).filter(a => CN_FROM[a.source]);
+  if (!runs.length) return null;
+  const kind = a => a.source === "notion" ? "page" : cnCalendar(a.source) ? "event" : CN_GROUPS[0][1].includes(a.source) ? "mail" : "app";
+  const read = what => runs.filter(a => kind(a) === what).flatMap(a => a.read || []).length;
+  const mails = read("mail"), events = read("event"), pages = read("page"), count = mails + events + pages;
+  // It sees what is in a calendar or a list of to-dos without opening anything.
+  const looked = runs.filter(a => !count || a.found && !a.read?.length && ["event", "app"].includes(kind(a)));
+  const names = [...new Set(looked.map(a => cnName(a.source)))];
+  const said = [mails && [mails === 1 ? "read 1 email" : `read ${mails} emails`, `看了 ${mails} 封邮件`, `看了 ${mails} 封郵件`],
+    events && [events === 1 ? "read 1 event" : `read ${events} events`, `看了 ${events} 个日程`, `看了 ${events} 個行程`],
+    pages && [pages === 1 ? "read 1 Notion page" : `read ${pages} Notion pages`, `看了 ${pages} 个 Notion 页面`, `看了 ${pages} 個 Notion 頁面`],
+    names.length && [`looked in ${names.join(", ")}`, ...inApps(names).slice(1)]].filter(Boolean).map(words => localPrice(...words)).join(localPrice(", ", "，"));
+  const row = (a) => {
+    const read = (a.read || []).map(m => { const label = esc([m.from, m.title, m.day && memDay(m.day)].filter(Boolean).join(" · "));
+      return m.url ? `<a class="sbtn" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+        : `<button type="button" class="sbtn" data-mail="${esc(m.ref)}" data-c="${esc(a.c)}"${kind(a) === "event" ? " data-event" : ""}>${label}</button>`; }).join(" ");
+    const name = kind(a) === "mail" ? a.name : cnName(a.source) + (runs.some(o => o !== a && o.source === a.source) ? ` · ${a.name}` : "");
+    return `<div><b>${esc(name)}</b><span>${read || (a.failed ? localPrice("Couldn’t look there this time", "这次没查成", "這次沒查成")
+      : a.found ? localPrice(`Found ${a.found}`, `找到 ${a.found} 条`, `找到 ${a.found} 筆`) : localPrice("Nothing found", "没找到", "沒找到"))}</span></div>`;
+  };
+  return [said[0].toUpperCase() + said.slice(1), runs.map(row).join(""), runs.length === 1 && count <= 3];
+}
+async function openMail(c, ref, event) {
+  const run = importStep(`<h1>${loading("")}</h1><div class="imfoot"><span></span><button class="btn" id="cnNo">${t("close")}</button></div>`);
+  $("cnNo").onclick = importClose;
+  const m = await api("/api/connect", { action:"open", id:c, ref }).catch(() => null);
+  if (!importOpen(run)) return;
+  if (!m?.text && !m?.title) { importClose(); return toast(t(event ? "cnGoneEvent" : "cnGone")); }
+  importStep(`<h1>${esc(m.title)}</h1><p class="meta" style="margin:0">${esc([m.from, m.when].filter(Boolean).join(" · "))}</p>
+    ${m.text ? `<div class="cnmail" tabindex="0">${esc(m.text)}</div>` : ""}
+    ${m.files?.length ? `<p class="meta imnote" style="margin-top:8px">${esc(t("cnFiles", m.files.join(localPrice(", ", "、"))))}</p>` : ""}
+    ${m.cut ? `<p class="meta imnote" style="margin-top:8px">${t("cnCut")}</p>` : ""}
+    <div class="imfoot">${m.url ? `<button class="btn" id="cnPage">${t("cnOpen", m.url.startsWith("https://mail.google.com/") ? "Gmail" : "Outlook")}</button>` : "<span></span>"}<button class="btn dark" id="cnNo">${t("close")}</button></div>`);
+  if (m.url) $("cnPage").onclick = () => openExternal(m.url);
+  $("cnNo").onclick = importClose;
 }
 // ---- Welcome gift: ten minutes of local use unlocks a manual claim.
 const giftArt = (state = "") => `<svg class="gfart ${state}" viewBox="0 0 32 32" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -15229,11 +15758,11 @@ function openSettings(sec) {
   setSec = sec;
   setPage("set:" + sec);
   if(sec==='keys')clipSync().catch(()=>{});
-  for (const [id, k] of [["sGeneral", "general"], ["sStore", "storage"], ["sBackup", "backup"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
+  for (const [id, k] of [["sGeneral", "general"], ["sConn", "conn"], ["sStore", "storage"], ["sBackup", "backup"], ["sAccount", "account"], ["sSub", "sub"], ["sPriv", "priv"], ["sKeys", "keys"], ["sHelp", "help"], ["sUpd", "upd"], ["sAbout", "about"]]) $(id).classList.toggle("on", k === sec);
   const current = $("setNav").querySelector(".on");
   if (current && $("setNav").scrollHeight > $("setNav").clientHeight)
     current.scrollIntoView({block:"nearest",behavior:"instant"});
-  ({ general: showSettings, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), keys: () => showKeysPage(), storage: showStorage, backup: showBackup, help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
+  ({ general: showSettings, conn: showConnect, account: showAccount, sub: showSubscription, priv: () => showPrivacy().catch(showErr), keys: () => showKeysPage(), storage: showStorage, backup: showBackup, help: showHelp, upd: showUpdates, about: () => showAbout().catch(showErr) })[sec]();
 }
 function closeSettings() {
   if (!document.body.classList.contains("setmode")) return;
@@ -15269,6 +15798,7 @@ function closeSettings() {
 })();
 $("sBack").onclick = closeSettings;
 $("sGeneral").onclick = () => openSettings("general");
+$("sConn").onclick = () => openSettings("conn");
 $("sAccount").onclick = () => openSettings("account");
 $("sSub").onclick = () => openSettings("sub");
 $("sHelp").onclick = () => openSettings("help");
@@ -21285,6 +21815,7 @@ function paletteList() {
     ["pkGo", t("favs"), go("nFavs")], ["pkGo", t("chats"), go("nChats")], ["pkGo", t("pjNav"), go("nProjects")],
     ["pkDo", t("pkNew"), () => { $("nChats").click(); setTimeout(() => $("cNew") && $("cNew").click(), 300); }],
     ["pkGo", t("settings") + " · " + t("general"), () => openSettings("general")],
+    ["pkGo", t("settings") + " · " + t("cnT"), () => openSettings("conn")],
     ["pkGo", t("settings") + " · " + t("secT"), () => openSettings("account")],
     ["pkGo", t("settings") + " · " + t("subscription"), () => openSettings("sub")],
     ["pkGo", t("settings") + " · " + t("setPriv"), () => openSettings("priv")],

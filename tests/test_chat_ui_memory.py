@@ -29,7 +29,7 @@ def _desktop(browser, root):
             # requests use the normal desktop handler and its authentication.
             page.add_init_script(r"""
                 const originalFetch = window.fetch.bind(window);
-                window.fetch = (url, opts) => /^\/api\/(ask|ask\/(web|stop|add|now)|chat|chats|chats\/\w+|chat\/progress|memories|memories\/noted|import|projects?|uploads?)(\?|$)/.test(url)
+                window.fetch = (url, opts) => /^\/api\/(ask|ask\/(web|stop|add|now)|chat|chats|chats\/\w+|chat\/progress|memories|memories\/noted|import|connect|projects?|uploads?)(\?|$)/.test(url)
                   ? originalFetch(url, opts) : new Promise(() => {});
             """)
             page.goto(f"http://127.0.0.1:{server.server_port}/?t=test-only")
@@ -67,6 +67,7 @@ STEPS = [{"tool": "search_screen", "round": 1, "query": "hotpot", "found": 12},
          {"tool": "search_files", "round": 2, "since": f"{YEAR}-01-05", "found": 3},
          {"tool": "search_web", "round": 2, "since": f"{YEAR}-01-05", "until": f"{YEAR}-01-07", "found": 2},
          {"tool": "search_public_web", "round": 3, "query": "hotpot tables", "failed": "error"},
+         {"tool": "search_connected_apps", "round": 3, "app": "gmail", "query": "hotpot", "failed": "enough"},
          {"tool": "open_web_page", "round": 3, "query": "one.example", "failed": "unread"}]
 NOW = {"tool": "open_web_page", "round": 4, "query": "two.example", "on": True}
 
