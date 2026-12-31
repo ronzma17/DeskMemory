@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · DeskMemory</title>
+<link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=84eda2654370">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img class="px" src="img/brain.png?v=50bbb2c75537" alt=""><span>DeskMemory</span></a>
+  <div id="langs" role="group" aria-label="Language"></div>
+</div></header>
+<main class="wrap doc" id="doc"></main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="./" data-t="home"></a><a href="terms.html" data-t="terms"></a><span>© 2026 DeskMemory</span></div></footer>
+<script src="config.js?v=fab5cc8b7311"></script>
+<script src="lang.js?v=c5a163420560"></script>
+<script>
+// Each section: [heading, [paragraphs or lists]]. A list is an array inside the array.
+const T = {
+  en: { back: '← Back to home', title: 'Privacy policy · DeskMemory', home: 'Home', terms: 'Terms', h: 'Privacy policy', upd: 'Last updated: December 28, 2026',
+    box: 'Automatic recording starts with your permission. DeskMemory encrypts saved screen history on your computer. You choose when to send a question. Separate settings control automatic AI summaries, Google Drive backup, iPhone sync and automatic error reports.',
+    s: [
+      ['What DeskMemory records, and where it stays', [
+        'While recording, DeskMemory takes screenshots, reads visible text on your computer and saves app names and window titles. It can also index file names, paths and activity in watched folders.',
+        'DeskMemory reads temporary local copies of supported browsers’ history databases and removes the copies after import. By default it saves visits and downloads from the time you agree to recording.',
+        'On a Mac, you can import Reminders and Calendar. macOS asks for your permission first. DeskMemory keeps an encrypted copy on your computer and updates it automatically: titles, notes, dates, priorities, repeat settings and links of reminders, and titles, times, places, links, repeat settings and alerts of events, with the names of their calendars and accounts. What you check off, edit or delete in DeskMemory changes in the original app too. Clearing old records or undoing the import never changes it. You can stop syncing or undo the import at any time. With automatic AI on, the text of imported to-dos may be sent to AI when it checks your progress. When you import memories from another AI, DeskMemory checks the clipboard only while the import window is open, uses only an answer with the DeskMemory marker, and saves only what you confirm.',
+        'DeskMemory encrypts its local history database with SQLCipher and screenshots with AES-GCM. Clipboard history uses a separate encrypted database and stays out of backups. Starting in desktop version 1.0.5, the first time you open Clipboard, it saves new copies while recording is active, even after you close the panel. You can turn off history in Clipboard settings.',
+        'A website exclusion filters imported visits and downloads. The page may still appear in screenshots, recognized text and window titles. Folder and file name rules filter file activity and download destinations. They do not hide files visible on screen. To avoid capturing a sensitive window, pause recording or exclude the whole app, including the browser if needed.',
+        'Safe mode tries to skip private browser windows and password managers and mask sensitive content such as passwords, card numbers, keys and one-time codes in screenshots, recognized text and window titles. Detection can miss details.']],
+      ['What DeskMemory sends and why', [[
+        'On desktop, Ask and Chats can send your question, earlier messages, names and text of selected attachments and matching records through our server to Anthropic Claude or Google Gemini. Starting in version 1.0.7, this can include a summary of the earlier part of the chat and AI memories that fit the question. With Max, it can also include excerpts from your other chats. The text of attached files stays with the chat on your computer and can be sent again with later questions. Starting in version 1.0.5, opening Clipboard for the first time also enables AI lookup. When you ask about copied items, matching text may be sent to the model. You can turn off AI lookup in Clipboard settings. Earlier versions require a separate opt-in. Anthropic may count the input for long Haiku requests that Google then answers. We try to mask sensitive text before sending it, but detection can miss details.',
+        'Each account is given a number that has nothing to do with your name or email address, and it goes along with the requests we make to Claude for you. It lets Claude restrict one account that breaks its rules instead of everyone’s, and it is deleted with your account. When our own check is unsure about a question, the question is first shown to a small AI model that answers only whether it should be answered at all. We do not store the question.',
+        'Starting in version 1.0.7, the AI goes online by itself when a question needs it, unless you turn off Web next to the message box. Web is on by default, and there is no separate confirmation. The AI writes the search words. They, or the address of a page and what to look for on it, go through our server to Anthropic Claude, which searches the web or opens the page. Your screen history, earlier messages, files and memories are not attached, but the search words can include details from them. The AI opens a page from your browsing history or an earlier chat only after you agree. In earlier versions, sending with Online on submits just the question you typed to Gemini through our server. Gemini may generate several queries for Google Search.',
+        'AI memory, in version 1.0.7 and later, keeps short facts that you add, import or ask the AI to remember. They stay encrypted on your computer, and in your cloud backup if you use it. Our server does not store them. Only memories that fit a question are sent with it. The text of a new memory is sent to Claude once, to note when it matters. With Max, the AI also notes lasting facts from your chats. After a question it receives your message, up to two exchanges before it and related memories, and once what you wrote in earlier chats. Sensitive topics such as health, religion or money trouble are saved only after you agree. Learning from daily summaries is off by default. You can see, change and delete memories or turn memory off in Settings → General → AI memory.',
+        'Starting in version 1.0.8, you can connect your email (Gmail, Outlook, iCloud, QQ, 163) and GitHub in Settings → Connections. Starting in version 1.0.9, you can also connect calendars (Google, iCloud), to-do lists (TickTick, Todoist), Notion, Linear, Airtable and Tencent Docs. DeskMemory reads nothing there unless you connect it. After that, it looks only when you ask a question and the AI decides it needs to. The AI decides what to look for, your computer looks in that account directly, and the matching text goes with your question through our server to Anthropic Claude or Google Gemini. This can include the senders, recipients, subjects, dates, text and attachment names of emails, the titles, times, places, guests and notes of events, tasks, pages, documents and tables with their comments, and text from code, issues and pull requests on GitHub, but not the attachments themselves. We try to mask sensitive text before sending it, but detection can miss details. DeskMemory only searches and reads. It never sends, changes or deletes anything there. DeskMemory’s own daily summaries, to-dos and AI memory don’t read these accounts. Your sign-in is stored encrypted on your computer. It is never sent to our server and stays out of backups. What it finds there isn’t saved in DeskMemory. The chat keeps only the AI’s answer, what it looked for, and the title and date of the emails, events and Notion pages it read, with the sender of an email and the address of a page. Disconnecting deletes the sign-in from your computer right away. DeskMemory isn’t made by, affiliated with or endorsed by the companies behind these apps. Their names and logos belong to them.',
+        'Starting in version 1.0.8, a question in a project also sends the project’s name, goal, instructions and memories, the full text of its short files and the names of the others. The AI can read passages from longer files when it needs them. The main chat can ask other chats of the same project for you and put their answers together. Scheduled tasks that you set up ask by themselves when their time comes, and send the same kinds of text as your own questions. They run even with automatic AI off, and never look in your connected accounts. You can pause or delete them at any time. Projects are stored encrypted on your computer, and in your cloud backup if you use it. Our server does not store them.',
+        'If you enable automatic AI in General, background summaries and to-do updates can send relevant record text for AI processing. Starting in version 1.0.7, text from your chats is also sent to give them titles, sum up long ones and organize AI memory. With automatic AI off, this happens only right after you ask a question. For suggested questions, DeskMemory sends your language and broad topics selected on your computer to Gemini. Paid refreshes require a separate opt-in.',
+        'On iPhone, you confirm before the first AI request in a chat, when the model changes and when you attach files. DeskMemory and the model provider receive your question, excerpts from up to eight recent turns in this chat and up to five matching excerpts from synced records. These can include text from your screen or browsing history. Clipboard entries and other chats are excluded. Requests can include the names and text of attached documents. Photos you attach may be sent to Gemini.',
+        'On versions that support pausing, your computer saves progress in an encrypted local file. The file can include the question, prior messages, attachment text, record excerpts, work so far and an encrypted result returned by our server. It can also include text read from a connected account, and is deleted when you disconnect that account. You have up to 35 days to resume. Expired files may remain until the app checks them again. Choosing Continue can send the saved request or result back to our server. Signing out or deleting the chat clears its progress. Progress files stay out of backups and phone sync. The chat itself can still be backed up. On iPhone, progress lasts only for the current chat session.',
+        'When you sign in, we keep your email address and plan. Passwords are stored only as a salted hash. With Google sign-in we receive your email address from Google.',
+        'While you are signed in, DeskMemory connects to our server regularly as it runs on your computer, to check which computer is using the account. We keep that computer’s name, when it was last online, and the times you went online and offline in the 30 days before that, to understand how DeskMemory is used and to fix problems. These records don’t say what you do on your computer, and they are deleted with your account.',
+        'Our AI relay keeps usage counts, Credit transactions and cost estimates to enforce limits and prevent duplicate charges. It does not store questions or answers. Anthropic deletes what it receives within 30 days, unless its safety systems flag it or the law requires longer. If estimated AI costs reach the estimated net revenue for a subscription, we log the event and may notify an administrator through Resend. The alert includes an account code, the Credit period, plan and estimated costs and net revenue. Administrators can use the code to find the account. The alert omits your email address and chat content.',
+        'Optional backups use space in a hidden folder in your Google Drive. Regular backups include the encrypted database, key screenshots, screenshots you take or keep and eligible uploads. A full backup includes all saved screenshots. For account recovery, our server stores an encrypted copy of the key. With access to both the key and your backup, our service could decrypt it.',
+        'If you enable iPhone sync, a separate encrypted copy of recent records goes to your Google Drive. It can include screenshot previews and clipboard history if enabled. On compatible versions, paired devices also sync encrypted to-do changes in both directions through Drive, including titles, notes, completion and deletions. Files you transfer and their names are encrypted before upload. File sizes and transfer times may be visible to Google. Keep the pairing code private. Stopping sync leaves existing copies on your iPhone and in Drive.',
+        'If you turn on reminders on your iPhone, our server asks Apple to notify it when your computer sends a message or a file. The notification says something arrived, not what it is. Upcoming to-do reminders are encrypted on your computer before they pass through our server and Apple, and only your iPhone can open them. We don’t keep these notifications or your iPhone’s push address.',
+        'If you turn on the email reminder for a to-do, its text and time go to our server and our email provider, Resend, so the email goes out on time. Finish or delete the to-do, or turn this off, and an email that hasn’t gone out is canceled. Change the to-do and the email changes with it.',
+        'You choose when to submit feedback, ratings and manual error reports. Submissions include the app version and operating system and may be linked to your account or, if signed out, your IP address. Feedback and ratings include a contact email. We notify support through Resend and include the contact and account emails when available. Check the error details and your note for private information before sending a manual report.',
+        'Optional automatic error reports are off by default. If you allow them, DeskMemory sends the app version, OS family, feature, code location (DeskMemory module and line), error category and count to our Google Cloud service to fix bugs. For Google Drive errors this may include the operation, HTTP status, whether a retry succeeded and an age range for the last backed-up database snapshot. No exact backup time is sent. No account or device ID, screenshots, screen text, paths or raw errors are included. Infrastructure logs may contain network metadata such as IP addresses. We keep aggregate counters by error type and send summaries to support via Resend. Pending counts expire after seven days and are discarded at the next check. Turn this off in Settings → Privacy to clear the queue and stop future reports.',
+        'Update check (copies downloaded from GitHub only): once a day it asks GitHub for the newest version number. The Microsoft Store version never does this; the Store updates it.',
+        'With invite codes, our server keeps your code, how long you can invite, the language of your app, which accounts used the code and when, and the rewards. Shortly before your time to invite or an unused offer ends, we send you one email about it through Resend. Each of these emails has a link to stop them. If you use it, we keep a hashed form of your address, so that we don’t send you more. So that the offer stays for new users, it also keeps hashed identifiers of the computer, email address and payment card. Stripe gives us the card’s identifier, never its number. Whoever invited you sees that another friend has subscribed, but not who.',
+        'Stripe handles desktop payments. We never see your card number.']]],
+      ['What we never do', [['Sell your data or share it for advertising.', 'Show ads.', 'Train AI on your data.', 'Automatically attach screenshots from your history to AI questions.']]],
+      ['Your choices', [[
+        'Pause recording from the tray or Settings. In Settings, manage excluded apps and sites, safe mode, automatic AI summaries, AI memory and automatic error reports.',
+        'Delete screenshots by time or app. Removing a site’s history does not remove screenshots of it. Delete those screenshots separately. Previously exported backups can still contain deleted records.',
+        'Uninstalling does not delete your account. On iPhone, sign in and go to Settings → DeskMemory account → Delete account. On your computer, use Settings → Account and security → Delete account. You can also email support for deletion within 30 days. Deleting your account removes the cloud recovery key. Copies on your devices and Google Drive remain, but you may lose access to encrypted backups. Save important files first. We retain hashed identifiers, deletion time and prior subscription status to prevent repeat rewards and invalidate old sessions. Optional cancellation feedback goes to Stripe. Do not include private information.']]],
+      ['Children', ['DeskMemory is not meant for children under 13, and we don’t knowingly collect information from them.']],
+      ['Changes and contact', ['If this policy changes, we’ll update this page and the date above, and mention it in the app’s update log. Questions: email {mail} or open an issue at {gh}.']],
+    ] },
+  zhs: { back: '← 返回首页', title: '隐私政策 · DeskMemory', home: '首页', terms: '使用条款', h: '隐私政策', upd: '最后更新：2026 年 12 月 28 日',
+    box: '你同意后，DeskMemory 才会开始自动录制。屏幕记录在本机加密保存。AI 自动整理、Google Drive 备份、iPhone 同步和自动错误报告都可以单独选择。',
+    s: [
+      ['DeskMemory 记录什么，存在哪里', [
+        '录制期间，DeskMemory 会截取屏幕，在本机识别画面文字，并保存应用名称和窗口标题。它还可以为监控文件夹中的文件名、路径和文件活动建立索引。',
+        'DeskMemory 会在本机临时复制支持的浏览器历史数据库，读取后删除临时副本。默认只保存你同意录制后的访问和下载记录。',
+        '在 Mac 上，你可以导入「提醒事项」和「日历」，macOS 会先问你是否允许。DeskMemory 会在本机加密保存一份并自动更新：待办的标题、备注、日期、优先级、重复设置和链接，日程的标题、时间、地点、链接、重复和提醒设置，以及所属的日历和账号名称。你在 DeskMemory 里完成、修改或删除的，原来的应用里也会跟着变。清理记录、撤销导入不会改动它们。你可以随时停止同步或撤销导入。开启 AI 自动整理后，检查待办进度时可能会把导入的待办文字发给 AI。导入其他 AI 的记忆时，DeskMemory 只在导入窗口打开期间检查剪贴板，只取用带 DeskMemory 标记的回答，你确认后才保存。',
+        '本机历史数据库使用 SQLCipher 加密，截图使用 AES-GCM 加密。剪贴板历史保存在独立的加密数据库里，不包含在备份中。从桌面版 1.0.5 起，首次打开剪贴板后，录制期间新复制的内容会自动保存，关闭面板后仍会记录。可在剪贴板设置里关闭记录。',
+        '排除网站只会过滤导入的访问和下载记录。网页内容仍可能出现在截图、识别文字和窗口标题中。文件夹和文件名规则会过滤文件活动和下载目标，屏幕上可见的文件内容仍可能被截取。查看敏感信息前请暂停录制，或排除对应的整个应用，例如浏览器。',
+        '安全模式会尝试跳过无痕窗口和密码管理器，并在截图、识别文字和窗口标题中遮挡密码、银行卡号、密钥和一次性验证码等敏感信息。自动识别可能遗漏。']],
+      ['发送的数据和用途', [[
+        '在桌面端发送 AI 提问时，问题、过往对话、所选附件的文件名和文字、匹配的记录可能经我们的服务器发送给 Anthropic Claude 或 Google Gemini。从 1.0.7 起，还可能包括本次对话较早部分的摘要，以及与问题有关的 AI 记忆。Max 会员提问时，还可能包括其他对话里的相关片段。附件的文字会随对话保存在你的电脑上，继续提问时可能再次发送。从 1.0.5 起，首次打开剪贴板时默认开启 AI 检索。向 AI 询问复制内容时，匹配的文字可能会发送给模型。可在剪贴板设置里关闭 AI 检索。旧版需要单独授权。Haiku 输入较长时，可能由 Anthropic 计算输入长度，再由 Google 生成回答。发送前会尝试遮挡敏感文字，但可能遗漏。',
+        '每个账号有一个与姓名、邮箱无关的编号，我们替你向 Claude 提问时会带上它。这样遇到违反 Claude 规定的情况时，Claude 只限制这一个账号，不影响其他人；删除账号时它一并删除。我们自己的检查拿不准时，问题会先交给一个小的 AI 模型，它只回答这个问题该不该回答，问题本身我们不保存。',
+        '从 1.0.7 起，除非你关闭输入框旁的「联网」，AI 会在需要时自动上网，不再单独确认。「联网」默认开启。搜索词由 AI 拟定。搜索词，或网页地址和要找的内容，会经我们的服务器发送给 Anthropic Claude，由它搜索或打开网页。屏幕记录、过往对话、文件和 AI 记忆不会附上，但搜索词可能带有其中的信息。浏览记录或以前对话里的网页，要你同意后 AI 才会打开。更早的版本开启 Online 后，点击「发送」会将你输入的问题经我们的服务器发给 Gemini，Gemini 可能生成多个搜索词用于 Google 搜索。',
+        'AI 记忆（1.0.7 起）会把你添加、导入或让 AI 记住的事写成短句，加密保存在你的电脑上。开启云备份后，备份里也有。我们的服务器不保存这些记忆。提问时只会附上与问题有关的几条。新的一条记忆会发送给 Claude 一次，用来判断什么时候用得上。Max 会员的 AI 还会记下聊天里的长期信息：每次提问后，会发送你这次说的话、之前最多两轮对话和相关的记忆，另外会把你以前在对话里写的内容看一遍。健康、宗教、经济困难等敏感内容，你同意后才会保存。从每日小结中学习默认关闭。可在「设置 → 通用 → AI 记忆」中查看、修改、删除记忆，或关闭这项功能。',
+        '从 1.0.8 起，你可以在「设置 → 连接」里连接邮箱（Gmail、Outlook、iCloud、QQ、163）和 GitHub。从 1.0.9 起，还可以连接日历（Google、iCloud）、待办（滴答清单、TickTick、Todoist）、Notion、Linear、Airtable 和腾讯文档。不连接，DeskMemory 就不会读取。连接后，只有在你提问、AI 认为需要时才会去查：AI 拟定要查什么，你的电脑直接到这个账号里查，再把相关内容和问题一起经我们的服务器发送给 Anthropic Claude 或 Google Gemini。内容可能包括邮件的发件人、收件人、标题、日期、正文和附件名称，日程的标题、时间、地点、参与人和备注，待办和任务、页面、文档、表格和其中的评论，以及 GitHub 上的代码、issue 和 PR 里的文字，不包括附件本身。发送前会尝试遮挡敏感文字，但可能遗漏。DeskMemory 只搜索和读取，不会发送、修改或删除。DeskMemory 自己的每日小结、待办和 AI 记忆不会读取这些账号。登录信息加密保存在你的电脑上，不会发送到我们的服务器，也不包含在备份中。这些原文不会存入 DeskMemory，对话里只保留 AI 的回答、查过什么，以及读过的邮件、日程和 Notion 页面的标题和日期，邮件还有发件人，页面还有网址。断开连接后，登录信息会马上从你的电脑上删除。DeskMemory 和这些 app 的公司没有隶属或合作关系，名称和标志归它们各自所有。',
+        '从 1.0.8 起，在「项目」里提问时，还会一起发送项目的名称、目标、指令和记忆，较短文件的全文，以及其他文件的名称。需要时，AI 会读取较长文件里的相关段落。主对话可以替你向同一项目的其他对话提问，再汇总它们的回答。你设定的定时任务会到点自动提问，发送的内容和你自己提问时一样。关闭 AI 自动整理后，定时任务仍会运行，但不会查看你连接的账号。你可以随时暂停或删除定时任务。项目的内容加密保存在你的电脑上，开启云备份后，备份里也有。我们的服务器不保存这些内容。',
+        '在「通用」中开启 AI 自动整理后，后台生成小结、更新待办时可能发送相关记录文字供 AI 处理。从 1.0.7 起，还会发送对话中的文字，用来起标题、为长对话写摘要和整理 AI 记忆。关闭后，只会在你提问后进行。生成推荐问题时，会将你的语言和电脑在本地选出的概括性主题发送给 Gemini。使用会员点数刷新推荐需要另行开启。',
+        '在 iPhone 上，每段对话首次提问、模型变化或添加附件时，App 会请你确认后再发送。DeskMemory 和模型服务商会收到你的问题、本次对话最近最多 8 轮的节选，以及从同步记录中自动选取的最多 5 条相关摘录。摘录可能包含屏幕文字或浏览记录。摘录不包括剪贴板记录和其他聊天。请求还可能包含所附文档的文件名和文字。你主动附加的图片可能会发送给 Gemini。',
+        '在支持暂停的版本中，电脑会在本机加密保存进度，恢复有效期最长 35 天。过期文件可能保留到应用下次检查时才清理。内容可能包括问题、过往消息、附件文字、记录片段、已完成的步骤及服务器返回的加密结果。也可能有从连接的账号里读到的内容，断开这个账号时会一起删除。点击「继续」时可能将保存的请求或结果发回服务器。退出账号或删除对话会清除相应进度。进度文件不参与备份和手机同步，对话本身仍可能被备份。iPhone 仅在本次聊天期间保留进度。',
+        '登录后，我们会保存你的邮箱和套餐。密码只以加盐哈希的形式保存。用 Google 登录时，我们会从 Google 获取你的邮箱。',
+        '登录后，DeskMemory 在电脑上运行时会定期连接我们的服务器，确认账号正在哪台电脑上使用。我们会保存这台电脑的名称、最近一次在线的时间，以及在那之前 30 天内上线和下线的时间，用来了解软件的使用情况和排查问题。这些记录不包含你在电脑上做了什么，删除账号时会一起删除。',
+        'AI 中转服务器会保存用量、点数结算记录和成本估算，用于执行额度限制和防止重复扣点，不保存提问和回答。Anthropic 会在 30 天内删除收到的内容，被其安全系统标记或法律要求时会保留更久。当 AI 成本估算达到该订阅的预计净收入时，我们会记录该事件，并可能通过 Resend 通知管理员。通知包含用户代号、点数周期、套餐、预计成本和净收入，不包含你的邮箱或聊天内容。管理员可凭用户代号查找账号。',
+        '可选的云备份存放在你 Google Drive 的隐藏文件夹中，占用你的云端空间。常规备份包括加密数据库、关键截图、手动截图、你选择保存的截图和符合条件的上传文件。完整备份包含所有已保存的截图。为了通过账号恢复数据，我们的服务器会加密保存一份密钥。如果能同时取得密钥和备份，我们的服务就有能力解密备份。',
+        '开启 iPhone 同步后，近期记录会单独加密并上传到你的 Google Drive，可能包含截图预览和已开启的剪贴板历史。在兼容的版本中，配对设备还会通过云盘双向同步加密的待办变更，包括标题、备注、完成状态和删除操作。互传文件时，文件内容和文件名会在上传前加密。Google 可能看到文件大小和传输时间。请勿分享配对码。停止同步不会清除手机和云盘上已有的副本。',
+        '打开手机上的提醒后，电脑发来新消息或文件时，我们的服务器会请苹果通知你的 iPhone。通知里只写有新东西，不含内容。接下来的待办提醒会先在电脑上加密，再经过我们的服务器和苹果送到手机，只有你的手机能打开。我们不保存这些通知，也不保存手机的推送地址。',
+        '如果你为某条待办打开邮件提醒，这条待办的文字和时间会发到我们的服务器和邮件服务商 Resend，用来按时寄出邮件。完成、删掉或关掉后，还没寄出的邮件会取消；改了内容或时间，邮件也会跟着改。',
+        '反馈、评分和手动错误报告由你主动提交，包含应用版本和操作系统信息。提交内容可能关联你的账号，未登录时可能关联你的 IP 地址。反馈和评分还包含联系邮箱。我们通过 Resend 通知客服，通知中可包含联系邮箱和账号邮箱。发送手动报告前，请检查错误详情和留言中是否还有隐私信息。',
+        '自动错误报告默认关闭。允许后，DeskMemory 会将软件版本、操作系统类型、出错功能、代码位置（软件模块和行号）、错误类别和次数发送至我们在 Google Cloud 上的服务，用于修复问题。Google Drive 出错时，还可能包含操作步骤、HTTP 状态码、重试结果和上次数据库备份的大致时间范围，不发送准确备份时间。报告不含账号或设备标识、截图、屏幕文字、路径或原始错误。基础设施日志可能包含 IP 地址等网络信息。我们按错误类型保留汇总计数，并通过 Resend 向客服发送摘要。本机待发计数七天后过期，下次检查时清除。可在设置 → 隐私中关闭，清空待发队列并停止后续上报。',
+        '检查更新（只限从 GitHub 下载的版本）：每天最多一次，向 GitHub 询问最新的版本号。Microsoft Store 版本不会这样做，它由 Store 负责更新。',
+        '使用邀请码时，我们的服务器会保存你的邀请码、可以邀请到哪天、app 的语言、哪些账号在什么时候用了邀请码，以及得到的奖励。邀请快截止，或有优惠快到期还没用时，我们会通过 Resend 寄一封邮件提醒你。每封邮件里都有退订链接。退订后，我们会保留你邮箱的哈希值，这样就不会再寄给你。为了让优惠只给新用户，还会保存电脑、邮箱和付款卡的标识，都经过哈希处理。卡的标识由 Stripe 提供，不是卡号。邀请你的人只能看到又有一位朋友订阅了，看不到是谁。',
+        '电脑端付款由 Stripe 处理，我们看不到你的卡号。']]],
+      ['我们绝不会做的事', [['出售你的数据或为投放广告而分享你的数据。', '投放广告。', '用你的数据训练 AI。', '自动把记录中的截图附在 AI 提问中。']]],
+      ['你可以做的选择', [[
+        '可从托盘或设置暂停录制。在设置中可管理应用和网站排除规则、安全模式、AI 自动整理、AI 记忆和自动错误报告。',
+        '可以按时间或应用删除截图。删除网站历史后，已有截图需要单独删除。之前导出的备份里仍可能保留这些记录。',
+        '卸载不会删除账号。在 iPhone 上登录后，进入「设置 → DeskMemory 账号 → 删除账号」。电脑端请进入「设置 → 账号与安全 → 删除账号」。也可以发邮件联系支持，我们会在 30 天内处理。删除账号会移除云端恢复密钥。设备和 Google Drive 中的副本会保留，但加密备份可能无法再恢复。请先另存重要文件。为防止重复领取优惠并使旧登录失效，我们会保留经过哈希处理的标识、删号时间和是否订阅过。自愿填写的取消原因会发送给 Stripe，请勿填写隐私信息。']]],
+      ['儿童', ['DeskMemory 不面向 13 岁以下的儿童，我们也不会有意收集他们的信息。']],
+      ['政策变更和联系方式', ['如果这份政策有变化，我们会更新这个页面和上面的日期，并写进软件的更新日志。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
+    ] },
+  zht: { back: '← 返回首頁', title: '隱私權政策 · DeskMemory', home: '首頁', terms: '使用條款', h: '隱私權政策', upd: '最後更新：2026 年 12 月 28 日',
+    box: '你同意後，DeskMemory 才會開始自動錄製。螢幕紀錄在本機加密儲存。AI 自動整理、Google Drive 備份、iPhone 同步和自動錯誤報告都可以單獨選擇。',
+    s: [
+      ['DeskMemory 記錄什麼，存在哪裡', [
+        '錄製期間，DeskMemory 會擷取畫面，在本機辨識文字，並儲存應用程式名稱和視窗標題。它也可以為監控資料夾中的檔名、路徑和檔案活動建立索引。',
+        'DeskMemory 會在本機暫時複製支援的瀏覽器歷史資料庫，讀取後刪除暫存副本。預設只儲存你同意錄製後的造訪和下載紀錄。',
+        '在 Mac 上，你可以匯入「提醒事項」和「行事曆」，macOS 會先詢問你是否允許。DeskMemory 會在本機加密儲存一份並自動更新：待辦的標題、備註、日期、優先順序、重複設定和連結，行程的標題、時間、地點、連結、重複和提醒設定，以及所屬的行事曆和帳號名稱。你在 DeskMemory 裡完成、修改或刪除的，原來的應用程式裡也會跟著變。清理記錄、復原匯入不會更動它們。你可以隨時停止同步或復原匯入。開啟 AI 自動整理後，檢查待辦進度時可能會把匯入的待辦文字傳給 AI。匯入其他 AI 的記憶時，DeskMemory 只在匯入視窗開啟期間檢查剪貼簿，只取用帶有 DeskMemory 標記的回答，你確認後才儲存。',
+        '本機歷史資料庫使用 SQLCipher 加密，截圖使用 AES-GCM 加密。剪貼簿歷史儲存在獨立的加密資料庫裡，不包含在備份中。從桌面版 1.0.5 起，首次開啟剪貼簿後，錄製期間新複製的內容會自動儲存，關閉面板後仍會記錄。可在剪貼簿設定裡關閉記錄。',
+        '排除網站只會篩選匯入的造訪和下載紀錄。網頁內容仍可能出現在截圖、辨識文字和視窗標題中。資料夾和檔名規則會篩選檔案活動和下載目標，畫面上可見的檔案內容仍可能被擷取。查看敏感資訊前請暫停錄製，或排除對應的整個應用程式，例如瀏覽器。',
+        '安全模式會嘗試略過無痕視窗和密碼管理員，並在截圖、辨識文字和視窗標題中遮蔽密碼、信用卡號、金鑰和一次性驗證碼等敏感資訊。自動辨識可能遺漏。']],
+      ['傳送的資料和用途', [[
+        '在桌面版傳送 AI 提問時，問題、過往對話、所選附件的檔名和文字、符合的紀錄可能透過我們的伺服器傳送給 Anthropic Claude 或 Google Gemini。從 1.0.7 起，還可能包括本次對話較早部分的摘要，以及與問題有關的 AI 記憶。Max 會員提問時，還可能包括其他對話裡的相關片段。附件的文字會隨對話保存在你的電腦上，繼續提問時可能再次傳送。從 1.0.5 起，首次開啟剪貼簿時預設啟用 AI 檢索。向 AI 詢問複製內容時，相符的文字可能會傳送給模型。可在剪貼簿設定裡關閉 AI 檢索。舊版需另行授權。Haiku 輸入較長時，可能由 Anthropic 計算輸入長度，再由 Google 生成回答。傳送前會嘗試遮蔽敏感文字，但可能遺漏。',
+        '每個帳號有一個與姓名、電子郵件無關的編號，我們替你向 Claude 提問時會帶上它。這樣遇到違反 Claude 規定的情況時，Claude 只限制這一個帳號，不影響其他人；刪除帳號時它一併刪除。我們自己的檢查拿不準時，問題會先交給一個小的 AI 模型，它只回答這個問題該不該回答，問題本身我們不保存。',
+        '從 1.0.7 起，除非你關閉輸入框旁的「聯網」，AI 會在需要時自動上網，不再另行確認。「聯網」預設開啟。搜尋詞由 AI 擬定。搜尋詞，或網頁地址和要找的內容，會透過我們的伺服器傳送給 Anthropic Claude，由它搜尋或開啟網頁。螢幕紀錄、過往對話、檔案和 AI 記憶不會附上，但搜尋詞可能帶有其中的資訊。瀏覽紀錄或先前對話裡的網頁，要你同意後 AI 才會開啟。更早的版本開啟 Online 後，點選「傳送」會將你輸入的問題透過我們的伺服器傳給 Gemini，Gemini 可能產生多個搜尋詞用於 Google 搜尋。',
+        'AI 記憶（1.0.7 起）會把你新增、匯入或讓 AI 記住的事寫成短句，加密保存在你的電腦上。開啟雲端備份後，備份裡也有。我們的伺服器不儲存這些記憶。提問時只會附上與問題有關的幾條。新的一條記憶會傳送給 Claude 一次，用來判斷什麼時候用得上。Max 會員的 AI 還會記下聊天裡的長期資訊：每次提問後，會傳送你這次說的話、之前最多兩輪對話和相關的記憶，另外會把你以前在對話裡寫的內容看一遍。健康、宗教、經濟困難等敏感內容，你同意後才會保存。從每日摘要中學習預設關閉。可在「設定 → 一般 → AI 記憶」中查看、修改、刪除記憶，或關閉這項功能。',
+        '從 1.0.8 起，你可以在「設定 → 連接」裡連接信箱（Gmail、Outlook、iCloud、QQ、163）和 GitHub。從 1.0.9 起，還可以連接行事曆（Google、iCloud）、待辦（TickTick、Todoist）、Notion、Linear、Airtable 和騰訊文檔。不連接，DeskMemory 就不會讀取。連接後，只有在你提問、AI 認為需要時才會去查：AI 擬定要查什麼，你的電腦直接到這個帳號裡查，再把相關內容和問題一起透過我們的伺服器傳送給 Anthropic Claude 或 Google Gemini。內容可能包括郵件的寄件人、收件人、標題、日期、內文和附件名稱，行程的標題、時間、地點、參與者和備註，待辦和任務、頁面、文件、表格和其中的留言，以及 GitHub 上的程式碼、issue 和 PR 裡的文字，不包括附件本身。傳送前會嘗試遮蔽敏感文字，但可能遺漏。DeskMemory 只搜尋和讀取，不會傳送、修改或刪除。DeskMemory 自己的每日摘要、待辦和 AI 記憶不會讀取這些帳號。登入資訊加密保存在你的電腦上，不會傳送到我們的伺服器，也不包含在備份中。這些原文不會存入 DeskMemory，對話裡只保留 AI 的回答、查過什麼，以及讀過的郵件、行程和 Notion 頁面的標題和日期，郵件還有寄件人，頁面還有網址。中斷連接後，登入資訊會馬上從你的電腦上刪除。DeskMemory 和這些 App 的公司沒有隸屬或合作關係，名稱和標誌歸它們各自所有。',
+        '從 1.0.8 起，在「專案」裡提問時，還會一起傳送專案的名稱、目標、指令和記憶，較短檔案的全文，以及其他檔案的名稱。需要時，AI 會讀取較長檔案裡的相關段落。主對話可以替你向同一專案的其他對話提問，再彙整它們的回答。你設定的排程會到點自動提問，傳送的內容和你自己提問時一樣。關閉 AI 自動整理後，排程仍會執行，但不會查看你連接的帳號。你可以隨時暫停或刪除排程。專案的內容加密保存在你的電腦上，開啟雲端備份後，備份裡也有。我們的伺服器不儲存這些內容。',
+        '在「通用」中開啟 AI 自動整理後，背景產生摘要、更新待辦時可能傳送相關紀錄文字供 AI 處理。從 1.0.7 起，還會傳送對話中的文字，用來取標題、為長對話寫摘要和整理 AI 記憶。關閉後，只會在你提問後進行。產生推薦問題時，會將你的語言和電腦在本機選出的概略主題傳送給 Gemini。使用會員點數更新推薦需要另行開啟。',
+        '在 iPhone 上，每段對話首次提問、模型變更或加入附件時，App 會請你確認後再傳送。DeskMemory 和模型服務商會收到你的問題、本次對話最近最多 8 輪的節錄，以及從同步紀錄中自動選取的最多 5 則相關摘錄。摘錄可能包含螢幕文字或瀏覽紀錄。摘錄不包括剪貼簿紀錄和其他聊天。請求還可能包含所附文件的檔名和文字。你主動附加的圖片可能會傳送給 Gemini。',
+        '在支援暫停的版本中，電腦會在本機加密儲存進度，恢復有效期最長 35 天。過期檔案可能保留到應用程式下次檢查時才清理。內容可能包括問題、過往訊息、附件文字、紀錄片段、已完成的步驟及伺服器傳回的加密結果。也可能有從連接的帳號裡讀到的內容，中斷這個帳號的連接時會一起刪除。點選「繼續」時可能將儲存的請求或結果傳回伺服器。登出帳號或刪除對話會清除相應進度。進度檔案不參與備份和手機同步，對話本身仍可能被備份。iPhone 僅在本次聊天期間保留進度。',
+        '登入後，我們會保存你的電子郵件地址和方案。密碼只以加鹽雜湊的形式保存。用 Google 登入時，我們會從 Google 取得你的電子郵件地址。',
+        '登入後，DeskMemory 在電腦上執行時會定期連線到我們的伺服器，確認帳號正在哪台電腦上使用。我們會保存這台電腦的名稱、最近一次在線的時間，以及在那之前 30 天內上線和下線的時間，用來了解軟體的使用情況和排查問題。這些紀錄不包含你在電腦上做了什麼，刪除帳號時會一併刪除。',
+        'AI 中繼伺服器會保存用量、點數結算紀錄和成本估算，用於執行額度限制和防止重複扣點，不儲存提問和回答。Anthropic 會在 30 天內刪除收到的內容，被其安全系統標記或法律要求時會保留更久。當 AI 成本估算達到該訂閱的預估淨收入時，我們會記錄該事件，並可能透過 Resend 通知管理員。通知包含使用者代號、點數週期、方案、預估成本和淨收入，不包含你的電子郵件地址或聊天內容。管理員可憑使用者代號查找帳號。',
+        '選用的雲端備份存放在你 Google Drive 的隱藏資料夾中，佔用你的雲端空間。一般備份包含加密資料庫、關鍵截圖、手動截圖、你選擇儲存的截圖和符合條件的上傳檔案。完整備份包含所有已儲存的截圖。為了透過帳號復原資料，我們的伺服器會加密儲存一份金鑰。如果能同時取得金鑰和備份，我們的服務就有能力解密備份。',
+        '開啟 iPhone 同步後，近期記錄會單獨加密並上傳到你的 Google Drive，可能包含截圖預覽和已開啟的剪貼簿記錄。在相容的版本中，配對裝置還會透過雲端硬碟雙向同步加密的待辦變更，包括標題、備註、完成狀態和刪除操作。互傳檔案時，檔案內容和檔名會在上傳前加密。Google 可能看到檔案大小和傳輸時間。請勿分享配對碼。停止同步不會清除手機和雲端硬碟上已有的副本。',
+        '開啟手機上的提醒後，電腦傳來新訊息或檔案時，我們的伺服器會請蘋果通知你的 iPhone。通知裡只寫有新東西，不含內容。接下來的待辦提醒會先在電腦上加密，再經過我們的伺服器和蘋果送到手機，只有你的手機能打開。我們不保存這些通知，也不保存手機的推播位址。',
+        '如果你為某條待辦開啟郵件提醒，這條待辦的文字和時間會傳到我們的伺服器和郵件服務商 Resend，用來按時寄出郵件。完成、刪掉或關掉後，還沒寄出的郵件會取消；改了內容或時間，郵件也會跟著改。',
+        '意見回饋、評分和手動錯誤報告由你主動提交，包含應用程式版本和作業系統資訊。提交內容可能關聯你的帳號，未登入時可能關聯你的 IP 位址。回饋和評分也包含聯絡信箱。我們透過 Resend 通知客服，通知中可包含聯絡信箱和帳號信箱。傳送手動報告前，請檢查錯誤詳情和留言中是否還有隱私資訊。',
+        '自動錯誤報告預設關閉。允許後，DeskMemory 會將軟體版本、作業系統類型、出錯功能、程式碼位置（軟體模組和行號）、錯誤類別和次數傳送至我們在 Google Cloud 上的服務，用於修正問題。Google Drive 發生錯誤時，還可能包含操作步驟、HTTP 狀態碼、重試結果和上次資料庫備份的大致時間範圍，不傳送確切備份時間。報告不含帳號或裝置識別碼、截圖、畫面文字、路徑或原始錯誤。基礎設施日誌可能包含 IP 位址等網路資訊。我們依錯誤類型保留彙總計數，並透過 Resend 向客服傳送摘要。本機待傳送計數七天後到期，下次檢查時清除。可在設定 → 隱私中關閉，清空待傳送佇列並停止後續回報。',
+        '檢查更新（只限從 GitHub 下載的版本）：每天最多一次，向 GitHub 詢問最新的版本號。Microsoft Store 版本不會這樣做，它由 Store 負責更新。',
+        '使用邀請碼時，我們的伺服器會保存你的邀請碼、可以邀請到哪天、app 的語言、哪些帳號在什麼時候用了邀請碼，以及得到的獎勵。邀請快截止，或有優惠快到期還沒用時，我們會透過 Resend 寄一封郵件提醒你。每封郵件裡都有退訂連結。退訂後，我們會保留你信箱的雜湊值，這樣就不會再寄給你。為了讓優惠只給新使用者，也會保存電腦、信箱和付款卡的識別碼，都經雜湊處理。卡的識別碼由 Stripe 提供，不是卡號。邀請你的人只能看到又有一位朋友訂閱了，看不到是誰。',
+        '電腦版付款由 Stripe 處理，我們看不到你的卡號。']]],
+      ['我們絕不會做的事', [['出售你的資料或為投放廣告而分享你的資料。', '投放廣告。', '用你的資料訓練 AI。', '自動把記錄中的截圖附在 AI 提問中。']]],
+      ['你可以做的選擇', [[
+        '可從系統匣或設定暫停錄製。在設定中可管理應用程式和網站排除規則、安全模式、AI 自動整理、AI 記憶和自動錯誤報告。',
+        '可以依時間或應用程式刪除截圖。刪除網站歷史後，已有截圖需要單獨刪除。之前匯出的備份裡仍可能保留這些紀錄。',
+        '解除安裝不會刪除帳號。在 iPhone 上登入後，前往「設定 → DeskMemory 帳號 → 刪除帳號」。電腦版請前往「設定 → 帳號與安全 → 刪除帳號」。也可以寄信聯絡客服，我們會在 30 天內處理。刪除帳號會移除雲端復原金鑰。裝置和 Google Drive 中的副本會保留，但加密備份可能無法再還原。請先另存重要檔案。為防止重複領取優惠並使舊登入失效，我們會保留經雜湊處理的識別碼、刪除時間和是否訂閱過。自願填寫的取消原因會傳送給 Stripe，請勿填寫隱私資訊。']]],
+      ['兒童', ['DeskMemory 不以 13 歲以下的兒童為對象，我們也不會有意蒐集他們的資訊。']],
+      ['政策變更和聯絡方式', ['如果這份政策有變化，我們會更新這個頁面和上面的日期，並寫進軟體的更新日誌。有問題請寄信到 {mail}，或在 {gh} 上開 issue。']],
+    ] },
+};
+const esc = DM.esc, gh = `<a href="${esc(window.DM_CONFIG.github)}/issues" rel="noopener">GitHub</a>`,
+  mail = `<a href="mailto:${esc(window.DM_CONFIG.support)}">${esc(window.DM_CONFIG.support)}</a>`;
+const para = (x) => Array.isArray(x) ? `<ul>${x.map(li => `<li>${esc(li)}</li>`).join('')}</ul>` : `<p>${esc(x).replace('{gh}', gh).replace('{mail}', mail)}</p>`;
+DM.start(T, (t) => {
+  document.getElementById('doc').innerHTML = `<a class="back" href="./">${esc(t.back)}</a><h1>${esc(t.h)}</h1><p class="upd">${esc(t.upd)}</p>
+    <div class="box"><p>${esc(t.box)}</p></div>
+    ${t.s.map(([h, body]) => `<h2>${esc(h)}</h2>${body.map(para).join('')}`).join('')}`;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What’s new · DeskMemory</title>
+<link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=84eda2654370">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img class="px" src="img/brain.png?v=50bbb2c75537" alt=""><span>DeskMemory</span></a>
+  <div id="langs" role="group" aria-label="Language"></div>
+</div></header>
+<main class="wrap doc" id="doc"></main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="./" data-t="home"></a><a href="privacy.html" data-t="terms"></a><span>© 2026 DeskMemory</span></div></footer>
+<script src="config.js?v=fab5cc8b7311"></script>
+<script src="lang.js?v=c5a163420560"></script>
+<script>
+// 12-08: the same update log as in the app (Settings > What's new), from changelog.json,
+// which tools/export_changelog.py writes from deskmemory/changelog.py when the site is published.
+const T = {
+  en: { back: '← Back to home', title: 'What’s new · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'What’s new', sub: 'Every version of DeskMemory, newest first. To update, open Settings > Updates.', latest: 'Latest', loading: 'Loading…', fail: 'Couldn’t load the list just now.', get: 'Download DeskMemory' },
+  zhs: { back: '← 返回首页', title: '更新日志 · DeskMemory', home: '首页', terms: '隐私政策', h: '更新日志', sub: 'DeskMemory 的每个版本，最新的在最上面。想更新，打开「设置 → 软件更新」就行。', latest: '最新', loading: '正在加载…', fail: '暂时加载不出来。', get: '下载 DeskMemory' },
+  zht: { back: '← 返回首頁', title: '更新日誌 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '更新日誌', sub: 'DeskMemory 的每個版本，最新的在最上面。想更新，打開「設定 → 軟體更新」就行。', latest: '最新', loading: '正在載入…', fail: '暫時載入不出來。', get: '下載 DeskMemory' },
+};
+const esc = DM.esc, LANGKEY = { en: 'en', zhs: 'zh-Hans', zht: 'zh-Hant' };
+let data = null;
+DM.start(T, (t, lang) => {
+  const doc = document.getElementById('doc');
+  const draw = () => {
+    if (!data) { doc.innerHTML = `<a class="back" href="./">${esc(t.back)}</a><h1>${esc(t.h)}</h1><p class="upd">${esc(t.loading)}</p>`; return; }
+    if (data.error) { doc.innerHTML = `<a class="back" href="./">${esc(t.back)}</a><h1>${esc(t.h)}</h1><p class="upd">${esc(t.fail)}</p>`; return; }
+    doc.innerHTML = `<a class="back" href="./">${esc(t.back)}</a><h1>${esc(t.h)}</h1><p class="upd">${esc(t.sub)}</p>
+      ${data.entries.map((e, i) => `<section id="v${esc(e.version)}" class="ver">
+        <h2>v${esc(e.version)} <span class="vdate">${esc(e.date)}</span>${i === 0 ? ` <span class="vnew">${esc(t.latest)}</span>` : ''}</h2>
+        <ul>${(e.items[LANGKEY[lang]] || e.items.en || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('')}
+      <p style="margin-top:36px"><a class="btn-pink" href="./#download">${esc(t.get)}</a></p>`;
+    if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); }
+  };
+  draw();
+  if (!data) fetch('changelog.json').then(r => r.json()).then(j => { data = j; draw(); }).catch(() => { data = { error: 1 }; draw(); });
+});
+</script>
+</body>
+</html>

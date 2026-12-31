@@ -1,0 +1,1134 @@
+<!doctype html>
+<html lang="zh-Hant" data-lang="zht">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskMemory · 記住你看過的，想不起來就搜一下</title>
+<meta name="description" content="DeskMemory 將螢幕記錄加密保存在電腦上。搜尋關鍵字，找回看過的郵件、網頁、檔案和截圖，也可以直接問 AI。支援 Windows 10、11 和 Mac。">
+<meta property="og:title" content="DeskMemory · 記住你看過的，想不起來就搜一下">
+<meta property="og:description" content="DeskMemory 將螢幕記錄加密保存在電腦上。搜尋關鍵字，找回看過的郵件、網頁、檔案和截圖，也可以直接問 AI。支援 Windows 10、11 和 Mac。">
+<meta property="og:image" content="https://mydeskmemory.com/img/og-zh.png?v=194dffbc6677">
+<link rel="icon" type="image/png" sizes="192x192" href="../favicon.png">
+<link rel="apple-touch-icon" href="../img/apple-touch-icon.png?v=ab9545eccf79">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css?v=84eda2654370">
+<link rel="stylesheet" href="../plans.css?v=e82c10a8844b">
+<meta name="dm-lang" content="zht">
+<link rel="canonical" href="https://mydeskmemory.com/zh-hant/">
+<link rel="alternate" hreflang="en" href="https://mydeskmemory.com/">
+<link rel="alternate" hreflang="zh-Hans" href="https://mydeskmemory.com/zh/">
+<link rel="alternate" hreflang="zh-Hant" href="https://mydeskmemory.com/zh-hant/">
+<link rel="alternate" hreflang="x-default" href="https://mydeskmemory.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mydeskmemory.com/zh-hant/">
+<meta property="og:site_name" content="DeskMemory">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "DeskMemory", "url": "https://mydeskmemory.com/zh-hant/", "description": "DeskMemory 將螢幕記錄加密保存在電腦上。搜尋關鍵字，找回看過的郵件、網頁、檔案和截圖，也可以直接問 AI。支援 Windows 10、11 和 Mac。", "inLanguage": "zh-Hant", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Windows 10, Windows 11", "image": "https://mydeskmemory.com/img/og-zh.png?v=194dffbc6677", "downloadUrl": "https://mydeskmemory.com/zh-hant/#download", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "softwareVersion": "1.0.12"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "inLanguage": "zh-Hant", "mainEntity": [{"@type": "Question", "name": "怎麼查看今天早上用電腦做了什麼？", "acceptedAnswer": {"@type": "Answer", "text": "先看看瀏覽紀錄和最近開啟的檔案。如果當時有啟用 DeskMemory 記錄，打開「記錄庫」裡的「時間軸」，選擇今天，再依時段或應用程式篩選，就能看到當時的畫面。"}}, {"@type": "Question", "name": "忘了檔名，還能找到檔案嗎？", "acceptedAnswer": {"@type": "Answer", "text": "先到「下載」資料夾依日期排序。如果還記得文件裡的一句話，就用 DeskMemory 搜尋那句話。即使忘了資料夾，記錄的畫面也可能顯示檔名或應用程式。"}}, {"@type": "Question", "name": "關掉網頁又忘了加書籤，怎麼找回來？", "acceptedAnswer": {"@type": "Answer", "text": "在 Windows 的 Chrome 或 Edge 按 Ctrl + Shift + T，重新開啟最近關閉的分頁。較早的網頁可以按 Ctrl + H 查看瀏覽紀錄，或在 DeskMemory 搜尋頁面上的一段文字。"}}, {"@type": "Question", "name": "怎麼找之前複製的內容？", "acceptedAnswer": {"@type": "Answer", "text": "若已啟用 Windows 剪貼簿歷程記錄，按 Win + V 查看。若有開啟 DeskMemory 的剪貼簿記錄，進入「剪貼簿」搜尋文字，或依類型篩選。"}}, {"@type": "Question", "name": "關機後也能提醒我回覆郵件嗎？", "acceptedAnswer": {"@type": "Answer", "text": "可以。登入後新增一則待辦，設好時間，貼上郵件連結，在「詳細資訊」裡開啟「郵件提醒」。連上網路安排好後，電腦關著也能收到郵件。"}}, {"@type": "Question", "name": "忘了這週做過什麼，週報怎麼寫？", "acceptedAnswer": {"@type": "Answer", "text": "先看行事曆、寄件備份和已完成的待辦，再到 DeskMemory 的「這週」逐日回顧。若有 AI 產生的摘要，請對照實際完成的工作確認內容。"}}, {"@type": "Question", "name": "可以同時搜尋郵件、截圖和文件嗎？", "acceptedAnswer": {"@type": "Answer", "text": "DeskMemory 會用光學字元辨識（OCR）讀取記錄畫面上的文字。搜尋專案名稱或訂單編號，就能跨應用程式找回內容。文字太小或模糊時可能漏掉，試試更短的關鍵字或依時間瀏覽。"}}, {"@type": "Question", "name": "能看到安裝 DeskMemory 之前的畫面嗎？", "acceptedAnswer": {"@type": "Answer", "text": "只能查看 DeskMemory 已儲存或從備份還原的截圖。"}}, {"@type": "Question", "name": "Windows 10 和 11 有替代 Microsoft Recall 的工具嗎？", "acceptedAnswer": {"@type": "Answer", "text": "支援的 64 位元 Windows 10 和 11 電腦可用 DeskMemory 搜尋螢幕記錄，無需 Copilot+ PC。你可隨時暫停錄製或排除特定應用程式。"}}, {"@type": "Question", "name": "截圖放在哪裡？能加上標記嗎？", "acceptedAnswer": {"@type": "Answer", "text": "打開「記錄庫」裡的「截圖庫」，點「已儲存」，再選「我的截圖」。使用截圖工具選取範圍後，可以加上箭頭、文字或馬賽克，再複製圖片。"}}, {"@type": "Question", "name": "我的截圖會上傳嗎？", "acceptedAnswer": {"@type": "Answer", "text": "截圖和文字在電腦上加密儲存，關鍵字搜尋也在本機完成。開啟 Google Drive 備份或 iPhone 同步後，記錄會先加密再上傳。問 AI 時會傳送相關文字，不會自動附上截圖。自動錯誤報告預設關閉，開啟後也不含截圖或螢幕文字。"}}, {"@type": "Question", "name": "DeskMemory 免費嗎？能在 Mac 上使用嗎？", "acceptedAnswer": {"@type": "Answer", "text": "本機記錄、關鍵字搜尋和 iPhone 檔案互傳都免費。問 AI 和對話使用點數。Windows、macOS 和 iPhone 的供應情況請見下載區。"}}, {"@type": "Question", "name": "連網搜尋一次要多少點？", "acceptedAnswer": {"@type": "Answer", "text": "桌面版 1.0.7 起，有可用來源的搜尋每次 20 點，打開一個網頁 5 點，AI 回答的用量另計。一個問題可能搜尋多次，兩次共 40 點。沒有可用來源時只依實際用量扣點。1.0.2 至 1.0.6 版依不同搜尋詞計費，每個 20 點，已含 AI 用量。更早版本依應用程式內顯示的價格計費。本機關鍵字搜尋一律免費。"}}, {"@type": "Question", "name": "點數不足怎麼辦？", "acceptedAnswer": {"@type": "Answer", "text": "桌面版 1.0.2 起，尚未完成的步驟會暫停。可以等待點數重設，Pro 和 Max 用戶也能一次加購點數。App 確認餘額足夠後，點選「繼續」即可。可在 35 天內回到這台電腦上繼續。加購點數不會增加 AI 整理的每日次數或預算。"}}, {"@type": "Question", "name": "時間軸、檔案和專案去哪了？", "acceptedAnswer": {"@type": "Answer", "text": "打開「記錄庫」，在頁面頂端切換時間軸、截圖庫和檔案。專案在「對話」清單裡。待辦和行事曆合併成了「待辦行事曆」。"}}, {"@type": "Question", "name": "換電腦了，怎麼把記錄帶過去？", "acceptedAnswer": {"@type": "Answer", "text": "先在舊電腦上完成 Google Drive 備份，再到新電腦登入同一個 DeskMemory 帳號，連接同一個 Google Drive 還原。也可以在「設定 → 備份與還原」裡先設定並妥善保存復原碼，再把備份存到外接硬碟。"}}, {"@type": "Question", "name": "連接信箱和行事曆後，AI 會替我寄信或改行程嗎？", "acceptedAnswer": {"@type": "Answer", "text": "不會。透過「設定 → 連接」接入的帳號，AI 只能在你提問時視需要查閱。如果你在 Mac 上另外開啟「兩邊同步」，你手動修改或刪除的待辦和行程也會同步到「提醒事項」和「行事曆」。"}}, {"@type": "Question", "name": "朋友填了邀請碼，為什麼我還沒收到獎勵？", "acceptedAnswer": {"@type": "Answer", "text": "朋友首次訂閱付款成功後才算邀請成功。到「設定 → 邀請朋友」查看進度和優惠。成功邀請 2 位朋友，還能一次獲得 2,000 點，60 天內有效。"}}]}</script>
+</head>
+<body class="home">
+<header><div class="wrap">
+  <a class="brand" href="#top"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt=""><span>DeskMemory</span></a>
+  <nav><a href="#demo" data-t="navDemo">試一試</a><a href="#privacy" data-t="navPrivacy">隱私</a><a href="#pricing" data-t="navPricing">價格</a><a href="/zh-hant/guides/" data-t="navGuides">使用指南</a><a href="#faq" data-t="navFaq">常見問題</a></nav>
+  <div id="langs" role="group" aria-label="Language"></div>
+  <a class="btn-dark" href="#download" data-t="download">下載</a>
+</div></header>
+
+<main>
+<section id="top" class="wrap hero">
+  <div class="intro">
+    <p class="eyebrow"><svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M1 1h7v7H1zm9 0h7v7h-7zM1 10h7v7H1zm9 0h7v7h-7z"/></svg><svg viewBox="1 1 22 22" fill="currentColor" aria-hidden="true"><path d="M16.9 1c.1 2.6-1.9 5.3-4.8 5.3C12 3.8 14.3 1.2 16.9 1ZM20.6 8.4c-3.5 2.1-3.6 7 .6 8.8-1 2.5-2.9 5.8-5.1 5.8-1.5 0-2.1-1-4.2-1-2 0-2.8 1-4.1 1-2.4 0-5.9-5.6-5.9-10.4 0-3.9 2.6-6.4 5.8-6.4 1.7 0 3.2 1.1 4.3 1.1 1.2 0 2.9-1.2 4.7-1.2 1.4 0 2.9.7 3.9 2.3Z"/></svg><span data-t="eyebrow">適用於 Windows 和 Mac</span></p>
+    <h1><span data-t="h1">想不起來？</span><br><mark data-t="highlight">搜一下。</mark></h1>
+    <p class="lead" data-t="lead">忘了在哪封郵件、哪個網頁或檔案裡見過？搜尋一個詞，找回當時的畫面。只記得大概，就問 AI。</p>
+    <div class="ctas">
+      <button type="button" class="btn-pink" id="tryIt"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt=""><span data-t="tryIt">問問你的第二大腦</span><svg class="toDemo" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+      <a class="plain" href="#download" data-t="cta">取得應用程式</a>
+    </div>
+    <p class="fine"><span data-t="fine">本機搜尋免費 · 記錄在電腦上加密儲存</span>
+      <a href="#iphone" class="phone-link"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 5h4m-3 14h2"/></svg><span data-t="phoneLink">認識 iPhone 版</span> →</a>
+    </p>
+  </div>
+  <div class="stage" id="demo">
+    <div class="hello" aria-hidden="true">
+      <span class="spark"></span><img class="px bob" src="../img/brain.png?v=50bbb2c75537" alt=""><span class="bubble" data-t="bubble">我記得！</span><span class="spark"></span>
+    </div>
+    <div class="demo-window">
+      <div class="demo-head"><b data-t="demoTitle">DeskMemory · 你的第二大腦</b><span data-t="sample">互動示範</span></div>
+      <div class="demo-body">
+        <div class="modes">
+          <button type="button" id="byWord" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="byWord">搜一下</span></button>
+          <button type="button" id="byAsk" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5Z M20 1v6m-3-3h6"/></svg><span data-t="byAsk">問 AI</span></button>
+          <button type="button" id="tryIn"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt=""><span data-t="tryIn">問它一個問題</span></button>
+        </div>
+        <form id="demoForm" role="search">
+          <input id="demoInput" type="text" maxlength="120" autocomplete="off" spellcheck="false" aria-describedby="demoNote">
+          <button type="button" id="demoClear" hidden>×</button>
+          <button type="submit" id="demoGo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </form>
+        <div id="examples"></div>
+        <div id="result" aria-live="polite" aria-atomic="true"></div>
+      </div>
+    </div>
+    <p id="demoNote" data-t="demoNote">再點同一個例子，換個問法。輸入內容不會上傳或儲存。</p>
+  </div>
+</section>
+
+<section class="wrap recall" aria-labelledby="recallTitle">
+  <div class="recall-art" aria-hidden="true">
+    <div class="recall-mail">
+      <div class="recall-query"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><span data-t="room">302 教室</span></div>
+      <div class="recall-hit">
+        <svg width="32" height="26" viewBox="0 0 32 26" fill="#ffb3ce" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="1.5" y="2" width="29" height="22" rx="4"/><path d="m2 5 14 10L30 5" fill="#ffe2ed"/></svg>
+        <div><b data-t="classMail">明天的上課地點</b><span><mark data-t="room">302 教室</mark></span></div>
+      </div>
+      <svg class="recall-apps" viewBox="0 0 276 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+        <g fill="currentColor"><rect x="4" y="5" width="36" height="36" rx="9"/><rect x="62" y="5" width="36" height="36" rx="9"/><rect x="120" y="5" width="36" height="36" rx="9"/><rect x="178" y="5" width="36" height="36" rx="9"/></g>
+        <g fill="white"><rect x="2" y="2" width="36" height="36" rx="9"/><rect x="60" y="2" width="36" height="36" rx="9"/><rect x="118" y="2" width="36" height="36" rx="9"/><rect x="176" y="2" width="36" height="36" rx="9"/><rect x="235" y="3" width="36" height="36" rx="9" stroke-dasharray="5 5.4" stroke-width="2"/></g>
+        <path fill="#ffb3ce" d="M10 13h20v15H10z"/><path d="m11 14 9 8 9-8"/>
+        <path fill="#ffda73" d="M69 13h18v17H69z"/><path d="M69 18h18m-13-8v4m8-4v4"/>
+        <path fill="#cbb8ff" d="M128 11h10l6 6v14h-16z"/><path d="M138 11v6h6m-12 5h8m-8 5h6"/>
+        <path d="m189 14-6 6 6 6m10-12 6 6-6 6m-3-14-4 16"/>
+        <path stroke-width="3" d="M253 14v14m-7-7h14"/>
+      </svg>
+      <img class="px" src="../img/brain.png?v=50bbb2c75537" alt="">
+    </div>
+  </div>
+  <div>
+    <h2 id="recallTitle" data-t="recallTitle">搜尋幾個字，找回當時的畫面</h2>
+    <p><span data-t="recallBody">開啟記錄後，DeskMemory 會定時擷取螢幕畫面，將畫面和文字加密儲存在你的電腦上。</span> <span data-t="recallExample">搜尋「302 教室」，就能找回通知上課地點的那封郵件。</span> <span data-t="recallApps">連上 Gmail、Outlook、iCloud 郵件、Notion、GitHub 等十幾個常用的 App，詢問 AI 時它會去裡面找答案。只能看，不能傳送、修改或刪除。</span></p>
+  </div>
+</section>
+
+<section id="iphone" class="wrap recall" aria-labelledby="phoneTitle">
+  <div>
+    <span class="phone-label" data-t="phoneName">iPhone 版 DeskMemory</span>
+    <h2 id="phoneTitle" data-t="phoneTitle">超快速檔案傳輸</h2>
+    <p>
+      <span><span data-t="phoneSend">把檔案拖進電腦版，就能傳到 iPhone。透過 Google Drive </span><strong data-t="phoneTransfer">雙向傳輸</strong><span data-t="phoneSendEnd">，出門在外也能傳回電腦。</span></span>
+      <span data-t="phoneSearch">電腦休眠、手機離線，照樣能瀏覽和搜尋已同步的記錄。</span>
+      <span><span data-t="phoneApps">手機裡的</span><strong data-t="phoneReminders">提醒事項</strong><span data-t="phoneAnd">和</span><strong data-t="phoneCalendar">行事曆</strong><span data-t="phoneTodo">，也和電腦雙向同步。到時間會跳出通知，待辦還能用郵件提醒你，電腦關著也收得到。</span></span>
+    </p>
+    <small data-t="phoneRelease">即將上架 App Store。用 Mac 的話，現在就能透過 iCloud 同步提醒事項和行事曆。</small>
+  </div>
+  <div class="recall-art" aria-hidden="true">
+    <svg viewBox="0 0 384 202" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#211932" stroke="none" d="M22 42h148a12 12 0 0 1 12 12v93a12 12 0 0 1-12 12H22a12 12 0 0 1-12-12V54a12 12 0 0 1 12-12Z"/>
+      <path fill="#cbb8ff" d="M76 151h31l5 21H71Z"/>
+      <path fill="white" d="M65 170h54l9 9H56Z"/>
+      <rect x="7" y="37" width="170" height="116" rx="11" fill="white"/>
+      <path fill="#e3daff" d="M18 37h148a11 11 0 0 1 11 11v9H7v-9a11 11 0 0 1 11-11Z"/>
+      <path d="M18 47h1m8 0h1m8 0h1"/>
+      <image href="../img/brain.png?v=50bbb2c75537" x="44" y="61" width="88" height="88"/>
+      <rect x="289" y="21" width="84" height="165" rx="18" fill="currentColor"/>
+      <rect x="284" y="16" width="84" height="165" rx="18" fill="#daf8ed"/>
+      <path d="M318 27h16m-19 144h22" stroke-width="5"/>
+      <circle cx="326" cy="103" r="23" fill="#85dfae"/>
+      <path d="m315 102 8 8 15-16" stroke-width="5"/>
+      <g stroke-width="5">
+        <path d="M212 69h86m-12-12 12 12-12 12"/>
+        <path d="M267 133h-75m12-12-12 12 12 12"/>
+      </g>
+      <g transform="rotate(-10 193 75)">
+        <path fill="#ffda73" d="M166 42h36l18 18v50h-54Z"/>
+        <path d="M202 42v18h18m-42 13h29m-29 11h21" fill="white"/>
+      </g>
+      <g transform="rotate(8 253 135)">
+        <path fill="white" d="M235 119h36v33h-36z"/><path fill="#ff96b8" d="M235 119h36v9h-36z"/><path d="M243 114v8m20-8v8"/><path d="m246 140 5 5 9-10" stroke="#2a7a5c" stroke-width="4"/>
+      </g>
+      <path fill="#ff96b8" stroke-width="2" d="M234 14h6v8h8v6h-8v8h-6v-8h-8v-6h8Zm-26 143h5v6h6v5h-6v6h-5v-6h-6v-5h6Z"/>
+    </svg>
+  </div>
+</section>
+
+<section id="download" class="band" aria-labelledby="downloadTitle">
+  <div class="wrap dl">
+    <div class="dl-copy">
+      <div class="dl-art" aria-hidden="true">
+        <img class="px" src="../img/brain.png?v=50bbb2c75537" alt="">
+        <svg viewBox="0 0 42 34" shape-rendering="crispEdges">
+          <path fill="#211932" d="M6 23h30v2h2v6h-2v2H6v-2H4v-6h2z"/>
+          <path fill="#9880ea" d="M6 25h30v6H6z"/><path fill="#cec2ff" d="M6 25h30v2H6z"/>
+          <path fill="#211932" d="M10 28h14v1H10z"/><path fill="#93ffd9" d="M31 28h3v2h-3z"/>
+          <path fill="#9953cb" d="M4 11h2v2h2v2H6v2H4v-2H2v-2h2zM37 17h2v2h-2z"/>
+          <path fill="#ed992a" d="M35 3h2v3h3v2h-3v3h-2V8h-3V6h3zM8 4h2v2H8z"/>
+        </svg>
+      </div>
+      <div><h2 id="downloadTitle" data-t="endT">下載 DeskMemory</h2>
+        <p data-t="endP">新用戶可免費領取 1,000 點和 AI 整理體驗。領取後 30 天有效，無需綁卡。</p>
+      </div>
+    </div>
+    <div id="store">
+      <div class="platform">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 2h9v9H2zM13 2h9v9h-9zM2 13h9v9H2zM13 13h9v9h-9z"/></svg>
+        <div><h3 id="winTitle">Windows</h3><small data-t="req">10（1903+）或 11 · 64 位</small></div>
+        <div class="get" id="windows"></div>
+      </div>
+      <div class="platform">
+        <svg class="os-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none">
+          <path d="M3 7h18v14H3zM8 7V5a4 4 0 0 1 8 0v2" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path fill="#ed5637" d="M8 10h3.5v3.5H8z"/><path fill="#70ac21" d="M12.5 10H16v3.5h-3.5z"/>
+          <path fill="#199cdf" d="M8 14.5h3.5V18H8z"/><path fill="#f5b516" d="M12.5 14.5H16V18h-3.5z"/>
+        </svg>
+        <div><h3>Microsoft Store</h3><small data-t="storeHint">Windows · 由商店管理更新</small></div>
+        <div class="get" id="msStore"></div>
+      </div>
+      <div class="platform">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.9 1c.1 2.6-1.9 5.3-4.8 5.3C12 3.8 14.3 1.2 16.9 1ZM20.6 8.4c-3.5 2.1-3.6 7 .6 8.8-1 2.5-2.9 5.8-5.1 5.8-1.5 0-2.1-1-4.2-1-2 0-2.8 1-4.1 1-2.4 0-5.9-5.6-5.9-10.4 0-3.9 2.6-6.4 5.8-6.4 1.7 0 3.2 1.1 4.3 1.1 1.2 0 2.9-1.2 4.7-1.2 1.4 0 2.9.7 3.9 2.3Z"/></svg>
+        <div><h3 id="macTitle">macOS</h3><small id="macReq" data-t="macReq">14 或更新版本</small></div>
+        <div class="get" id="mac"></div>
+      </div>
+      <div class="platform ios">
+        <svg class="os-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <rect x="5" y="1.5" width="14" height="21" rx="3.5" fill="#e9e1ff"/>
+          <path d="M10.5 4.5h3M10 19.5h4"/>
+        </svg>
+        <div>
+          <h3>iOS</h3>
+          <small data-t="iosHint">上架後，在 iPhone 的 App Store 搜尋下載</small>
+          <strong lang="en">DeskMemory: Personal AI</strong>
+        </div>
+      </div>
+    </div>
+    <p id="beta" hidden></p>
+  </div>
+</section>
+
+<section id="privacy" class="wrap sec">
+  <h2 data-t="privT">記住什麼，由你決定</h2>
+  <p class="privp" data-t="privP">你同意後才會開始自動錄製。你可以主動向 AI 提問，AI 自動整理、雲端備份和自動錯誤報告均可單獨設定。</p>
+  <div class="grid feats">
+    <div class="feat"><div class="ic"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt=""></div><div><h3 data-t="p1h">本機加密</h3><p data-t="p1">截圖和文字在本機加密儲存。雲端備份和 iPhone 同步可分別開啟。記錄和傳輸的檔案會先加密，再上傳到你的 Google Drive。詢問 AI 時會傳送相關文字。</p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt=""><img class="px shades" src="../img/sunglasses.png?v=c679e1163507" alt=""></div><div><h3 data-t="p2h">無痕視窗和網站</h3><p data-t="p2">預設不記錄辨識得出的無痕視窗。排除網站後，不再記錄它的造訪和下載。想讓網頁也不進截圖，排除瀏覽器應用程式或暫停錄製就可以。</p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="../img/brain-safe.png?v=bcea389c264f" alt=""></div><div><h3 data-t="p3h">安全模式</h3><p data-t="p3">打開安全模式後，辨識到的信用卡號、密碼和驗證碼會先自動遮蔽，再加密儲存。</p></div></div>
+    <div class="feat"><div class="ic"><img class="px" src="../img/brain-paused.png?v=987e15d7055b" alt=""></div><div><h3 data-t="p4h">隨時暫停或刪除</h3><p data-t="p4">可從系統匣暫停錄製，或依時間和應用程式刪除截圖。刪除網站歷史後，已有截圖仍會保留。</p></div></div>
+  </div>
+</section>
+
+<section id="pricing" class="band"><div class="wrap" id="planPicker"></div></section>
+
+<section id="faq" class="wrap sec" aria-labelledby="faqTitle">
+  <h2 id="faqTitle" data-t="faqT">常見問題</h2>
+  <div class="faqs">
+    <details class="faq"><summary data-t="faq1q">怎麼查看今天早上用電腦做了什麼？</summary><p data-t="faq1a">先看看瀏覽紀錄和最近開啟的檔案。如果當時有啟用 DeskMemory 記錄，打開「記錄庫」裡的「時間軸」，選擇今天，再依時段或應用程式篩選，就能看到當時的畫面。</p><a class="guideRead" href="/zh-hant/guides/computer-activity-history/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq2q">忘了檔名，還能找到檔案嗎？</summary><p data-t="faq2a">先到「下載」資料夾依日期排序。如果還記得文件裡的一句話，就用 DeskMemory 搜尋那句話。即使忘了資料夾，記錄的畫面也可能顯示檔名或應用程式。</p><a class="guideRead" href="/zh-hant/guides/find-lost-files/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq3q">關掉網頁又忘了加書籤，怎麼找回來？</summary><p data-t="faq3a">在 Windows 的 Chrome 或 Edge 按 Ctrl + Shift + T，重新開啟最近關閉的分頁。較早的網頁可以按 Ctrl + H 查看瀏覽紀錄，或在 DeskMemory 搜尋頁面上的一段文字。</p><a class="guideRead" href="/zh-hant/guides/reopen-closed-tabs/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq4q">怎麼找之前複製的內容？</summary><p data-t="faq4a">若已啟用 Windows 剪貼簿歷程記錄，按 Win + V 查看。若有開啟 DeskMemory 的剪貼簿記錄，進入「剪貼簿」搜尋文字，或依類型篩選。</p><a class="guideRead" href="/zh-hant/guides/clipboard-history/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq5q">關機後也能提醒我回覆郵件嗎？</summary><p data-t="faq5a">可以。登入後新增一則待辦，設好時間，貼上郵件連結，在「詳細資訊」裡開啟「郵件提醒」。連上網路安排好後，電腦關著也能收到郵件。</p><a class="guideRead" href="/zh-hant/guides/stop-forgetting-things/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq6q">忘了這週做過什麼，週報怎麼寫？</summary><p data-t="faq6a">先看行事曆、寄件備份和已完成的待辦，再到 DeskMemory 的「這週」逐日回顧。若有 AI 產生的摘要，請對照實際完成的工作確認內容。</p><a class="guideRead" href="/zh-hant/guides/automatic-work-reports/" data-t="guideRead">查看圖解步驟 →</a></details>
+    <details class="faq"><summary data-t="faq7q">可以同時搜尋郵件、截圖和文件嗎？</summary><p data-t="faq7a">DeskMemory 會用光學字元辨識（OCR）讀取記錄畫面上的文字。搜尋專案名稱或訂單編號，就能跨應用程式找回內容。文字太小或模糊時可能漏掉，試試更短的關鍵字或依時間瀏覽。</p></details>
+    <details class="faq"><summary data-t="faq8q">能看到安裝 DeskMemory 之前的畫面嗎？</summary><p data-t="faq8a">只能查看 DeskMemory 已儲存或從備份還原的截圖。</p></details>
+    <details class="faq"><summary data-t="faq9q">Windows 10 和 11 有替代 Microsoft Recall 的工具嗎？</summary><p data-t="faq9a">支援的 64 位元 Windows 10 和 11 電腦可用 DeskMemory 搜尋螢幕記錄，無需 Copilot+ PC。你可隨時暫停錄製或排除特定應用程式。</p></details>
+    <details class="faq"><summary data-t="faq10q">截圖放在哪裡？能加上標記嗎？</summary><p data-t="faq10a">打開「記錄庫」裡的「截圖庫」，點「已儲存」，再選「我的截圖」。使用截圖工具選取範圍後，可以加上箭頭、文字或馬賽克，再複製圖片。</p></details>
+    <details class="faq"><summary data-t="faq11q">我的截圖會上傳嗎？</summary><p data-t="faq11a">截圖和文字在電腦上加密儲存，關鍵字搜尋也在本機完成。開啟 Google Drive 備份或 iPhone 同步後，記錄會先加密再上傳。問 AI 時會傳送相關文字，不會自動附上截圖。自動錯誤報告預設關閉，開啟後也不含截圖或螢幕文字。</p></details>
+    <details class="faq"><summary data-t="faq12q">DeskMemory 免費嗎？能在 Mac 上使用嗎？</summary><p data-t="faq12a">本機記錄、關鍵字搜尋和 iPhone 檔案互傳都免費。問 AI 和對話使用點數。Windows、macOS 和 iPhone 的供應情況請見下載區。</p></details>
+    <details class="faq"><summary id="online-cost" data-t="faq13q">連網搜尋一次要多少點？</summary><p data-t="faq13a">桌面版 1.0.7 起，有可用來源的搜尋每次 20 點，打開一個網頁 5 點，AI 回答的用量另計。一個問題可能搜尋多次，兩次共 40 點。沒有可用來源時只依實際用量扣點。1.0.2 至 1.0.6 版依不同搜尋詞計費，每個 20 點，已含 AI 用量。更早版本依應用程式內顯示的價格計費。本機關鍵字搜尋一律免費。</p></details>
+    <details class="faq"><summary data-t="faq14q">點數不足怎麼辦？</summary><p data-t="faq14a">桌面版 1.0.2 起，尚未完成的步驟會暫停。可以等待點數重設，Pro 和 Max 用戶也能一次加購點數。App 確認餘額足夠後，點選「繼續」即可。可在 35 天內回到這台電腦上繼續。加購點數不會增加 AI 整理的每日次數或預算。</p></details>
+    <details class="faq"><summary data-t="faq15q">時間軸、檔案和專案去哪了？</summary><p data-t="faq15a">打開「記錄庫」，在頁面頂端切換時間軸、截圖庫和檔案。專案在「對話」清單裡。待辦和行事曆合併成了「待辦行事曆」。</p></details>
+    <details class="faq"><summary data-t="faq16q">換電腦了，怎麼把記錄帶過去？</summary><p data-t="faq16a">先在舊電腦上完成 Google Drive 備份，再到新電腦登入同一個 DeskMemory 帳號，連接同一個 Google Drive 還原。也可以在「設定 → 備份與還原」裡先設定並妥善保存復原碼，再把備份存到外接硬碟。</p></details>
+    <details class="faq"><summary data-t="faq17q">連接信箱和行事曆後，AI 會替我寄信或改行程嗎？</summary><p data-t="faq17a">不會。透過「設定 → 連接」接入的帳號，AI 只能在你提問時視需要查閱。如果你在 Mac 上另外開啟「兩邊同步」，你手動修改或刪除的待辦和行程也會同步到「提醒事項」和「行事曆」。</p></details>
+    <details class="faq"><summary data-t="faq18q">朋友填了邀請碼，為什麼我還沒收到獎勵？</summary><p data-t="faq18a">朋友首次訂閱付款成功後才算邀請成功。到「設定 → 邀請朋友」查看進度和優惠。成功邀請 2 位朋友，還能一次獲得 2,000 點，60 天內有效。</p></details>
+    <a class="guideMore" href="/zh-hant/guides/" data-t="guideMore">瀏覽所有使用指南 →</a>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap">
+  <span>DeskMemory</span>
+  <a href="#download" data-t="download">下載</a>
+  <a href="/zh-hant/guides/" data-t="navGuides">使用指南</a>
+  <a href="../privacy.html" data-t="policy">隱私權政策</a>
+  <a href="../terms.html" data-t="terms">使用條款</a>
+  <a id="ghLink" href="#" data-t="github">GitHub</a>
+  <a id="newsLink" href="../changelog.html" data-t="news">更新日誌</a>
+  <a id="helpLink" href="#" data-t="help">說明</a>
+  <a id="mailLink" href="#" data-t="contact">聯絡我們</a>
+  <span>© 2026 DeskMemory</span>
+</div></footer>
+
+<script src="../config.js?v=fab5cc8b7311"></script>
+<script src="../lang.js?v=c5a163420560"></script>
+<script src="../plans.js?v=12ee10f45a8b"></script>
+<script>
+const T = {
+  "en": {
+    "faq13q": "How much does a web search cost?",
+    "faq13a": "On desktop 1.0.7 and later, a search with usable sources costs 20 Credits and opening a web page 5, plus AI use for the answer. One question can need several searches. Two cost 40 Credits. Without usable sources, you pay only for actual use. Versions 1.0.2 to 1.0.6 charge 20 Credits per distinct search query, including AI use. Earlier versions use the price shown in the app. Local keyword searches stay free.",
+    "faq14q": "What happens if I run out of Credits?",
+    "faq14a": "On desktop 1.0.2 and later, the unfinished step pauses. Wait until your Credits reset or, with Pro or Max, buy a one-time Credit pack. Choose Continue once the app confirms you have enough. You can resume on this computer for up to 35 days. Extra Credits do not raise the separate daily limits for summaries and to-do checks.",
+    "faq15q": "Where did Timeline, Files and Projects go after the update?",
+    "faq15a": "Open Library and use the tabs at the top to switch between Timeline, Gallery and Files. Projects are in the Chats list. To-dos and Calendar are now together in Planner.",
+    "faq16q": "How do I move my records to a new computer?",
+    "faq16a": "Finish a Google Drive backup on your old computer. On the new one, sign in to the same DeskMemory account and connect the same Google Drive to restore it. Prefer an external drive? Open Settings → Backup & restore, set up and save your recovery code, then back up to the drive.",
+    "faq17q": "Can the AI send email or change my calendar once I connect an account?",
+    "faq17a": "No. Accounts you add in Settings → Connections are read-only for AI. It looks things up as needed when you ask. On Mac, the separate Sync both ways option applies your edits and deletions to Apple Reminders and Calendar.",
+    "faq18q": "My friend entered my invite code. Why haven’t I received a reward?",
+    "faq18a": "An invite counts when your friend’s first subscription payment goes through. Check Settings → Invite friends for progress and offers. After two successful invites, you also get a one-time bonus of 2,000 Credits, valid for 60 days.",
+    "title": "DeskMemory · Search what you saw on your PC",
+    "desc": "DeskMemory keeps a private, searchable history of your PC screen. Search a word to find an email, page, file or screenshot you saw before, or ask AI. Encrypted on your own computer. For Windows 10, Windows 11 and Mac.",
+    "navFaq": "FAQ",
+    "navGuides": "Guides",
+    "faqT": "Frequently asked questions",
+    "guideMore": "Browse all step-by-step guides →",
+    "guideRead": "See illustrated steps →",
+    "faq1q": "How can I see what I did on my computer this morning?",
+    "faq1a": "Start with browser history and recent files. If DeskMemory was running, open Library, then Timeline, choose today and filter by hour or app to see what was on screen.",
+    "faq2q": "How do I find a file if I forgot its name?",
+    "faq2a": "Check Downloads and sort by date. If you remember a line in the document, search for it in DeskMemory. A recorded screen can show the file name or app even when you forgot the folder.",
+    "faq3q": "Can I find a website I closed without bookmarking it?",
+    "faq3a": "In Chrome or Edge on Windows, press Ctrl + Shift + T to reopen a recent tab. For older pages, try Ctrl + H or search DeskMemory for a phrase you saw on the page.",
+    "faq4q": "How do I find something I copied earlier?",
+    "faq4a": "Press Win + V if Windows clipboard history was already on. If you enabled DeskMemory clipboard history, open Clipboard and search for part of the text or filter by type.",
+    "faq5q": "Can I get a reminder to reply to an email when my computer is off?",
+    "faq5a": "Yes. Create a to-do, set a reminder time and paste in the email link. Sign in and turn on Email reminder in the to-do’s Details. Stay online until the email is scheduled. Then you can turn off your computer.",
+    "faq6q": "How do I write a weekly report when I forgot what I worked on?",
+    "faq6a": "Check your calendar, sent mail and finished tasks. In DeskMemory, use This week to review the days in order. If AI summaries are available, check the draft against what you actually delivered.",
+    "faq7q": "Can I search across emails, screenshots and documents?",
+    "faq7a": "DeskMemory reads visible text on recorded screens using OCR. A project name or order number can lead you back across apps. Small or blurry text can be missed, so try a shorter phrase or browse by time.",
+    "faq8q": "Can I see screens from before I installed DeskMemory?",
+    "faq8a": "DeskMemory can show only screenshots it saved or that you restored from a backup.",
+    "faq9q": "Is there a Microsoft Recall alternative for Windows 10 and 11?",
+    "faq9a": "DeskMemory offers searchable screen history on supported 64-bit Windows 10 and 11 PCs without requiring a Copilot+ PC. You can pause recording and exclude apps.",
+    "faq10q": "Where do my screenshots go? Can I mark them up?",
+    "faq10a": "Open Library, then Gallery, choose Saved and pick My screenshots. With the screenshot tool you can select an area and add arrows, text or mosaic before copying.",
+    "faq11q": "Does DeskMemory upload my screenshots?",
+    "faq11a": "Screenshots and text are encrypted on your computer. Keyword searches run locally. If you turn on Google Drive backup or iPhone sync, records are encrypted before upload. AI questions include relevant text. Screenshots aren’t attached automatically. Automatic error reports are off by default and exclude screenshots and on-screen text.",
+    "faq12q": "Is DeskMemory free? Can I use it on a Mac?",
+    "faq12a": "Local recording, keyword search and iPhone file transfers are free. AI questions and chats use credits. Check the download section for Windows, macOS and iPhone availability.",
+    "navPrivacy": "Privacy",
+    "navPricing": "Pricing",
+    "download": "Downloads",
+    "help": "Help",
+    "contact": "Contact",
+    "policy": "Privacy policy",
+    "terms": "Terms",
+    "github": "GitHub",
+    "news": "What’s new",
+    "eyebrow": "Screen memory for Windows and Mac",
+    "h1": "Can’t recall it?",
+    "lead": "Search a word to bring back an email, a page, or a file exactly as you saw it. Only remember the gist? Ask AI.",
+    "cta": "Get the app",
+    "fine": "Free local search · Encrypted on your PC",
+    "phoneLink": "Explore the iPhone app",
+    "phoneName": "DeskMemory for iPhone",
+    "phoneTitle": "Ultra-fast file transfers",
+    "phoneSend": "Drag a file into DeskMemory to send it to your iPhone. Google Drive carries files ",
+    "phoneTransfer": "both ways",
+    "phoneSendEnd": ", even on different networks.",
+    "phoneSearch": "Browse and search synced records offline, even when your computer is asleep.",
+    "phoneApps": "Your iPhone’s ",
+    "phoneReminders": "Reminders",
+    "phoneAnd": " and ",
+    "phoneCalendar": "Calendar",
+    "phoneTodo": " stay in sync with your computer. Get a notification when something is due. To-dos can also remind you by email, even when your computer is off.",
+    "phoneRelease": "Coming soon to the App Store. On Mac, Reminders and Calendar already sync via iCloud.",
+    "iosHint": "After launch, search the iPhone App Store for",
+    "bubble": "I remember!",
+    "recallTitle": "Search your screen history",
+    "recallBody": "With your permission, DeskMemory takes screenshots at regular intervals and saves them encrypted on your computer.",
+    "recallExample": "Search for “Room 302” to find the email where you saw it.",
+    "recallApps": "Connect more than a dozen apps, like Gmail, Outlook, Notion and GitHub, and AI can look there when you ask. It can only read, never send, change or delete.",
+    "room": "Room 302",
+    "classMail": "Tomorrow’s class",
+    "privT": "You decide what gets remembered",
+    "privP": "Automatic recording starts with your permission. You choose when to ask AI. Automatic AI summaries, backups and automatic error reports have separate settings.",
+    "p1h": "Encrypted on your PC",
+    "p1": "Screenshots and text are encrypted on disk. Backups and iPhone sync are optional. Records and transferred files are encrypted before upload to your Google Drive. Cloud AI processes relevant text.",
+    "p2h": "Private windows and websites",
+    "p2": "By default, DeskMemory skips the private windows it recognizes. Visits to and downloads from excluded websites are no longer recorded. To keep the pages out of screenshots too, exclude the browser app or pause recording.",
+    "p3h": "Safe mode",
+    "p3": "With Safe mode on, the card numbers, passwords and one-time codes it recognizes are masked before anything is saved.",
+    "p4h": "Pause or delete",
+    "p4": "Pause from the tray. Delete saved screenshots by time or app. Removing a site from history leaves existing screenshots in place.",
+    "endT": "Get DeskMemory",
+    "endP": "New users can claim 1,000 free Credits and enjoy 30 days of AI summaries and to-do updates. No card needed.",
+    "req": "10 (1903+) or 11 · 64-bit",
+    "dlSoon": "Coming soon",
+    "dlGo": "Download",
+    "macSoon": "In development",
+    "storeHint": "Windows · Updates via the Store",
+    "storeGo": "Open Store",
+    "dlBeta": "Download the Windows beta",
+    "ownSetup": "You can also use our own installer",
+    "betaWarn": "If Windows shows “Windows protected your PC”, choose “More info”, then “Run anyway”.",
+    "highlight": "Search it.",
+    "tryIt": "Ask your second brain",
+    "tryAgain": "Ask it another one",
+    "demoTitle": "DeskMemory · your second brain",
+    "askMe": "Ask me!",
+    "tryIn": "Ask a question",
+    "tryInAgain": "Ask another",
+    "showOne": "Show me one it knows",
+    "thinking": "Let me think…",
+    "tries": [
+      [0, 0, "review outline"],
+      [0, 0, "chapters 3 and 5"],
+      [0, 1, "Which chapters did the teacher say to focus on in yesterday's class?", "Chapters 3 and 5. All six are on the final."],
+      [0, 1, "What did Dr. Chen put on screen about the final?", "A review outline covering six chapters, with 3 and 5 highlighted."],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "pay by"],
+      [1, 1, "How much was the power bill in that email last week?", "$87.40 on the Westlake Electric bill."],
+      [1, 1, "When did the electric company say I have to pay by?", "December 15. The amount due is $87.40."],
+      [2, 0, "NightOwl"],
+      [2, 0, "match results"],
+      [2, 1, "What was the name of the guy who carried us last night?", "NightOwl_0721, from last night’s Steam match."],
+      [2, 1, "Who topped the scoreboard in my game last night?", "NightOwl_0721 took first place with 4,820 points."],
+      [3, 0, "rock sugar"],
+      [3, 0, "pork belly"],
+      [3, 1, "How much rock sugar did that braised pork video I watched on Tuesday use?", "1 oz of rock sugar for 1 lb of pork belly."],
+      [3, 1, "How long did that braised pork video say to simmer it?", "Simmer for one hour over low heat."],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "Which site did I make my resume on?", "Canva. You saved the file as Resume.pdf."],
+      [4, 1, "When did I last download my resume?", "November 3, at 8:15 PM. You downloaded Resume.pdf from Canva."],
+      [0, 1, "How many chapters are on the final?", "All six chapters. Dr. Chen highlighted chapters 3 and 5."],
+      [1, 1, "Who sent my electric bill?", "Westlake Electric. You opened the email on November 28."],
+      [2, 1, "How many points did NightOwl get?", "NightOwl_0721 came first with 4,820 points."],
+      [3, 1, "How much pork belly was in the recipe?", "1 lb of pork belly, with 1 oz of rock sugar."],
+      [4, 1, "What did I save my resume as?", "Resume.pdf, downloaded from Canva on November 3."]
+    ],
+    "sample": "Interactive demo",
+    "byWord": "Search",
+    "byAsk": "Ask AI",
+    "clear": "Clear",
+    "placeholder": "Try “bill” or “resume”",
+    "askHint": "Ask about one of the examples",
+    "demoNote": "Pick an example again to try another phrase. Nothing you type is sent or saved.",
+    "nomatch": "I'm just a demo, so I only remember these five things. Once DeskMemory is on your PC, I'll remember what you see there, and you can ask me just like this.",
+    "original": "View source",
+    "found": "Here it is. You saw this on {app}, {when}.",
+    "examples": [
+      {
+        "word": "Outline",
+        "heading": "Final review outline",
+        "snippet": "Six chapters. Focus on chapters 3 and 5.",
+        "ask": "Which chapters did Dr. Chen say to focus on for the final?",
+        "answer": "Chapters 3 and 5. It was on Dr. Chen's shared screen in yesterday's Zoom class: the exam covers all six, but those two are the focus.",
+        "source": "Zoom · Yesterday 2:40 PM"
+      },
+      {
+        "word": "Power bill",
+        "heading": "November power bill",
+        "snippet": "Amount due $87.40 · Pay by December 15",
+        "ask": "How much was that power bill email, and when's it due?",
+        "answer": "$87.40, due December 15. It's the Westlake Electric email you opened on November 28.",
+        "source": "Outlook · Nov 28 9:03 AM"
+      },
+      {
+        "word": "Teammate",
+        "heading": "Teammate ID · Match results",
+        "snippet": "NightOwl_0721 · 1st on the scoreboard",
+        "ask": "What was the name of the guy who carried us last night?",
+        "answer": "NightOwl_0721. He was first on the Steam match results you saw at 11:48 last night, with 4,820 points.",
+        "source": "Steam · Last night 11:48 PM"
+      },
+      {
+        "word": "Recipe",
+        "heading": "Recipe · Red-braised pork",
+        "snippet": "Pork belly, 1 lb. Rock sugar, 1 oz. Simmer for one hour.",
+        "ask": "How much rock sugar did that braised pork video I watched on Tuesday use?",
+        "answer": "1 oz, for 1 lb of pork belly, then simmer for an hour. That's from the “Easy red-braised pork belly” video you watched on YouTube on Tuesday at 7:20 PM.",
+        "source": "YouTube · Tuesday 7:20 PM"
+      },
+      {
+        "word": "Resume",
+        "heading": "Resume templates for your job search",
+        "snippet": "Canva · Download complete · Resume.pdf",
+        "ask": "Which site did I make my resume on?",
+        "answer": "Canva. You downloaded it there as Resume.pdf on the evening of November 3.",
+        "source": "Chrome · Nov 3 8:15 PM"
+      }
+    ],
+    "navDemo": "Try it",
+    "macReq": "14 or later",
+    "macSilicon": "Apple silicon"
+  },
+  "zhs": {
+    "faq13q": "联网搜索一次要多少点？",
+    "faq13a": "桌面版 1.0.7 起，有可用来源的搜索每次 20 点，打开一个网页 5 点，AI 回答的用量另计。一个问题可能搜索多次，两次共 40 点。没有可用来源时只按实际用量扣点。1.0.2 至 1.0.6 版按不同搜索词计费，每个 20 点，已含 AI 用量。更早版本按应用内显示的价格计费。本地关键词搜索始终免费。",
+    "faq14q": "点数不够了怎么办？",
+    "faq14a": "桌面版 1.0.2 起，未完成的步骤会暂停。可以等点数重置，Pro 和 Max 用户也可以一次性加购点数。App 确认余额足够后，点击「继续」即可。可在 35 天内回到这台电脑上继续。加购点数不会增加 AI 整理的每日次数或预算。",
+    "faq15q": "时间线、文件和项目去哪了？",
+    "faq15a": "打开「记录库」，在顶部切换时间线、截图库和文件。项目在「对话」列表里。待办和日历合到了「待办日历」。",
+    "faq16q": "换电脑了，怎么把记录带过去？",
+    "faq16a": "先在旧电脑上完成 Google Drive 备份，再到新电脑登录同一个 DeskMemory 账号，连接同一个 Google Drive 还原。也可以在「设置 → 备份与恢复」里先设置并保存恢复码，再把备份存到移动硬盘。",
+    "faq17q": "连接邮箱和日历后，AI 会替我发邮件或改日程吗？",
+    "faq17a": "不会。通过「设置 → 连接」接入的账号，AI 只能在你提问时按需查阅。如果你在 Mac 上另行开启「两边同步」，你手动修改或删除的待办和日程也会同步到「提醒事项」和「日历」。",
+    "faq18q": "朋友填了邀请码，为什么我还没收到奖励？",
+    "faq18a": "朋友首次订阅付款成功后才算邀请成功。到「设置 → 邀请朋友」查看进度和优惠。成功邀请 2 位朋友，还能一次性获得 2,000 点，60 天内有效。",
+    "title": "DeskMemory · 记住你看过的，想不起来就搜一下",
+    "desc": "DeskMemory 在你的电脑上保存可搜索的屏幕记录：搜一个词，就能找回之前看过的邮件、网页、文件和截图；只记得大概，也可以问 AI。本地加密，支持 Windows 10、11 和 Mac。",
+    "navFaq": "常见问题",
+    "navGuides": "使用指南",
+    "faqT": "常见问题",
+    "guideMore": "查看全部图文指南 →",
+    "guideRead": "查看图文步骤 →",
+    "faq1q": "怎么查电脑使用记录，看看今天上午做了什么？",
+    "faq1a": "先查浏览器历史和最近打开的文件。如果当时开着 DeskMemory 记录，打开「记录库」里的「时间线」，选择今天，再按小时或应用筛选，就能回看当时的画面。",
+    "faq2q": "忘了文件名，也不记得保存在哪里，怎么找？",
+    "faq2a": "先到「下载」文件夹按日期排序。如果还记得文档里的一句话，可以在 DeskMemory 里搜这句话，从当时的画面确认文件名和打开它的软件。",
+    "faq3q": "网页关了没收藏，只记得里面几个字，怎么找回来？",
+    "faq3a": "在 Windows 的 Chrome 或 Edge 里，按 Ctrl + Shift + T 可以重开刚关闭的标签页。更早的网页可以按 Ctrl + H 查历史，或者在 DeskMemory 里搜网页正文中的词。",
+    "faq4q": "刚复制的内容被覆盖了，怎么找回上一条？",
+    "faq4a": "按 Win + V 查看之前是否开启了 Windows 剪贴板历史。如果已开启 DeskMemory 的剪贴板历史，也可以打开「剪贴板」，搜一段文字或按类型筛选。",
+    "faq5q": "关机后也能提醒我回邮件吗？",
+    "faq5a": "可以。登录后建一条待办，设好时间，贴上邮件链接，在「详细信息」里打开「邮件提醒」。联网安排好后，电脑关着也能收到邮件。",
+    "faq6q": "忘了这周干了什么，怎么写周报？",
+    "faq6a": "先核对日历、已发送邮件和完成的待办，再在 DeskMemory 的「这周」逐天回顾。能使用 AI 整理时，可以先生成草稿，再确认哪些工作真的完成了。",
+    "faq7q": "能同时搜索邮件、截图和文档里的文字吗？",
+    "faq7a": "可以。DeskMemory 会识别已记录画面上的文字。搜项目名或订单号，就能跨应用查找。小字或模糊文字可能识别不准，可以缩短关键词，或按时间回看。",
+    "faq8q": "安装之前的电脑屏幕记录也能查到吗？",
+    "faq8a": "只能查看已保存或从备份恢复的画面。",
+    "faq9q": "普通 Windows 电脑有 Microsoft Recall 的替代工具吗？",
+    "faq9a": "DeskMemory 在支持的 64 位 Windows 10 和 11 电脑上提供屏幕记录和搜索功能，无需 Copilot+ PC。可以暂停录制，也可以排除指定应用。",
+    "faq10q": "手动截的图在哪里？能加箭头和打码吗？",
+    "faq10a": "打开「记录库」里的「截图库」，点「已保存」，再选「我的截图」。用截图工具选好区域后，可以先加箭头、文字或马赛克，再复制。",
+    "faq11q": "我的截图会上传吗？",
+    "faq11a": "截图和文字在电脑上加密保存，关键词搜索也在本机完成。开启 Google Drive 备份或 iPhone 同步后，记录会先加密再上传。问 AI 时会发送相关文字，不会自动附上截图。自动错误报告默认关闭，开启后也不含截图或屏幕文字。",
+    "faq12q": "DeskMemory 免费吗？Mac 可以用吗？",
+    "faq12a": "本地记录、关键词搜索和 iPhone 文件互传免费。问 AI 和对话会消耗点数。Windows、Mac 和 iPhone 版本的开放情况请看本页下载区。",
+    "navPrivacy": "隐私",
+    "navPricing": "价格",
+    "download": "下载",
+    "help": "帮助",
+    "contact": "联系我们",
+    "policy": "隐私政策",
+    "terms": "使用条款",
+    "github": "GitHub",
+    "news": "更新日志",
+    "eyebrow": "适用于 Windows 和 Mac",
+    "h1": "想不起来？",
+    "lead": "忘了在哪封邮件、哪个网页或文件里见过？搜一个词，找回当时那一屏。只记得大概，就问 AI。",
+    "cta": "获取应用",
+    "fine": "本地搜索免费 · 记录在电脑上加密保存",
+    "phoneLink": "了解 iPhone 版",
+    "phoneName": "iPhone 版 DeskMemory",
+    "phoneTitle": "超快速文件传输",
+    "phoneSend": "把文件拖进电脑版，就能发到 iPhone。通过 Google Drive ",
+    "phoneTransfer": "双向传输",
+    "phoneSendEnd": "，出门在外也能发回电脑。",
+    "phoneSearch": "电脑休眠、手机断网，照样能浏览和搜索已同步的记录。",
+    "phoneApps": "手机里的",
+    "phoneReminders": "提醒事项",
+    "phoneAnd": "和",
+    "phoneCalendar": "日历",
+    "phoneTodo": "，也和电脑两边同步。到时间会弹出通知，待办还能用邮件提醒你，电脑关着也收得到。",
+    "phoneRelease": "即将上架 App Store。用 Mac 的话，现在就能通过 iCloud 同步提醒事项和日历。",
+    "iosHint": "上架后，在 iPhone 的 App Store 搜索下载",
+    "bubble": "我记得！",
+    "recallTitle": "搜几个字，找回当时的画面",
+    "recallBody": "开启记录后，DeskMemory 会定时截屏，把画面和文字加密保存在你的电脑上。",
+    "recallExample": "搜「302 教室」，就能找回通知上课地点的那封邮件。",
+    "recallApps": "连上 Gmail、Outlook、QQ 邮箱、Notion、GitHub 等十几个常用 app，问 AI 时它会去里面找答案。只能看，不能发送、修改或删除。",
+    "room": "302 教室",
+    "classMail": "明天的上课地点",
+    "privT": "记住什么，由你决定",
+    "privP": "你同意后才会开始自动录制。你可以主动向 AI 提问，AI 自动整理、云备份和自动错误报告均可单独设置。",
+    "p1h": "本地加密",
+    "p1": "截图和文字在本机加密保存。云备份和 iPhone 同步可分别开启。记录和传输的文件会先加密，再上传到你的 Google Drive。问 AI 时会发送相关文字。",
+    "p2h": "无痕窗口和网站",
+    "p2": "默认不记录能识别的无痕窗口。排除网站后，不再记录它的访问和下载。想让网页也不进截图，排除浏览器应用或暂停录制就可以。",
+    "p3h": "安全模式",
+    "p3": "打开安全模式后，识别到的银行卡号、密码和验证码会先自动遮挡，再加密保存。",
+    "p4h": "随时暂停或删除",
+    "p4": "可从托盘暂停录制，或按时间和应用删除截图。删除网站历史后，已有截图仍会保留。",
+    "endT": "下载 DeskMemory",
+    "endP": "新用户可免费领取 1,000 点和 AI 整理体验。领取后 30 天有效，无需绑卡。",
+    "req": "10（1903+）或 11 · 64 位",
+    "dlSoon": "即将开放",
+    "dlGo": "下载",
+    "macSoon": "开发中",
+    "storeHint": "Windows · 由商店管理更新",
+    "storeGo": "前往商店",
+    "dlBeta": "下载 Windows Beta 版",
+    "ownSetup": "也可以使用我们自己的安装包",
+    "betaWarn": "首次运行如出现「Windows 已保护你的电脑」，点「更多信息」→「仍要运行」。",
+    "highlight": "搜一下。",
+    "tryIt": "问问你的第二大脑",
+    "tryAgain": "再问它一个",
+    "demoTitle": "DeskMemory · 你的第二大脑",
+    "askMe": "问我吧！",
+    "tryIn": "问它一个问题",
+    "tryInAgain": "再问一个",
+    "showOne": "看它答一个示例",
+    "thinking": "我想想…",
+    "tries": [
+      [0, 0, "期末大纲"],
+      [0, 0, "第 3 章"],
+      [0, 1, "昨天网课上老师说期末重点看哪几章？", "重点是第 3 章和第 5 章，考试范围共 6 章。"],
+      [0, 1, "陈老师昨天共享的屏幕上写了啥？", "陈老师共享的是期末复习大纲，6 章都考，重点是第 3 章和第 5 章。"],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "87.40"],
+      [1, 1, "上周那封电费邮件里写的要交多少？", "本期应付 $87.40，账单来自 Westlake Electric。"],
+      [1, 1, "电力公司说电费哪天之前要交？", "截止日是 12 月 15 日，本期应付 $87.40。"],
+      [2, 0, "NightOwl"],
+      [2, 0, "对局结算"],
+      [2, 1, "昨晚带飞我们的那个人叫啥？想加他好友", "他的 Steam ID 是 NightOwl_0721。"],
+      [2, 1, "昨晚那局谁拿了第一？", "NightOwl_0721 拿了第一，得分是 4,820。"],
+      [3, 0, "冰糖"],
+      [3, 0, "五花肉"],
+      [3, 1, "周二晚上看的那个红烧肉视频，冰糖放多少来着？", "冰糖放 1 盎司，配 1 磅五花肉。"],
+      [3, 1, "我前两天看的那个红烧肉视频说要炖多久？", "小火慢炖 1 小时。是周二晚上看的那条 YouTube 视频。"],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "我上次是在哪个网站做的简历？", "Canva。你在那里把简历下载成了 Resume.pdf。"],
+      [4, 1, "我最后一次下载简历是哪天？", "11 月 3 日晚上，你从 Canva 下载了 Resume.pdf。"],
+      [0, 1, "期末一共考几章？", "一共 6 章，陈老师特别标出了第 3 章和第 5 章。"],
+      [1, 1, "电费账单是谁发来的？", "Westlake Electric。你在 11 月 28 日打开了这封邮件。"],
+      [2, 1, "昨晚第一名拿了多少分？", "4,820 分，第一名是 NightOwl_0721。"],
+      [3, 1, "那道红烧肉用了多少五花肉？", "1 磅五花肉，搭配 1 盎司冰糖。"],
+      [4, 1, "我下载的简历文件叫什么？", "文件名是 Resume.pdf，11 月 3 日从 Canva 下载。"]
+    ],
+    "sample": "互动演示",
+    "byWord": "搜一下",
+    "byAsk": "问 AI",
+    "clear": "清空",
+    "placeholder": "试试输入「电费」或「简历」",
+    "askHint": "试着问一句「上个月电费多少？」",
+    "demoNote": "再点同一个例子，换个问法。输入内容不会上传或保存。",
+    "nomatch": "我现在只是演示，只记得这 5 件事。装上 DeskMemory 以后，你在电脑上看过的东西我都会记住，到时就能这样问我。",
+    "original": "看原文",
+    "found": "找到了。{when}，你在 {app} 上看到过。",
+    "examples": [
+      {
+        "word": "复习大纲",
+        "heading": "期末复习大纲",
+        "snippet": "一共 6 章，重点复习第 3 章和第 5 章。",
+        "ask": "昨天网课上老师说期末重点看哪几章？",
+        "answer": "第 3 章和第 5 章。是昨天下午陈老师在 Zoom 上共享屏幕时写的：6 章都考，这两章是重点。",
+        "source": "Zoom · 昨天 下午 2:40"
+      },
+      {
+        "word": "电费",
+        "heading": "11 月电费账单",
+        "snippet": "本期应付 $87.40，缴费截止日为 12 月 15 日。",
+        "ask": "那封电费邮件说要交多少？哪天截止？",
+        "answer": "$87.40，12 月 15 日前交。是你 11 月 28 日早上打开的 Westlake Electric 那封邮件。",
+        "source": "Outlook · 11 月 28 日 上午 9:03"
+      },
+      {
+        "word": "队友 ID",
+        "heading": "队友 ID · 对局结算",
+        "snippet": "NightOwl_0721 · 本场得分排名第 1",
+        "ask": "昨晚带飞我们的那个人叫啥？想加他好友",
+        "answer": "NightOwl_0721。你昨晚 11:48 看到的 Steam 结算页上，他 4,820 分排第一。",
+        "source": "Steam · 昨晚 11:48"
+      },
+      {
+        "word": "红烧肉",
+        "heading": "零失败红烧肉菜谱",
+        "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢炖 1 小时。",
+        "ask": "周二晚上看的那个红烧肉视频，冰糖放多少来着？",
+        "answer": "1 盎司，配 1 磅五花肉，小火炖 1 小时。出自你周二晚上 7:20 在 YouTube 上看的《零失败红烧肉》视频。",
+        "source": "YouTube · 周二 晚上 7:20"
+      },
+      {
+        "word": "简历",
+        "heading": "简历模板 · 在线编辑",
+        "snippet": "Canva · 已下载 Resume.pdf",
+        "ask": "我上次是在哪个网站做的简历？",
+        "answer": "Canva。你 11 月 3 日晚上在那里把简历下载成了 Resume.pdf。",
+        "source": "Chrome · 11 月 3 日 晚上 8:15"
+      }
+    ],
+    "navDemo": "试一试",
+    "macReq": "14 或更高版本",
+    "macSilicon": "Apple 芯片"
+  },
+  "zht": {
+    "desc": "DeskMemory 將螢幕記錄加密保存在電腦上。搜尋關鍵字，找回看過的郵件、網頁、檔案和截圖，也可以直接問 AI。支援 Windows 10、11 和 Mac。",
+    "navFaq": "常見問題",
+    "navGuides": "使用指南",
+    "faqT": "常見問題",
+    "guideMore": "瀏覽所有使用指南 →",
+    "guideRead": "查看圖解步驟 →",
+    "faq1q": "怎麼查看今天早上用電腦做了什麼？",
+    "faq1a": "先看看瀏覽紀錄和最近開啟的檔案。如果當時有啟用 DeskMemory 記錄，打開「記錄庫」裡的「時間軸」，選擇今天，再依時段或應用程式篩選，就能看到當時的畫面。",
+    "faq2q": "忘了檔名，還能找到檔案嗎？",
+    "faq2a": "先到「下載」資料夾依日期排序。如果還記得文件裡的一句話，就用 DeskMemory 搜尋那句話。即使忘了資料夾，記錄的畫面也可能顯示檔名或應用程式。",
+    "faq3q": "關掉網頁又忘了加書籤，怎麼找回來？",
+    "faq3a": "在 Windows 的 Chrome 或 Edge 按 Ctrl + Shift + T，重新開啟最近關閉的分頁。較早的網頁可以按 Ctrl + H 查看瀏覽紀錄，或在 DeskMemory 搜尋頁面上的一段文字。",
+    "faq4q": "怎麼找之前複製的內容？",
+    "faq4a": "若已啟用 Windows 剪貼簿歷程記錄，按 Win + V 查看。若有開啟 DeskMemory 的剪貼簿記錄，進入「剪貼簿」搜尋文字，或依類型篩選。",
+    "faq5q": "關機後也能提醒我回覆郵件嗎？",
+    "faq5a": "可以。登入後新增一則待辦，設好時間，貼上郵件連結，在「詳細資訊」裡開啟「郵件提醒」。連上網路安排好後，電腦關著也能收到郵件。",
+    "faq6q": "忘了這週做過什麼，週報怎麼寫？",
+    "faq6a": "先看行事曆、寄件備份和已完成的待辦，再到 DeskMemory 的「這週」逐日回顧。若有 AI 產生的摘要，請對照實際完成的工作確認內容。",
+    "faq7q": "可以同時搜尋郵件、截圖和文件嗎？",
+    "faq7a": "DeskMemory 會用光學字元辨識（OCR）讀取記錄畫面上的文字。搜尋專案名稱或訂單編號，就能跨應用程式找回內容。文字太小或模糊時可能漏掉，試試更短的關鍵字或依時間瀏覽。",
+    "faq8q": "能看到安裝 DeskMemory 之前的畫面嗎？",
+    "faq8a": "只能查看 DeskMemory 已儲存或從備份還原的截圖。",
+    "faq9q": "Windows 10 和 11 有替代 Microsoft Recall 的工具嗎？",
+    "faq9a": "支援的 64 位元 Windows 10 和 11 電腦可用 DeskMemory 搜尋螢幕記錄，無需 Copilot+ PC。你可隨時暫停錄製或排除特定應用程式。",
+    "faq10q": "截圖放在哪裡？能加上標記嗎？",
+    "faq10a": "打開「記錄庫」裡的「截圖庫」，點「已儲存」，再選「我的截圖」。使用截圖工具選取範圍後，可以加上箭頭、文字或馬賽克，再複製圖片。",
+    "faq11q": "我的截圖會上傳嗎？",
+    "faq11a": "截圖和文字在電腦上加密儲存，關鍵字搜尋也在本機完成。開啟 Google Drive 備份或 iPhone 同步後，記錄會先加密再上傳。問 AI 時會傳送相關文字，不會自動附上截圖。自動錯誤報告預設關閉，開啟後也不含截圖或螢幕文字。",
+    "faq12q": "DeskMemory 免費嗎？能在 Mac 上使用嗎？",
+    "faq12a": "本機記錄、關鍵字搜尋和 iPhone 檔案互傳都免費。問 AI 和對話使用點數。Windows、macOS 和 iPhone 的供應情況請見下載區。",
+    "faq13q": "連網搜尋一次要多少點？",
+    "faq13a": "桌面版 1.0.7 起，有可用來源的搜尋每次 20 點，打開一個網頁 5 點，AI 回答的用量另計。一個問題可能搜尋多次，兩次共 40 點。沒有可用來源時只依實際用量扣點。1.0.2 至 1.0.6 版依不同搜尋詞計費，每個 20 點，已含 AI 用量。更早版本依應用程式內顯示的價格計費。本機關鍵字搜尋一律免費。",
+    "faq14q": "點數不足怎麼辦？",
+    "faq14a": "桌面版 1.0.2 起，尚未完成的步驟會暫停。可以等待點數重設，Pro 和 Max 用戶也能一次加購點數。App 確認餘額足夠後，點選「繼續」即可。可在 35 天內回到這台電腦上繼續。加購點數不會增加 AI 整理的每日次數或預算。",
+    "faq15q": "時間軸、檔案和專案去哪了？",
+    "faq15a": "打開「記錄庫」，在頁面頂端切換時間軸、截圖庫和檔案。專案在「對話」清單裡。待辦和行事曆合併成了「待辦行事曆」。",
+    "faq16q": "換電腦了，怎麼把記錄帶過去？",
+    "faq16a": "先在舊電腦上完成 Google Drive 備份，再到新電腦登入同一個 DeskMemory 帳號，連接同一個 Google Drive 還原。也可以在「設定 → 備份與還原」裡先設定並妥善保存復原碼，再把備份存到外接硬碟。",
+    "faq17q": "連接信箱和行事曆後，AI 會替我寄信或改行程嗎？",
+    "faq17a": "不會。透過「設定 → 連接」接入的帳號，AI 只能在你提問時視需要查閱。如果你在 Mac 上另外開啟「兩邊同步」，你手動修改或刪除的待辦和行程也會同步到「提醒事項」和「行事曆」。",
+    "faq18q": "朋友填了邀請碼，為什麼我還沒收到獎勵？",
+    "faq18a": "朋友首次訂閱付款成功後才算邀請成功。到「設定 → 邀請朋友」查看進度和優惠。成功邀請 2 位朋友，還能一次獲得 2,000 點，60 天內有效。",
+    "title": "DeskMemory · 記住你看過的，想不起來就搜一下",
+    "navPrivacy": "隱私",
+    "navPricing": "價格",
+    "download": "下載",
+    "help": "說明",
+    "contact": "聯絡我們",
+    "policy": "隱私權政策",
+    "terms": "使用條款",
+    "github": "GitHub",
+    "news": "更新日誌",
+    "eyebrow": "適用於 Windows 和 Mac",
+    "h1": "想不起來？",
+    "lead": "忘了在哪封郵件、哪個網頁或檔案裡見過？搜尋一個詞，找回當時的畫面。只記得大概，就問 AI。",
+    "cta": "取得應用程式",
+    "fine": "本機搜尋免費 · 記錄在電腦上加密儲存",
+    "phoneLink": "認識 iPhone 版",
+    "phoneName": "iPhone 版 DeskMemory",
+    "phoneTitle": "超快速檔案傳輸",
+    "phoneSend": "把檔案拖進電腦版，就能傳到 iPhone。透過 Google Drive ",
+    "phoneTransfer": "雙向傳輸",
+    "phoneSendEnd": "，出門在外也能傳回電腦。",
+    "phoneSearch": "電腦休眠、手機離線，照樣能瀏覽和搜尋已同步的記錄。",
+    "phoneApps": "手機裡的",
+    "phoneReminders": "提醒事項",
+    "phoneAnd": "和",
+    "phoneCalendar": "行事曆",
+    "phoneTodo": "，也和電腦雙向同步。到時間會跳出通知，待辦還能用郵件提醒你，電腦關著也收得到。",
+    "phoneRelease": "即將上架 App Store。用 Mac 的話，現在就能透過 iCloud 同步提醒事項和行事曆。",
+    "iosHint": "上架後，在 iPhone 的 App Store 搜尋下載",
+    "bubble": "我記得！",
+    "recallTitle": "搜尋幾個字，找回當時的畫面",
+    "recallBody": "開啟記錄後，DeskMemory 會定時擷取螢幕畫面，將畫面和文字加密儲存在你的電腦上。",
+    "recallExample": "搜尋「302 教室」，就能找回通知上課地點的那封郵件。",
+    "recallApps": "連上 Gmail、Outlook、iCloud 郵件、Notion、GitHub 等十幾個常用的 App，詢問 AI 時它會去裡面找答案。只能看，不能傳送、修改或刪除。",
+    "room": "302 教室",
+    "classMail": "明天的上課地點",
+    "privT": "記住什麼，由你決定",
+    "privP": "你同意後才會開始自動錄製。你可以主動向 AI 提問，AI 自動整理、雲端備份和自動錯誤報告均可單獨設定。",
+    "p1h": "本機加密",
+    "p1": "截圖和文字在本機加密儲存。雲端備份和 iPhone 同步可分別開啟。記錄和傳輸的檔案會先加密，再上傳到你的 Google Drive。詢問 AI 時會傳送相關文字。",
+    "p2h": "無痕視窗和網站",
+    "p2": "預設不記錄辨識得出的無痕視窗。排除網站後，不再記錄它的造訪和下載。想讓網頁也不進截圖，排除瀏覽器應用程式或暫停錄製就可以。",
+    "p3h": "安全模式",
+    "p3": "打開安全模式後，辨識到的信用卡號、密碼和驗證碼會先自動遮蔽，再加密儲存。",
+    "p4h": "隨時暫停或刪除",
+    "p4": "可從系統匣暫停錄製，或依時間和應用程式刪除截圖。刪除網站歷史後，已有截圖仍會保留。",
+    "endT": "下載 DeskMemory",
+    "endP": "新用戶可免費領取 1,000 點和 AI 整理體驗。領取後 30 天有效，無需綁卡。",
+    "req": "10（1903+）或 11 · 64 位",
+    "dlSoon": "即將開放",
+    "dlGo": "下載",
+    "macSoon": "開發中",
+    "storeHint": "Windows · 由商店管理更新",
+    "storeGo": "前往商店",
+    "dlBeta": "下載 Windows Beta 版",
+    "ownSetup": "也可以使用我們自己的安裝程式",
+    "betaWarn": "首次執行如出現「Windows 已保護您的電腦」，點「其他資訊」→「仍要執行」。",
+    "highlight": "搜一下。",
+    "tryIt": "問問你的第二大腦",
+    "tryAgain": "再問它一個",
+    "demoTitle": "DeskMemory · 你的第二大腦",
+    "askMe": "問我吧！",
+    "tryIn": "問它一個問題",
+    "tryInAgain": "再問一個",
+    "showOne": "看它答一個示例",
+    "thinking": "我想想…",
+    "tries": [
+      [0, 0, "期末大綱"],
+      [0, 0, "第 3 章"],
+      [0, 1, "老師說期末重點複習哪幾章？", "重點是第 3 章和第 5 章。"],
+      [0, 1, "期末考試考幾章？", "一共考 6 章。"],
+      [1, 0, "Westlake Electric"],
+      [1, 0, "87.40"],
+      [1, 1, "電費哪天之前要繳？", "截止日是 12 月 15 日。"],
+      [1, 1, "這個月電費要繳多少？", "應繳金額是 $87.40。"],
+      [2, 0, "NightOwl"],
+      [2, 0, "對戰結果"],
+      [2, 1, "昨晚帶飛我們的那個玩家叫什麼？", "玩家名稱是 NightOwl_0721。"],
+      [2, 1, "我隊友的 Steam 名稱是什麼？", "Steam ID 是 NightOwl_0721，他拿了第一。"],
+      [3, 0, "五花肉"],
+      [3, 0, "冰糖"],
+      [3, 1, "紅燒肉要燉多久？", "小火慢燉 1 小時。"],
+      [3, 1, "那個食譜放多少冰糖？", "冰糖放 1 盎司，配 1 磅五花肉。"],
+      [4, 0, "Resume.pdf"],
+      [4, 0, "Canva"],
+      [4, 1, "我的履歷是在哪個網站下載的？", "從 Canva 下載的。"],
+      [4, 1, "我上次匯出履歷是什麼時候？", "11 月 3 日匯出成 PDF。"],
+      [0, 1, "老師在哪裡分享了期末大綱？", "在 Zoom 課堂上，重點是第 3 和第 5 章。"],
+      [1, 1, "電費帳單是哪天打開的？", "11 月 28 日，應繳金額是 $87.40。"],
+      [2, 1, "昨晚隊友排第幾？", "NightOwl_0721 排名第一。"],
+      [3, 1, "紅燒肉用了多少五花肉？", "1 磅五花肉，搭配 1 盎司冰糖。"],
+      [4, 1, "下載的履歷是什麼格式？", "PDF 檔案，11 月 3 日從 Canva 下載。"]
+    ],
+    "sample": "互動示範",
+    "byWord": "搜一下",
+    "byAsk": "問 AI",
+    "clear": "清除",
+    "placeholder": "試試輸入「電費」或「履歷」",
+    "askHint": "試著問一句「上個月電費多少？」",
+    "demoNote": "再點同一個例子，換個問法。輸入內容不會上傳或儲存。",
+    "nomatch": "我現在只是示範，只記得這 5 件事。裝上 DeskMemory 以後，你在電腦上看過的東西我都會記住，到時就能這樣問我。",
+    "original": "看原文",
+    "found": "找到了。{when}，你在 {app} 上看到過。",
+    "examples": [
+      {
+        "word": "複習大綱",
+        "heading": "期末複習大綱",
+        "snippet": "一共 6 章，重點複習第 3 章和第 5 章。",
+        "ask": "昨天會議裡老師說的大綱在哪？",
+        "answer": "老師在 Zoom 上分享了《期末複習大綱》，一共 6 章，重點是第 3 和第 5 章。",
+        "source": "Zoom · 昨天 下午 2:40"
+      },
+      {
+        "word": "電費",
+        "heading": "11 月電費帳單",
+        "snippet": "本期應繳 $87.40，繳費期限為 12 月 15 日。",
+        "ask": "上個月的電費帳單多少錢來著？",
+        "answer": "$87.40，12 月 15 日前繳清。在你 11 月 28 日打開的電費郵件裡。",
+        "source": "Outlook · 11 月 28 日 上午 9:03"
+      },
+      {
+        "word": "隊友 ID",
+        "heading": "隊友 ID · 對戰結果",
+        "snippet": "NightOwl_0721 · 本場得分排名第 1",
+        "ask": "上一場遊戲的隊友 ID 叫什麼？",
+        "answer": "「NightOwl_0721」，Steam 上的。結算畫面上他排第一。",
+        "source": "Steam · 昨晚 11:48"
+      },
+      {
+        "word": "紅燒肉",
+        "heading": "零失敗紅燒肉食譜",
+        "snippet": "五花肉 1 磅，冰糖 1 盎司。小火慢燉 1 小時。",
+        "ask": "前天看的那個紅燒肉食譜在哪？",
+        "answer": "在 YouTube 上看過的《零失敗紅燒肉》影片。五花肉 1 磅，冰糖 1 盎司，小火燉 1 小時。",
+        "source": "YouTube · 週二 晚上 7:20"
+      },
+      {
+        "word": "履歷",
+        "heading": "履歷範本 · 線上編輯",
+        "snippet": "Canva · 已下載 Resume.pdf",
+        "ask": "之前做履歷用的那個網站叫什麼？",
+        "answer": "是 Canva。你在 11 月 3 日把履歷下載成了 PDF。",
+        "source": "Chrome · 11 月 3 日 晚上 8:15"
+      }
+    ],
+    "navDemo": "試一試",
+    "macReq": "14 或更新版本",
+    "macSilicon": "Apple 晶片"
+  }
+};
+const C = window.DM_CONFIG, esc = DM.esc;
+const el = id => document.getElementById(id);
+const field = el('demoInput');
+let t, active = 1, asking = true;
+// 12-11: when nobody touches it, the examples take turns in both ways: power bill and
+// resume are asked, teammate searched, recipe asked, outline searched. Visitors can still
+// pick an example or switch Search / Ask AI themselves.
+const ASKED = {1: true, 4: true, 2: false, 3: true, 0: false};
+
+// The demo only searches the five localized records on this page.
+const simplify = text => text.normalize('NFD').replace(/[\u0300-\u036f\s.,?!，。？！]/g, '').toLowerCase();
+const extra = ['class teacher zoom study chapters exam 课堂 老师 老師 考试', 'electricity utilities email due energy 账单 帳單 邮件 郵件 多少钱 多少錢', 'steam game 游戏 遊戲 玩家', 'pork food cook recipe 菜谱 做法 食譜', 'resume canva pdf job cv 模板 網站 网站'];
+function match(value) {
+  const key = simplify(value);
+  if (!key) return -1;
+  // Prefer the literal example over a related term in a different record.
+  const exact = t.examples.findIndex(q => simplify(q.ask) === key || simplify(q.word) === key);
+  if (exact >= 0) return exact;
+  const prompt = t.tries.find(([, , text]) => simplify(text) === key);
+  if (prompt) return prompt[0];
+  return t.examples.findIndex((q,i) => {
+    const text = simplify([q.word, q.heading, q.snippet, q.ask, q.answer, q.source, extra[i]].join(' '));
+    return text.includes(key) || [q.word, ...extra[i].split(' ')].some(word => key.includes(simplify(word)));
+  });
+}
+function highlighted(text, query) {
+  const term = query.trim(), start = text.toLowerCase().indexOf(term.toLowerCase());
+  if (start < 0 || !term) return esc(text);
+  return esc(text.slice(0,start)) + '<mark>' + esc(text.slice(start,start + term.length)) + '</mark>' + esc(text.slice(start + term.length));
+}
+function result(index) {
+  const box = el('result');
+  el('examples').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.k === index)));
+  if (index < 0) {
+    const typed = field.value.trim();
+    box.innerHTML = !typed ? '<p class="empty-demo">' + esc(field.placeholder) + '</p>'
+      : `<div class="msg me"><div class="bub">${esc(typed)}</div></div>
+         <div class="msg bot"><img class="px av" src="../img/brain.png?v=50bbb2c75537" alt="">
+           <div class="bub"><p>${esc(t.nomatch)}</p>
+             <button type="button" class="askone"><img class="px" src="../img/brain.png?v=50bbb2c75537" alt="">${esc(t.showOne)}</button></div></div>`;
+    const one = box.querySelector('.askone');
+    if (one) one.onclick = () => el('tryIt').click();
+    return;
+  }
+  active = index;
+  box.innerHTML = replyMarkup(index, asking, field.value.trim());
+}
+function replyMarkup(index, ask, typed) {
+  const q = t.examples[index];
+  // 12-11: shown as a short chat: what you typed, and the reply with the screen it came from
+  const [app, when0] = q.source.split(' · ');
+  const when = when0.replace(/^(Yesterday|Last night)/, m => m.toLowerCase());
+  const said = typed || (ask ? q.ask : q.word);
+  const answer = ask && t.tries.find(([k, ask, text]) => k === index && ask && simplify(text) === simplify(said));
+  const excerpt = !ask && [q.snippet, q.heading].find(line => line.toLowerCase().includes(said.toLowerCase()));
+  const reply = ask ? esc(answer?.[3] || q.answer)
+    : excerpt ? highlighted(excerpt, said) + '<br>' + esc(q.source)
+    : esc(t.found.replace('{app}', app).replace('{when}', when));
+  return `<div class="msg me"><div class="bub">${esc(said)}</div></div>
+    <div class="msg bot"><img class="px av" src="../img/brain.png?v=50bbb2c75537" alt="">
+      <div class="bub"><p>${reply}</p>
+        <div class="shot"><img src="../img/demo-${index}.jpg" alt="${esc(q.heading)}" width="960" height="480"></div></div></div>`;
+}
+function syncField() {
+  el('demoClear').hidden = !field.value;
+  el('demoGo').disabled = !field.value.trim();
+  if (!field.value.trim()) result(-1);
+}
+function setMode(askMode) {
+  asking = askMode;
+  el('byWord').setAttribute('aria-pressed', String(!asking));
+  el('byAsk').setAttribute('aria-pressed', String(asking));
+  field.placeholder = asking ? t.askHint : t.placeholder;
+  field.setAttribute('aria-label', field.placeholder);
+  el('demoGo').setAttribute('aria-label', asking ? t.byAsk : t.byWord);
+}
+function show(index, askMode = ASKED[index], text) {
+  if (typeof stopTyping === 'function') stopTyping();   // a click wins over the random one
+  setMode(askMode);
+  bubble.textContent = t.bubble;
+  field.value = text ?? (asking ? t.examples[index].ask : t.examples[index].word);
+  syncField();
+  result(index);
+}
+el('demoForm').onsubmit = e => {
+  e.preventDefault();
+  if (field.value.trim()) result(match(field.value));
+};
+field.oninput = () => {
+  if (typing) { stopTyping(); bubble.textContent = t.bubble; }
+  syncField();
+};
+el('demoClear').onclick = () => { field.value = ''; field.oninput(); field.focus(); };
+function switchMode(askMode) {
+  const index = match(field.value);
+  show(index >= 0 ? index : active, askMode);
+}
+el('byWord').onclick = () => { switchMode(false); rotate(HOLD); };
+el('byAsk').onclick = () => { switchMode(true); rotate(HOLD); };
+// Each chip keeps its place independently in Search and Ask, even after visiting another chip.
+const cursors = new Map();
+el('examples').onclick = e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  const k = +button.dataset.k, key = k + '/' + asking;
+  const options = [...new Set([asking ? t.examples[k].ask : t.examples[k].word,
+    ...t.tries.filter(([i, ask]) => i === k && !!ask === asking).map(([, , text]) => text)])];
+  let next = cursors.get(key) ?? 0;
+  if (options[next] === field.value.trim() || options[next] === el('result').querySelector('.me .bub')?.textContent) next = (next + 1) % options.length;
+  cursors.set(key, (next + 1) % options.length);
+  show(k, asking, options[next]);
+  rotate(HOLD);
+};
+// 12-11: the five examples take turns every 7 seconds, in the order of the buttons. One the
+// visitor picks stays for 10 seconds, then the turns go on. Nothing moves while they type
+// in the box, or while the tab is hidden.
+const ORDER = [1,4,2,3,0], EVERY = 7000, HOLD = 10000;
+ORDER.forEach(k => { new Image().src = `/img/demo-${k}.jpg`; });      // ready before their turn
+let rotTimer = null;
+function rotate(ms) {
+  clearTimeout(rotTimer); rotTimer = null;
+  if (typing) return;                               // "Try a random one" is typing: it restarts the turns
+  const chips = el('examples').querySelectorAll('button');
+  chips.forEach(b => b.classList.remove('tick'));
+  if (document.hidden || document.activeElement === field) return;
+  const on = el('examples').querySelector('[aria-pressed="true"]');
+  if (on) { void on.offsetWidth; on.style.setProperty('--rot', ms + 'ms'); on.classList.add('tick'); }
+  rotTimer = setTimeout(() => {
+    show(ORDER[(ORDER.indexOf(active) + 1) % ORDER.length]);
+    rotate(EVERY);
+  }, ms);
+}
+field.addEventListener('focus', () => rotate(0));
+field.addEventListener('blur', () => rotate(HOLD));
+document.addEventListener('visibilitychange', () => rotate(EVERY));
+// 12-11: "Try a random one" types a random search word or question (about one of the five
+// memories) into the demo and shows the reply, so visitors see what to expect without typing.
+// A shuffled deck: every one comes up once before any repeats.
+let deck = [], typing = null, tryRun = 0;
+// 12-11: the demo keeps ONE height (the tallest reply at this width), so a longer or shorter
+// reply never moves the window or the text beside it. Measured before anything is painted.
+let fittedWidth = 0, fitTimer;
+function fitDemo() {
+  const box = el('result');
+  fittedWidth = box.clientWidth;
+  // Measure in a hidden copy. Never replace the live reply or edit the user's input.
+  const probe = document.createElement('div');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.className = 'demo-probe';
+  box.append(probe);
+  let most = 0;
+  function measure(k, ask, text) {
+    probe.innerHTML = replyMarkup(k, ask, text);
+    most = Math.max(most, probe.offsetHeight);
+  }
+  try {
+    for (const [k, ask, text] of t.tries) measure(k, !!ask, text);
+    for (const k of ORDER) for (const ask of [true, false]) measure(k, ask, '');
+  } finally {
+    probe.remove();
+  }
+  box.style.minHeight = most + 'px';
+}
+// Mobile browser chrome changes the viewport height during scrolling.
+function refitOnWidthChange() {
+  clearTimeout(fitTimer);
+  if (el('result').clientWidth !== fittedWidth) fitTimer = setTimeout(fitDemo, 150);
+}
+if ('ResizeObserver' in window) new ResizeObserver(refitOnWidthChange).observe(el('result'));
+else addEventListener('resize', refitOnWidthChange);
+function stopTyping() { tryRun++; clearInterval(typing); typing = null; el('result').classList.remove('wait'); }
+const bubble = document.querySelector('.hello .bubble');
+const lit = on => {
+  document.querySelector('.demo-window').classList.toggle('lit', on);
+  if (!typing) bubble.textContent = on ? t.askMe : t.bubble;
+};
+el('tryIt').addEventListener('mouseenter', () => lit(true));
+el('tryIt').addEventListener('mouseleave', () => lit(false));
+el('tryIt').addEventListener('focus', () => lit(true));
+el('tryIt').addEventListener('blur', () => lit(false));
+el('tryIn').onclick = () => el('tryIt').click();         // the same, inside the demo
+el('tryIt').onclick = () => {
+  el('tryIt').classList.add('used');                // stops the little nudge
+  bubble.textContent = t.thinking;
+  document.querySelector('.demo-window').classList.remove('flash'); void document.body.offsetWidth;
+  document.querySelector('.demo-window').classList.add('flash');
+  el('tryIt').querySelector('span').textContent = t.tryAgain;    // after the first one: "Ask it another"
+  el('tryIn').querySelector('span').textContent = t.tryInAgain;
+  el('tryIt').dataset.again = '1';
+  if (!deck.length) deck = t.tries.map((_, i) => i).sort(() => Math.random() - .5);
+  const [k, ask, text] = t.tries[deck.pop()];
+  clearTimeout(rotTimer); stopTyping();
+  const run = tryRun;
+  // 12-11: nothing jumps: the page only scrolls when the demo is entirely out of sight (phones),
+  // and the last reply stays in place, faded, until the new one replaces it
+  const box = el('demo').getBoundingClientRect();
+  if (box.bottom < 80 || box.top > innerHeight - 80) el('demo').scrollIntoView({block:'nearest', behavior:'smooth'});
+  setMode(!!ask);
+  el('examples').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.k === k)));
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finish = () => {
+    if (run !== tryRun) return;
+    typing = null; el('result').classList.remove('wait'); bubble.textContent = t.bubble;
+    field.value = text; syncField(); result(k); rotate(HOLD);
+  };
+  if (still) return finish();
+  const chars = [...text];
+  let n = 0;
+  field.value = ''; el('demoGo').disabled = true; el('result').classList.add('wait');
+  typing = setInterval(() => {
+    field.value = chars.slice(0, ++n).join(''); el('demoClear').hidden = false;
+    if (n >= chars.length) { clearInterval(typing); typing = 1; setTimeout(finish, 250); }
+  }, Math.max(22, Math.min(55, 900 / chars.length)));
+};
+// Keep existing links to the Online pricing FAQ working.
+function showOnlinePricing() {
+  if (location.hash === '#online-cost') el('online-cost').parentElement.open = true;
+}
+window.addEventListener('hashchange', showOnlinePricing);
+showOnlinePricing();
+const pricing = {year:false, size:undefined};
+function renderPricing(lang) {
+  const picker = el("planPicker");
+  picker.innerHTML = DeskPlans.html(lang, pricing.year, null, pricing.size);
+  DeskPlans.wire(picker, choice => { Object.assign(pricing, choice); renderPricing(lang); return picker; });
+}
+DM.start(T, (strings, lang) => {
+  document.querySelectorAll('a[data-t^="guide"],a[data-t="navGuides"]').forEach(a => {
+    a.href = a.pathname.replace(/^\/(zh(?:-hant)?\/)?guides\//, DM.home(lang) + "guides/");
+  });
+  t = strings;
+  if (el('tryIt').dataset.again) requestAnimationFrame(() => { el('tryIt').querySelector('span').textContent = t.tryAgain; el('tryIn').querySelector('span').textContent = t.tryInAgain; });
+  cursors.clear();
+  deck = [];
+  el('demoClear').setAttribute('aria-label', t.clear);
+  el('examples').innerHTML = [1,4,2,3,0].map(k => `<button type="button" data-k="${k}">${esc(t.examples[k].word)}</button>`).join('');
+  show(active, asking);
+  fitDemo();
+  rotate(EVERY);
+  renderPricing(lang);
+  const link = (url, label, platform) => `<a class="dlgo" href="${esc(url)}" aria-label="${esc(label)} · ${platform}" rel="noopener">${esc(label)}<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg></a>`;
+  const soon = label => `<span class="soon">${esc(label)}</span>`;
+  // 12-27: with the Store version public, Windows gets the small installer Microsoft makes for it. Microsoft signs it,
+  // so nobody is asked whether DeskMemory is safe. Our own installer is for updating a copy installed with it, and for
+  // PCs without the Store. It isn't signed: the SmartScreen tip comes with it, after the click.
+  const inStore = C.storePublic && /^[A-Z0-9]{12}$/.test(C.storeId);
+  const windows = inStore ? `https://get.microsoft.com/installer/download/${C.storeId}?cid=mydeskmemory` : C.download;
+  el('windows').innerHTML = windows ? link(windows, C.beta ? t.dlBeta : t.dlGo, 'Windows') : soon(t.dlSoon);
+  el('beta').hidden = !C.download;
+  el('beta').innerHTML = !C.download ? '' : inStore ? `<a href="${esc(C.download)}" rel="noopener">${esc(t.ownSetup)}</a>` : esc(t.betaWarn);
+  el('beta').onclick = e => {
+    if (e.target.closest('a') && !el('beta').querySelector('span')) el('beta').insertAdjacentHTML('beforeend', `<span>${esc(t.betaWarn)}</span>`);
+  };
+  el('msStore').innerHTML = inStore ? link('https://apps.microsoft.com/detail/' + C.storeId, t.storeGo, 'Microsoft Store') : soon(t.dlSoon);
+  const builds = [[C.macDownload, t.macSilicon], [C.macIntelDownload, 'Intel']].filter(([url]) => url);
+  if (builds.length === 1) el('macReq').textContent = t.macReq + ' · ' + builds[0][1];
+  el('mac').innerHTML = builds.map(([url, cpu]) =>
+    link(url, builds.length > 1 ? t.dlGo + ' · ' + cpu : t.dlGo, 'macOS')).join('') || soon(t.macSoon);
+});
+el('ghLink').href = C.github;
+el('helpLink').href = C.github + '/issues';
+el('mailLink').href = 'mailto:' + C.support;
+
+// Track what is being read, even when the URL still names an earlier section.
+function trackNavigation() {
+  const header = document.querySelector('header');
+  const targets = [...header.querySelectorAll('nav a, .btn-dark')]
+    .filter(link => link.hash)
+    .map(link => ({ link, section: el(link.hash.slice(1)).closest('section') }));
+  let current, pending = false;
+  function update() {
+    pending = false;
+    const top = header.offsetHeight;
+    const line = top + Math.min(240, (innerHeight - top) / 3);
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    const next = targets.find(({ section }) => {
+      if (atEnd) return section.id === 'faq';
+      const rect = section.getBoundingClientRect();
+      return rect.top <= line && rect.bottom > line;
+    })?.link;
+    if (current === next) return;
+    current?.removeAttribute('aria-current');
+    next?.setAttribute('aria-current', 'location');
+    current = next;
+  }
+  function schedule() {
+    if (!pending) requestAnimationFrame(update);
+    pending = true;
+  }
+  addEventListener('scroll', schedule, { passive: true });
+  addEventListener('resize', schedule);
+  addEventListener('pageshow', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
+  update();
+}
+trackNavigation();
+</script>
+</body>
+</html>

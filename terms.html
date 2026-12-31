@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of use · DeskMemory</title>
+<link rel="icon" type="image/png" sizes="192x192" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=84eda2654370">
+</head>
+<body>
+<header><div class="wrap">
+  <a class="brand" href="./"><img class="px" src="img/brain.png?v=50bbb2c75537" alt=""><span>DeskMemory</span></a>
+  <div id="langs" role="group" aria-label="Language"></div>
+</div></header>
+<main class="wrap doc" id="doc"></main>
+<footer><div class="wrap"><span>DeskMemory</span><a href="./" data-t="home"></a><a href="privacy.html" data-t="terms"></a><span>© 2026 DeskMemory</span></div></footer>
+<script src="config.js?v=fab5cc8b7311"></script>
+<script src="lang.js?v=c5a163420560"></script>
+<script>
+// 12-08 first draft. Not legal advice: have it read by a lawyer before taking payments.
+const T = {
+  en: { back: '← Back to home', title: 'Terms of use · DeskMemory', home: 'Home', terms: 'Privacy policy', h: 'Terms of use', upd: 'Last updated: December 28, 2026',
+    box: 'Recording and local search stay free. Paid plans renew monthly or annually until you cancel in Settings. Extra Credits are a one-time purchase, unless you turn on automatic reload.',
+    s: [
+      ['1. The service', ['DeskMemory records what is on your screen and keeps it encrypted on your computer, so you can search it. Optional features use AI through our server; see the {privacy}.']],
+      ['2. Your account', ['You can use DeskMemory without an account. If you make one, keep your sign-in safe; you are responsible for what happens under it. One person per account.']],
+      ['3. Plans and the welcome gift', [[
+        'Recording, local search, the timeline, the gallery and daily statistics are free.',
+        'After 10 minutes of total use, new users can click the gift button while signed in to claim 1,000 free Credits. Time before sign-in counts too. One gift per account and device. Gift Credits expire 30 days after you claim them. AI summaries and to-do updates are included for the same 30 days and use no Credits. Previously granted lifetime Credits keep their original terms. No card or automatic billing. New users with a friend’s invite code can also get their first month of Pro for $2, see section 4.',
+        'Plan Credits come in parts. Pro has 2,500 Credits a week, 4 parts in each subscription month. Max 5× and 10× have 25,000 and 50,000 every two weeks, 2 parts a month. Max 25× has 250,000 each month. For both monthly and annual plans, the parts count from the day and time your paid subscription period began (UTC), and the last part of a month lasts until the next month begins. Shorter months use the last day if needed. Credits reset when a part ends. Unused plan Credits do not carry over.',
+        'Members whose Credits already reset monthly, and members who subscribe in an earlier version of the app that shows a monthly allowance, keep that for as long as they renew the same plan and billing cycle without a break, with 10,000 Credits a month on Pro and 60,000 on Max. The parts above apply once they switch plans or billing cycles or resubscribe. After an upgrade, their first month on the new plan is still one allowance for the whole month.',
+        'When you buy a Pro or Max subscription or upgrade to a bigger plan, your account gets one free reset. It is valid for three months. While your plan is active, you choose when to use it, on desktop in Settings > Subscription. You then get back the plan Credits used since your last reset, up to 2,500 on Pro, 25,000 on Max 5×, 50,000 on Max 10× and 125,000 on Max 25×. The dates of your regular resets do not change. Each account gets only one, even if you subscribe or upgrade again, or delete the account and create it again. Renewals, extra Credits and subscriptions without a payment do not bring one. It has no cash value and ends when you delete your account.',
+        'Ask and Chat use Credits based on model and usage. On Auto in desktop 1.0.7 and later, Claude Haiku answers if you have only gift or purchased Credits, Claude Sonnet with Pro and Claude Opus with Max. Stronger models use more Credits per question. AI suggestions are included during the 30-day gift. After that, paid members can opt in to refresh them with plan Credits.',
+        'In desktop 1.0.7 and later, the AI searches the web when a question needs it, unless you turn off Web next to the message box. There is no separate confirmation. Each search with usable sources costs 20 Credits and each web page 5. Long PDFs are charged by actual use. AI use for the answer is charged on top. One question can include up to 5 searches and 5 pages, or 10 of each with Max. Searches without usable sources are charged by actual use. In versions 1.0.2 to 1.0.6, pressing Send with Online on starts a search. You need at least 20 Credits. Each distinct query reported for the final answer costs 20 Credits, including model use. Older versions may ask for confirmation and use the rate shown in the app.',
+        'You can stop Claude while it answers. We charge completed steps and what was used until then. Gemini finishes its answer on the server, so it is charged in full. AI memory, chat titles and summaries of long chats use no Credits and have a monthly processing limit.',
+        'Some answers help nobody: the app was gone before they arrived, the AI stopped halfway, a search found nothing. We carry what those cost, up to one tenth of your plan’s Credits for the same period, and at least 50 a month for an account with purchased Credits only. Past that, they are charged like any other answer.',
+        'On supported versions, insufficient Credits pause the current step without a partial charge. Completed steps stay charged. After a refresh or purchase, you can choose Continue once we verify sufficient Credits. We charge the resumed step only once. You can resume on the same computer for up to 35 days or on iPhone during the current chat session.',
+        'Pro and Max members can buy extra Credits on desktop: 2,000 for $5, 8,000 for $20, 20,000 for $50 or 40,000 for $100. These are one-time purchases. We use gift or plan Credits first. Purchased Credits never expire while your account is open. After your plan ends, you can still spend them on Ask and Chat using the entry model. Used Credits are nonrefundable.',
+        'Daily summaries, weekly reports and to-do checks share a daily limit and a separate processing budget. They use no Credits. New gifts allow up to 2 updates a day for 30 days, Pro up to 6 and Max 5×, 10× and 25× up to 12, 24 and 48. Longer inputs can exhaust the budget sooner. Both limits reset at local midnight. Buying Credits does not raise either limit.',
+        'Earlier gifts and uninterrupted renewals on the same plan and billing cycle keep their original limits for these updates. The new limits apply when you subscribe, resubscribe or change plans or billing cycles.']]],
+      ['4. Payment, automatic renewal and cancelling', [[
+        'Pro costs $20 a month. Max 5×, 10× and 25× cost $100, $200 and $500 a month. Annual plans are prepaid at $204 for Pro and $1,068, $2,136 and $5,340 for Max 5×, 10× and 25×, plus applicable tax. Promo codes are not valid for Max 10× and 25×.',
+        'If you already pay $16.99 a month or $179.88 a year for Pro, you keep that price while your Pro subscription runs without a break, also when you change between monthly and annual. If it ends or you upgrade to Max, the current price applies when you choose Pro again.',
+        'Each account has an invite code, on desktop in Settings, and 60 days to invite up to 5 friends. The 60 days begin when the app first shows them, and the app shows how many are left. A friend counts if they enter the code within those 60 days, even if they pay later. People who have never subscribed can enter a friend’s code within 45 days after signing up. If they start monthly Pro within those 45 days, the first month costs $2. It then renews at $20 a month until canceled.',
+        'When the friend’s first subscription payment goes through, the person who invited them gets one month of monthly Pro at 90% off. That is $2, or $1.70 if they pay the earlier price of $16.99. The next monthly Pro renewal uses it automatically, one reward per renewal. Without monthly Pro, it is for the first month when they start it. Each reward is good for 6 months. After the last one, Pro renews at the regular price, and we email you before that. After 2 friends, they also get 2,000 Credits, once. The Credits are added automatically, can be used without a plan and expire after 60 days. After 5 friends, they also get 50% off one month of monthly Max, once, in any size, good for 6 months.',
+        'The offer for friends and the discounts are for monthly plans only and can’t be combined with promo codes. Rewards can’t be exchanged for cash or given to someone else, and they end when the account is deleted. Each person, computer, email address and payment card can be a new friend only once. If a card has already been used for this offer, we refund the payment in full and end that subscription. Inviting yourself, signing up in bulk or getting rewards by deception ends the offer and any unused rewards. If the friend’s first payment is refunded in full or disputed, an unused reward for it is withdrawn. We may limit how many invitations count in a month, or end the program. Rewards you already have stay good until they expire.',
+        'Your plan renews automatically each month or year until you cancel. We show this before you pay, and payment is handled by Stripe.',
+        'Automatic reload of Credits is off until you turn it on in the desktop app (Settings > Subscription) and agree to what it shows there: the pack, its price, your minimum balance and your monthly limit. The packs then cost 40% less: 2,000 Credits for $3, 8,000 for $12, 20,000 for $30 or 40,000 for $60. While it is on, you authorize us to charge the payment method of your subscription, without asking again, each time your Credits are below your minimum or too few for an answer. We never charge more than your limit in a calendar month (UTC). It goes on until you turn it off in the same place, which you can do at any time. It also ends when you cancel renewal, when your subscription ends, and when a payment fails or is disputed. We email you these terms when you turn it on and remind you once a year. A new price applies only if you agree to it.',
+        'When you upgrade from Pro to Max or to a bigger size of Max, a monthly plan gives you credit for unused paid time. An annual plan gives you credit only for full subscription months that have yet to start. We multiply the annual fee after discounts by the number of those months, divide by 12 and round down to the nearest cent.',
+        'Each month starts on the same day and time (UTC) as your annual term. If a month lacks that date, we use its last day for that month only. If you paid $204 for Pro and upgrade after one day, you get $187 in credit for 11 months.',
+        'You see the amount due before confirming. Any excess stays on your Stripe invoice balance for future bills. No refund goes to your card. Your new month or year starts when you confirm, and the new plan activates once the invoice is paid. Credits used since your last reset count toward your first allowance on the new plan. With Max 10× and 25×, they also count when you change from monthly to annual during a paid month.',
+        'If you switch to Pro or to a smaller size of Max, you keep your current plan through the paid term. The new plan activates after that term ends and its first invoice is paid, even if you change billing cycles. You can undo a scheduled switch before then.',
+        'Cancel any time, online, in the app (Settings > Subscription > Manage subscription) or by writing to us. Your membership then stays on until the end of the paid period, and you are not charged again.',
+        'Deleting your account immediately ends membership and forfeits unused Credits, including purchased Credits. Only on account deletion, we refund full unused months of an annual subscription at $17 per month for Pro ($14.99 at the earlier price) and $89, $178 and $445 for Max 5×, 10× and 25×, up to the unrefunded payment. Monthly plans and partial months are not refunded. Statutory rights are unaffected.',
+        'If the price changes, we tell you at least 30 days before it applies to you, and you can cancel before then.']]],
+      ['5. Recording other people', ['Your screen may show other people’s messages and information. You are responsible for using DeskMemory lawfully, including any rules where you live or work about recording, and for getting consent where it is needed. Pause recording or exclude the relevant app before viewing sensitive information. A site exclusion alone does not block screenshots.']],
+      ['6. AI answers', [['AI answers can be wrong. Check important details against your original records or the cited sources. Links may be unavailable.',
+        'You must be 18 or older to use the AI features. This limit doesn’t apply to recording or local search. Don’t use the AI for anything illegal, to harm someone, or to get it to drop its rules. The policies of the AI services we use (Anthropic and Google) apply to your use as well.',
+        'Questions are checked before they are answered, and one that is plainly out to get around the rules is answered by us instead of the AI. If that keeps happening on an account, AI answers on it are paused for a while: a day, then a week, then a month. Recording, search and your own records keep working.']]],
+      ['7. Fair use', [['Don’t try to get around limits, share an account, resell the service or attack our server.', 'We may suspend accounts that do, after telling you why where we can.']]],
+      ['8. No warranty and limits of liability', ['DeskMemory is provided “as is”. Keep your own backups of anything important. To the extent the law allows, our total liability is limited to what you paid us in the 12 months before the claim.']],
+      ['9. Changes and the law', ['We may update these terms; if a change matters, we tell you in the app first. These terms are governed by the laws of the State of California, USA. Questions: email {mail} or open an issue on {gh}.']],
+    ] },
+  zhs: { back: '← 返回首页', title: '使用条款 · DeskMemory', home: '首页', terms: '隐私政策', h: '使用条款', upd: '最后更新：2026 年 12 月 28 日',
+    box: '录制和本地搜索一直免费。付费套餐按月或按年自动续费，可随时在设置中取消。加购点数只需一次性付款，自动加购要你自己开启。',
+    s: [
+      ['1. 服务内容', ['DeskMemory 记录你屏幕上的内容，加密保存在你的电脑上，方便你搜索。部分可选功能会通过我们的服务器使用 AI，详见{privacy}。']],
+      ['2. 你的账号', ['不注册也能用 DeskMemory。如果注册，请保管好登录方式，账号下发生的事由你负责。一个账号只给一个人用。']],
+      ['3. 套餐和新人礼包', [[
+        '录制、本地搜索、时间线、截图库和每天的时间统计免费。',
+        '新用户累计使用 DeskMemory 满 10 分钟后，可在登录状态下点击礼包按钮，免费领取 1,000 点，领取后 30 天有效。登录前的使用时间也计入进度。每个账号、每台设备限领一次。另享 30 天 AI 整理体验，不消耗点数。到期后未用完的赠送点数失效。此前已领取的永久礼包不受影响。无需绑卡，不自动扣费。有朋友邀请码的新用户，Pro 第一个月还可以只付 2 美元，见第 4 条。',
+        '套餐点数分期发放。Pro 每周 2,500 点，每个订阅月 4 期。Max 5 倍和 10 倍每两周分别为 25,000 点和 50,000 点，每个订阅月 2 期。Max 25 倍每个订阅月 250,000 点。月付和年付均从本期订阅开始的日期和时间（UTC）起算，每月最后一期用到下个订阅月开始时。某月没有对应日期时，仅该月改用月末同一时间。每期结束时重置，未用完的套餐点数不结转。',
+        '原来每月重置点数的会员，以及在写着每月点数的旧版应用里订阅的会员，按原套餐和付费周期连续续费期间仍每月重置，Pro 每月 10,000 点，Max 每月 60,000 点。更换套餐、付费周期或重新订阅后，按上述分期计算。升级后的第一个月仍是整月一份。',
+        '购买 Pro 或 Max 订阅，或升级到更高的套餐时，账号会获赠一次免费重置，有效期三个月。套餐有效期间，你可以自己决定什么时候在桌面版的「设置 → 订阅」里使用。使用后，上次重置以来用掉的套餐点数会补回来，Pro 最多 2,500 点，Max 5 倍、10 倍、25 倍最多 25,000 点、50,000 点、125,000 点。原来的重置日期不变。每个账号只有一次，再次订阅或升级，或删除账号后重新注册，都不会再送。续费、加购点数和没有付款的订阅不赠送。免费重置不能兑换现金，账号删除后失效。',
+        '问 AI 和聊天按模型和用量扣点。桌面版 1.0.7 起，在自动模式下，只有礼包或加购点数时由 Claude Haiku 回答，Pro 由 Claude Sonnet 回答，Max 由 Claude Opus 回答。模型越强，每次提问用的点数越多。礼包的 30 天内，AI 推荐问题不扣点。之后，付费会员可主动开启，用套餐点数刷新推荐。',
+        '桌面版 1.0.7 起，除非你关闭输入框旁的「联网」，AI 会在需要时自动上网搜索，不再单独确认。每次有可用来源的搜索收取 20 点，打开一个网页收取 5 点，较长的 PDF 按实际用量收取，AI 回答的用量另计。一个问题最多搜索 5 次、打开 5 个网页，Max 各 10 次。没有可用来源的搜索按实际用量扣点。在 1.0.2 至 1.0.6 版中，开启 Online 后点击「发送」即开始搜索，至少需要 20 点，最终结果中的每个不同搜索词收取 20 点，含模型用量。更早的版本可能要求确认，按应用内显示的费率计费。',
+        'Claude 回答时可以随时停止，只扣已完成的步骤和停下之前已经用掉的部分。Gemini 会在服务器上把回答写完，所以按完整回答扣点。AI 记忆、对话标题和长对话摘要不扣点，每月有处理上限。',
+        '有些回答没人用上：应用在回答到达前就关了、AI 中途停下、搜索什么也没找到。这些的成本由我们承担，上限是同一周期套餐点数的一成，只有加购点数的账号每月至少 50 点。超过以后，和普通回答一样扣点。',
+        '在支持暂停的版本中，点数不足时会暂停当前步骤，不会部分扣点。已完成步骤的扣点保留。点数重置或加购到账后，系统核实余额足够时，你可以点击「继续」。恢复的步骤只扣一次点。在原电脑上，恢复期限最长为 35 天。iPhone 上只能在本次聊天期间恢复。',
+        'Pro 和 Max 会员可以在桌面端一次性加购 2,000 点（5 美元）、8,000 点（20 美元）、20,000 点（50 美元）或 40,000 点（100 美元），不自动续费。优先使用赠送或套餐点数。账号保留期间，加购点数不会过期。套餐到期后，仍可用加购点数通过基础模型提问和聊天。用掉的部分不退款。',
+        'AI 自动整理不扣点。每日小结、周报和待办检查共享每天的整理次数和独立的处理预算。新礼包在 30 天内每天最多整理 2 次，Pro 每天最多 6 次，Max 5 倍、10 倍、25 倍每天最多 12、24、48 次。内容较长时可能先用完预算。两项额度均在当地零点重置，加购点数不会增加整理额度。',
+        '此前已领取的礼包和按原套餐、原付费周期连续续费的会员，保留原整理额度。新订阅、重新订阅或更换套餐、付费周期后，适用新额度。']]],
+      ['4. 付款、自动续费和取消', [[
+        'Pro 每月 20 美元。Max 5 倍、10 倍、25 倍每月分别为 100、200、500 美元。年付预收全年费用，Pro 为 204 美元，Max 5 倍、10 倍、25 倍分别为 1,068、2,136、5,340 美元，另加适用税费。优惠码不适用于 Max 10 倍和 25 倍。',
+        '原来以每月 16.99 美元或每年 179.88 美元订阅 Pro 的会员，Pro 订阅不中断期间保留原价，月付和年付互换时也一样。订阅结束或升级到 Max 之后，再选 Pro 时按当时的价格。',
+        '每个账号有一个邀请码，在桌面版的「设置」里查看，有 60 天可以邀请朋友，最多 5 位。60 天从 app 第一次显示倒计时那天算起，app 里会显示还剩几天。朋友在这 60 天内填好邀请码就算，之后再付款也可以。从没订阅过的新用户，可以在注册后 45 天内填写朋友的邀请码。在这 45 天内开始 Pro 月付，第一个月 2 美元，之后每月自动续费 20 美元，直到取消。',
+        '朋友的第一笔订阅付款成功后，邀请人得到一个月一折的 Pro 月付，也就是 2 美元，按 16.99 美元原价续费的会员是 1.70 美元。下一次 Pro 月付续费时自动使用，每次续费用一个。没有 Pro 月付的，用在开始 Pro 月付的第一个月。每个奖励 6 个月内有效。用完后按原价续费，我们会提前发邮件告诉你。成功邀请 2 位后，再送一次 2,000 点。点数自动到账，没有订阅也能用，60 天后未用完的失效。成功邀请 5 位后，再送一次 Max 月付五折，任选一档，一个月，6 个月内有效。',
+        '朋友的首月优惠和奖励里的折扣只用于月付，不能和优惠码一起用。奖励不能兑换现金或转给别人，账号删除后失效。每个人、每台电脑、每个邮箱、每张付款卡只能作为新朋友享受一次。同一张卡再次用于这个优惠时，我们会全额退款并结束那次订阅。邀请自己、批量注册或用欺骗的方式领取奖励的，取消优惠和未用的奖励。朋友的第一笔付款全额退款或有争议时，收回对应的未用奖励。我们可能限制每个月的邀请名额，或结束活动。已经得到的奖励在有效期内仍然可以用。',
+        '订阅按所选周期每月或每年自动续费，直到你取消。付款前我们会明确告诉你这一点，付款由 Stripe 处理。',
+        '自动加购点数默认关闭。你在桌面应用里（设置 → 订阅）开启，并同意当时显示的内容后才生效：每次买哪种点数包、价格、最低余额和每月上限。自动加购时，点数包享六折：2,000 点 3 美元、8,000 点 12 美元、20,000 点 30 美元、40,000 点 60 美元。开启期间，每当点数低于最低余额，或不够完成一个回答，你授权我们直接从订阅使用的付款方式扣款，不再逐次询问。每个自然月（UTC）的扣款不会超过你设的上限。它会一直有效，直到你在同一处关闭，你可以随时关闭。取消续费、订阅结束、扣款失败或付款有争议时，也会自动关闭。开启时，我们会把这些内容发到你的邮箱，之后每年提醒一次。价格变动后，要你重新同意才会继续扣款。',
+        '从 Pro 升级到 Max，或升级到更高一档的 Max 时，月付按剩余已付费时间抵扣。年付只抵扣尚未开始的完整订阅月，当前月不抵扣。抵扣额为折后年费 × 剩余完整月数 ÷ 12，向下取整到美分。',
+        '每个订阅月按本期年付开始时的日期和时刻（UTC）起算。某月没有对应日期时，仅该月改用月末同一时刻。以 Pro 年费 204 美元为例，使用一天后升级可抵扣 11 个月，共 187 美元。',
+        '确认前可查看本次应付金额。多出的抵扣额留在 Stripe 账单余额中，用于抵扣后续账单，不退回银行卡。新账期从确认时起算一个月或一年，账单付清后立即开通新套餐。上次重置后已用的点数计入新套餐的第一期额度。Max 10 倍和 25 倍在当月付费期内由月付改为年付时，已用的点数同样计入。',
+        '预约转为 Pro 或更低一档的 Max 后，现有套餐保留至当前付费期结束。届时新套餐的首张账单付清后开通，月付和年付均适用。生效前可撤销预约。',
+        '可以随时在线取消：在 app 里（设置 → 订阅 → 管理订阅），或者写信给我们。取消后会员可用到已付费的周期结束，之后不会再扣费。',
+        '删除账号会立即结束会员并清除剩余点数（含加购点数）。仅在删号时，年付退还剩余完整月份的费用，Pro 每月 17 美元（原价会员 14.99 美元），Max 5 倍、10 倍、25 倍每月 89、178、445 美元，最多退还尚未退回的实付金额。月付和已开始的月份不退款，法律另有规定的除外。',
+        '如果价格变化，我们会至少提前 30 天告诉你，你可以在那之前取消。']]],
+      ['5. 录到别人的内容', ['你的屏幕上可能有别人的消息和信息。你要负责合法使用 DeskMemory，包括遵守你所在地或工作单位关于录制的规定，需要时取得对方同意。查看敏感信息前请暂停录制或排除相关应用。单独排除网站无法阻止截图。']],
+      ['6. AI 的回答', [['AI 的回答可能会错。请对照原始记录或引用来源核实重要信息。有些回答可能没有可用链接。',
+        'AI 功能需要年满 18 岁，录制和本地搜索不受此限。请不要拿 AI 做违法的事、伤害他人，或者设法让它不守自己的规则。我们所用 AI 服务（Anthropic 和 Google）的政策同样适用于你的使用。',
+        '提问会先经过检查，明显想绕开规则的问题由我们自己回答，不发给 AI。同一个账号反复出现时，这个账号的 AI 回答会暂停一段时间：先 1 天，再 7 天，之后 30 天。录制、搜索和你自己的记录照常。']]],
+      ['7. 合理使用', [['不要绕过限制、共用账号、转卖服务或攻击我们的服务器。', '这样做的账号可能会被暂停，能说明原因时我们会告诉你。']]],
+      ['8. 免责和责任上限', ['DeskMemory 按“现状”提供。重要的东西请自己另外备份。在法律允许的范围内，我们的总责任以你在索赔前 12 个月里付给我们的金额为上限。']],
+      ['9. 条款变更和适用法律', ['我们可能会更新这些条款；重要的变化会先在 app 里告诉你。本条款适用美国加利福尼亚州法律。有问题请发邮件到 {mail}，或在 {gh} 上提 issue。']],
+    ] },
+  zht: { back: '← 返回首頁', title: '使用條款 · DeskMemory', home: '首頁', terms: '隱私權政策', h: '使用條款', upd: '最後更新：2026 年 12 月 28 日',
+    box: '錄製和本機搜尋一直免費。付費方案按月或按年自動續訂，可隨時在設定中取消。加購點數只需一次性付款，自動加購要你自己開啟。',
+    s: [
+      ['1. 服務內容', ['DeskMemory 記錄你螢幕上的內容，加密保存在你的電腦上，方便你搜尋。部分選用功能會透過我們的伺服器使用 AI，詳見{privacy}。']],
+      ['2. 你的帳號', ['不註冊也能用 DeskMemory。如果註冊，請保管好登入方式，帳號下發生的事由你負責。一個帳號只給一個人用。']],
+      ['3. 方案和新人禮包', [[
+        '錄製、本機搜尋、時間軸、截圖庫和每天的時間統計免費。',
+        '新用戶累計使用 DeskMemory 滿 10 分鐘後，可在登入狀態下點選禮包按鈕，免費領取 1,000 點，領取後 30 天有效。登入前的使用時間也計入進度。每個帳號、每台裝置限領一次。另享 30 天 AI 整理體驗，不消耗點數。到期後未用完的贈送點數失效。先前已領取的永久禮包不受影響。無需綁卡，不自動扣費。有朋友邀請碼的新使用者，Pro 第一個月還可以只付 2 美元，見第 4 條。',
+        '方案點數分期發放。Pro 每週 2,500 點，每個訂閱月 4 期。Max 5 倍和 10 倍每兩週分別為 25,000 點和 50,000 點，每個訂閱月 2 期。Max 25 倍每個訂閱月 250,000 點。月付和年付均從本期訂閱開始的日期和時間（UTC）起算，每月最後一期用到下個訂閱月開始時。某月沒有對應日期時，僅該月改用月底同一時間。每期結束時重設，未用完的方案點數不累計。',
+        '原本每月重設點數的會員，以及在寫著每月點數的舊版應用程式裡訂閱的會員，依原方案和付款週期連續續訂期間仍每月重設，Pro 每月 10,000 點，Max 每月 60,000 點。變更方案、付款週期或重新訂閱後，按上述分期計算。升級後的第一個月仍是整月一份。',
+        '購買 Pro 或 Max 訂閱，或升級到更高的方案時，帳號會獲贈一次免費重設，有效期三個月。方案有效期間，你可以自己決定什麼時候在桌面版的「設定 → 訂閱」裡使用。使用後，上次重設以來用掉的方案點數會補回來，Pro 最多 2,500 點，Max 5 倍、10 倍、25 倍最多 25,000 點、50,000 點、125,000 點。原來的重設日期不變。每個帳號只有一次，再次訂閱或升級，或刪除帳號後重新註冊，都不會再送。續訂、加購點數和沒有付款的訂閱不贈送。免費重設不能兌換現金，帳號刪除後失效。',
+        '問 AI 和聊天依模型和用量扣點。桌面版 1.0.7 起，在自動模式下，只有禮包或加購點數時由 Claude Haiku 回答，Pro 由 Claude Sonnet 回答，Max 由 Claude Opus 回答。模型越強，每次提問用的點數越多。禮包的 30 天內，AI 推薦問題不扣點。之後，付費會員可自行開啟，用方案點數更新推薦。',
+        '桌面版 1.0.7 起，除非你關閉輸入框旁的「聯網」，AI 會在需要時自動上網搜尋，不再另行確認。每次有可用來源的搜尋收取 20 點，開啟一個網頁收取 5 點，較長的 PDF 依實際用量收取，AI 回答的用量另計。一個問題最多搜尋 5 次、開啟 5 個網頁，Max 各 10 次。沒有可用來源的搜尋依實際用量扣點。在 1.0.2 至 1.0.6 版中，開啟 Online 後點選「傳送」即開始搜尋，至少需要 20 點，最終結果中的每個不同搜尋詞收取 20 點，含模型用量。更早的版本可能要求確認，依應用程式內顯示的費率計費。',
+        'Claude 回答時可以隨時停止，只扣已完成的步驟和停下之前已經用掉的部分。Gemini 會在伺服器上把回答寫完，所以依完整回答扣點。AI 記憶、對話標題和長對話摘要不扣點，每月有處理上限。',
+        '有些回答沒人用上：應用程式在回答送達前就關了、AI 中途停下、搜尋什麼也沒找到。這些的成本由我們承擔，上限是同一週期方案點數的一成，只有加購點數的帳號每月至少 50 點。超過以後，和一般回答一樣扣點。',
+        '在支援暫停的版本中，點數不足時會暫停目前步驟，不會部分扣點。已完成步驟的扣點保留。點數重設或加購到帳後，系統確認餘額足夠時，你可以點選「繼續」。恢復的步驟只扣一次點。在原電腦上，恢復期限最長為 35 天。iPhone 上只能在本次聊天期間恢復。',
+        'Pro 和 Max 會員可以在桌面版一次性加購 2,000 點（5 美元）、8,000 點（20 美元）、20,000 點（50 美元）或 40,000 點（100 美元），不會自動續訂。優先使用贈送或方案點數。帳號保留期間，加購點數不會過期。方案到期後，仍可用加購點數透過基礎模型提問和聊天。用掉的部分不退款。',
+        'AI 自動整理不扣點。每日小結、週報和待辦檢查共用每天的整理次數和獨立的處理預算。新禮包在 30 天內每天最多整理 2 次，Pro 每天最多 6 次，Max 5 倍、10 倍、25 倍每天最多 12、24、48 次。內容較長時可能先用完預算。兩項額度均於當地午夜重設，加購點數不會增加整理額度。',
+        '先前已領取的禮包和按原方案、原付款週期連續續訂的會員，保留原整理額度。新訂閱、重新訂閱或變更方案、付款週期後，適用新額度。']]],
+      ['4. 付款、自動續訂和取消', [[
+        'Pro 每月 20 美元。Max 5 倍、10 倍、25 倍每月分別為 100、200、500 美元。年付預收全年費用，Pro 為 204 美元，Max 5 倍、10 倍、25 倍分別為 1,068、2,136、5,340 美元，另加適用稅費。優惠碼不適用於 Max 10 倍和 25 倍。',
+        '原本以每月 16.99 美元或每年 179.88 美元訂閱 Pro 的會員，Pro 訂閱不中斷期間保留原價，月付和年付互換時也一樣。訂閱結束或升級到 Max 之後，再選 Pro 時依當時的價格。',
+        '每個帳號有一個邀請碼，在桌面版的「設定」裡查看，有 60 天可以邀請朋友，最多 5 位。60 天從 app 第一次顯示倒數計時那天算起，app 裡會顯示還剩幾天。朋友在這 60 天內填好邀請碼就算，之後再付款也可以。從沒訂閱過的新使用者，可以在註冊後 45 天內填寫朋友的邀請碼。在這 45 天內開始 Pro 月付，第一個月 2 美元，之後每月自動續訂 20 美元，直到取消。',
+        '朋友的第一筆訂閱付款成功後，邀請人得到一個月一折的 Pro 月付，也就是 2 美元，按 16.99 美元原價續訂的會員是 1.70 美元。下一次 Pro 月付續訂時自動使用，每次續訂用一個。沒有 Pro 月付的，用在開始 Pro 月付的第一個月。每個獎勵 6 個月內有效。用完後按原價續訂，我們會提前寄信告訴你。成功邀請 2 位後，再送一次 2,000 點。點數自動入帳，沒有訂閱也能用，60 天後未用完的失效。成功邀請 5 位後，再送一次 Max 月付五折，任選一檔，一個月，6 個月內有效。',
+        '朋友的首月優惠和獎勵裡的折扣只用於月付，不能和優惠碼一起用。獎勵不能兌換現金或轉給別人，帳號刪除後失效。每個人、每台電腦、每個信箱、每張付款卡只能作為新朋友享受一次。同一張卡再次用於這個優惠時，我們會全額退款並結束那次訂閱。邀請自己、批量註冊或用欺騙的方式領取獎勵的，取消優惠和未用的獎勵。朋友的第一筆付款全額退款或有爭議時，收回對應的未用獎勵。我們可能限制每個月的邀請名額，或結束活動。已經得到的獎勵在有效期內仍然可以用。',
+        '訂閱按所選週期每月或每年自動續訂，直到你取消。付款前我們會明確告訴你這一點，付款由 Stripe 處理。',
+        '自動加購點數預設關閉。你在桌面版裡（設定 → 訂閱）開啟，並同意當時顯示的內容後才生效：每次買哪種點數包、價格、最低餘額和每月上限。自動加購時，點數包享六折：2,000 點 3 美元、8,000 點 12 美元、20,000 點 30 美元、40,000 點 60 美元。開啟期間，每當點數低於最低餘額，或不夠完成一個回答，你授權我們直接從訂閱使用的付款方式扣款，不再逐次詢問。每個自然月（UTC）的扣款不會超過你設的上限。它會一直有效，直到你在同一處關閉，你可以隨時關閉。取消續訂、訂閱結束、扣款失敗或付款有爭議時，也會自動關閉。開啟時，我們會把這些內容寄到你的信箱，之後每年提醒一次。價格變動後，要你重新同意才會繼續扣款。',
+        '從 Pro 升級到 Max，或升級到更大規格的 Max 時，月付按剩餘已付費時間折抵。年付只折抵尚未開始的完整訂閱月，當月不折抵。折抵金額為折扣後的年費 × 剩餘完整月數 ÷ 12，無條件捨去不足一美分的部分。',
+        '每個訂閱月按本期年付方案開始時的日期和時間（UTC）起算。某月沒有對應日期時，僅該月改用月底同一時間。以 Pro 年費 204 美元為例，使用一天後升級可折抵 11 個月，共 187 美元。',
+        '確認前可查看本次應付金額。多出的折抵金額會保留在 Stripe 帳單餘額中，用於折抵後續帳單，不會退回付款卡。新帳期從確認時起算一個月或一年，帳單付清後立即開通新方案。上次重設後已用的點數計入新方案的第一期額度。Max 10 倍和 25 倍在當月付費期內由月付改為年付時，已用的點數同樣計入。',
+        '預約轉為 Pro 或較小規格的 Max 後，現有方案保留至目前付費期結束。屆時新方案的首張帳單付清後開通，月付和年付均適用。生效前可撤銷預約。',
+        '可以隨時線上取消：在 app 裡（設定 → 訂閱 → 管理訂閱），或者寫信給我們。取消後會員可用到已付費的週期結束，之後不會再扣款。',
+        '刪除帳號會立即結束會員資格並清除剩餘點數（含加購點數）。僅在刪除帳號時，年付退還剩餘完整月份的費用，Pro 每月 17 美元（原價會員 14.99 美元），Max 5 倍、10 倍、25 倍每月 89、178、445 美元，最多退還尚未退回的實付金額。月付和已開始的月份不退款，法律另有規定的除外。',
+        '如果價格變動，我們會至少提前 30 天告訴你，你可以在那之前取消。']]],
+      ['5. 錄到別人的內容', ['你的螢幕上可能有別人的訊息和資訊。你要負責合法使用 DeskMemory，包括遵守你所在地或工作單位關於錄製的規定，需要時取得對方同意。查看敏感資訊前請暫停錄製或排除相關應用程式。單獨排除網站無法阻止截圖。']],
+      ['6. AI 的回答', [['AI 的回答可能會錯。請對照原始紀錄或引用來源核實重要資訊。有些回答可能沒有可用連結。',
+        'AI 功能需要年滿 18 歲，錄製和本機搜尋不受此限。請不要拿 AI 做違法的事、傷害他人，或者設法讓它不守自己的規則。我們所用 AI 服務（Anthropic 和 Google）的政策同樣適用於你的使用。',
+        '提問會先經過檢查，明顯想繞開規則的問題由我們自己回答，不會送給 AI。同一個帳號反覆出現時，這個帳號的 AI 回覆會暫停一段時間：先 1 天，再 7 天，之後 30 天。錄製、搜尋和你自己的紀錄照常。']]],
+      ['7. 合理使用', [['不要繞過限制、共用帳號、轉售服務或攻擊我們的伺服器。', '這樣做的帳號可能會被暫停，能說明原因時我們會告訴你。']]],
+      ['8. 免責和責任上限', ['DeskMemory 按「現狀」提供。重要的東西請自己另外備份。在法律允許的範圍內，我們的總責任以你在求償前 12 個月裡付給我們的金額為上限。']],
+      ['9. 條款變更和準據法', ['我們可能會更新這些條款；重要的變化會先在 app 裡告訴你。本條款適用美國加州法律。有問題請寄信到 {mail}，或在 {gh} 上開 issue。']],
+    ] },
+};
+const esc = DM.esc, C = window.DM_CONFIG;
+const link = (x) => esc(x).replace('{gh}', `<a href="${esc(C.github)}/issues" rel="noopener">GitHub</a>`)
+  .replace('{mail}', `<a href="mailto:${esc(C.support)}">${esc(C.support)}</a>`)
+  .replace('{privacy}', `<a href="privacy.html">${document.documentElement.dataset.lang === 'en' ? 'privacy policy' : document.documentElement.dataset.lang === 'zht' ? '隱私權政策' : '隐私政策'}</a>`);
+const para = (x) => Array.isArray(x) ? `<ul>${x.map(li => `<li>${esc(li)}</li>`).join('')}</ul>` : `<p>${link(x)}</p>`;
+DM.start(T, (t) => {
+  document.getElementById('doc').innerHTML = `<a class="back" href="./">${esc(t.back)}</a><h1>${esc(t.h)}</h1><p class="upd">${esc(t.upd)}</p>
+    <div class="box"><p>${esc(t.box)}</p></div>
+    ${t.s.map(([h, body]) => `<h2>${esc(h)}</h2>${body.map(para).join('')}`).join('')}`;
+});
+</script>
+</body>
+</html>
