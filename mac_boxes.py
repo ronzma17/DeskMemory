@@ -20,8 +20,8 @@ click = lambda what: f"(() => {{ document.querySelector('{what}').click(); retur
 
 OWN = r'''
 import json, subprocess, sys, time
-from AppKit import NSApplication, NSApplicationActivationPolicyRegular, NSBackingStoreBuffered, NSStatusWindowLevel, NSWindow
-from Foundation import NSDate, NSMakeRect, NSRunLoop, NSURL, NSURLRequest
+from AppKit import NSApplication, NSApplicationActivationPolicyRegular, NSBackingStoreBuffered, NSEventMaskAny, NSStatusWindowLevel, NSWindow
+from Foundation import NSDate, NSDefaultRunLoopMode, NSMakeRect, NSURL, NSURLRequest
 from WebKit import WKWebView, WKWebViewConfiguration
 url, steps, folder = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
 app = NSApplication.sharedApplication()
@@ -33,10 +33,13 @@ win.setLevel_(NSStatusWindowLevel)        # above the app's own window: a page t
 win.makeKeyAndOrderFront_(None)
 win.orderFrontRegardless()
 app.activateIgnoringOtherApps_(True)
+app.finishLaunching()
 def spin(seconds):
     until = time.monotonic() + seconds
-    while time.monotonic() < until:
-        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(.05))
+    while time.monotonic() < until:       # like an app: this is how it hears that its window can be seen
+        event = app.nextEventMatchingMask_untilDate_inMode_dequeue_(NSEventMaskAny, NSDate.dateWithTimeIntervalSinceNow_(.05), NSDefaultRunLoopMode, True)
+        if event:
+            app.sendEvent_(event)
 def js(code):
     got = []
     view.evaluateJavaScript_completionHandler_(code, lambda value, error: got.append((value, error)))
@@ -46,6 +49,7 @@ def js(code):
     return got[0] if got else (None, "no answer")
 view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(url)))
 spin(7)
+print('   the window is active:', bool(win.isKeyWindow()), '| can be seen:', bool(win.occlusionState() & 2), flush=True)
 for name, code, rest in steps:
     value, error = js(code)
     spin(rest)
