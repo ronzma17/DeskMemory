@@ -1,7 +1,7 @@
 """Try the finished packages of one release on this computer. Only on GitHub's disposable computers.
 
 VERSION  the release to try          OLD   public versions to update from, with commas
-PART     which share of the checks   ONLY  only these checks, or "photos" for the pictures in the log as well
+PART     which share of the checks   ONLY  only these checks, "mac" or "windows", "photos" for the pictures in the log as well
 """
 import faulthandler
 import os
@@ -31,9 +31,9 @@ SHARES = {
 
 
 def main():
-    only = [x for x in ONLY if x != "photos"]
+    only = [x for x in ONLY if x not in ("photos", "mac", "windows")]
     stories = [s for s in SHARES[PART] if not only or s.split()[0] in only]
-    if not stories:
+    if not stories or ("windows" if MAC else "mac") in ONLY:
         return say("nothing to do on this computer")
     if MAC and not (FILES / NEW / f"DeskMemory-{NEW}-macos-arm64.dmg").exists():
         return say("the Mac package isn't in this release yet")
