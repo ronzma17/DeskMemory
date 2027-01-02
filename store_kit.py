@@ -208,6 +208,7 @@ def new():
     wait(kit.address(), 3) or open_it()
     for q in kit.programs():                                               # who started whom, and how
         say("   runs:", q.pid, "started by", q.ppid(), q.cmdline(), q.username(), sorted({c.laddr.port for c in q.net_connections("tcp4") if c.status == "LISTEN"}))
+    inside()
     say("   our windows:", store_microphone.windows(kit), "| in front:", kit.front())
     check("a click on the window brings it to the front", bool(store_microphone.front(kit)))
     kit.extra("")
@@ -220,6 +221,40 @@ def new():
     if check("then the website's version opens", bool(url) and whose() == ["website"], whose()):
         check("with the same records", kit.NOTE in json.dumps(kit.call(url, "/api/notes"), ensure_ascii=False))
         check("and starts no others", not any(SITE_DATA.glob("*.db")))
+
+
+LOOK = """
+import ctypes, os, sys
+import psutil
+def tell(what, ask):
+    try: print("  ", what, ask(), flush=True)
+    except Exception as e: print("  ", what, type(e).__name__, str(e)[:200], flush=True)
+window, tray = map(int, sys.argv[1:3])
+length, name = ctypes.c_uint32(300), ctypes.create_unicode_buffer(300)
+print("   inside the package:", ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), name) == 0, name.value, flush=True)
+for who, pid in (("window", window), ("tray", tray)):
+    p = psutil.Process(pid)
+    for what in ("ppid", "username", "exe", "cmdline", "create_time", "is_running"):
+        tell(f"{who} {what}", getattr(p, what))
+    tell(f"{who} listens", lambda: [(c.laddr, c.status) for c in p.net_connections(kind="tcp4") if c.status == "LISTEN"])
+"""
+
+
+def inside():
+    """What a program of this package can find out about the app's own two programs."""
+    two = {("window" if q.cmdline()[1:] == ["window"] else "tray"): q.pid for q in kit.programs()}
+    look, out = kit.WORK / "look.py", kit.WORK / "look.txt"
+    look.write_text(LOOK, "utf-8")
+    run = kit.WORK / "look.cmd"
+    run.write_text(f'@"{sys.executable}" -X utf8 "{look}" {two.get("window", 0)} {two.get("tray", 0)} > "{out}" 2>&1\n', "utf-8")
+    subprocess.run(["reg", "add", r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock", "/v", "AllowDevelopmentWithoutDevLicense", "/t", "REG_DWORD", "/d", "1", "/f"],
+                   capture_output=True)
+    try:
+        ps(f"Invoke-CommandInDesktopPackage -PackageFamilyName '{family()}' -AppId DeskMemory -Command '{run}'", 60)
+        wait(lambda: out.exists() and "tray listens" in out.read_text("utf-8", "replace"), 20)
+        say(out.read_text("utf-8", "replace") if out.exists() else "   it said nothing")
+    except Exception as e:
+        say("   the look from inside did not work:", str(e)[-500:])
 
 
 def beside():

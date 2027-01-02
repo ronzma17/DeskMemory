@@ -174,7 +174,10 @@ def front(kit):
 
 
 def ask(kit, url, **more):
-    return kit.call(url, "/api/brainy", {"op": "studio_speech", **more})
+    try:
+        return kit.call(url, "/api/brainy", {"op": "studio_speech", **more})
+    except OSError as e:
+        return {"ok": False, "error": f"no answer: {type(e).__name__}"}
 
 
 def listens(kit, url, seconds=20):
@@ -204,6 +207,24 @@ STATE = """() => JSON.stringify([document.querySelector('#brVoiceStatus')?.textC
     document.querySelector('#brVoiceHint')?.innerText || '', document.querySelector('#modal.on')?.innerText.slice(0, 300) || '', document.hasFocus()])"""
 
 
+def asked(kit):
+    """Windows' own question about the microphone is on the screen."""
+    return "microphone" in kit.front()[1].lower()
+
+
+def yes(kit, name):
+    """A person reads the question and presses Yes."""
+    import win32api
+    for _ in range(3):
+        if not asked(kit):
+            return True
+        say("   Windows asks:", kit.front()[1])
+        kit.press_mouse(round(win32api.GetSystemMetrics(0) * .405), round(win32api.GetSystemMetrics(1) * .537))
+        time.sleep(1.5)
+    small(f"{name}-question-stays")
+    return not asked(kit)
+
+
 def button(kit, p, name):
     """A person holds the button with the mouse, says the sentence and lets go."""
     import win32api
@@ -211,6 +232,9 @@ def button(kit, p, name):
     kit.no_popup(p)
     p.evaluate("() => { if (me) me.gift_fresh = false; }")
     ours = front(kit)
+    if ours:                                                               # a small screen: the button must not be behind the taskbar
+        win32gui.SetWindowPos(ours, 0, 0, 0, 0, 0, 5)
+        p.wait_for_timeout(500)
     p.click("#nChats")
     p.wait_for_timeout(900)
     if not p.query_selector("#brMic"):
@@ -265,6 +289,8 @@ def tried(kit, url, name, must=True):
         say("   the page speaks", p.evaluate("() => LANG"))
         two = right(button(kit, p, name))
         if not two:
+            questions = asked(kit)
+            say("   Windows asked first:", questions, "| answered with Yes:", yes(kit, name) if questions else "")
             two = right(button(kit, p, name + "-again"))
     one = False
     for _ in range(2):
