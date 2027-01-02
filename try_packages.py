@@ -32,8 +32,8 @@ if {"boxes", "notices"} & set(ONLY):                         # one box and one b
     SHARES = {"windows-1": [], "windows-2": [], "windows-3": ["notices"], "mac-1": ["boxes"]}
 if "store" in ONLY:                                          # the package for the Microsoft Store, and nothing else
     STORE = {"windows-1": ["update", "certify"], "windows-2": ["new", "switch"], "windows-3": ["beside", "microphone"]}
-    picked = [x for part in STORE.values() for x in part if x in ONLY] or [x for part in STORE.values() for x in part if x != "switch"]
-    SHARES = {part: [f"store {x}" for x in STORE.get(part, ()) if x in picked] for part in SHARES}
+    picked = [x for part in STORE.values() for x in part if x in ONLY]
+    SHARES = {part: [f"store {x}" for x in STORE.get(part, ()) if not picked or x in picked] for part in SHARES}
 
 
 def main():
