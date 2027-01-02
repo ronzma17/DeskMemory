@@ -1,0 +1,62 @@
+name: Try a release
+run-name: Try ${{ inputs.version }} on clean computers
+
+# Takes the finished packages of one release of this repository (a draft is fine), installs them on clean computers,
+# opens them, and updates older public versions to them. It publishes nothing and changes nothing.
+# The steps are scripts in the branch release-check.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to try, for example 1.1.0
+        required: true
+      old:
+        description: Public versions to update from, with commas
+        default: "1.0.12"
+      only:
+        description: Only these checks (empty = all of them)
+        default: ""
+
+permissions:
+  contents: write # a draft release can only be read with write permission
+
+jobs:
+  try:
+    name: ${{ matrix.part }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: windows-1, system: windows-latest }
+          - { part: windows-2, system: windows-latest }
+          - { part: windows-3, system: windows-latest }
+          - { part: mac-1, system: macos-latest }
+    env:
+      PYTHONUTF8: "1"
+      VERSION: ${{ inputs.version }}
+      OLD: ${{ inputs.old }}
+      ONLY: ${{ inputs.only }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release-check
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python get_packages.py
+      - name: Install them, open them, update to them
+        run: python try_packages.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.part }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14
