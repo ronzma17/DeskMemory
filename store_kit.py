@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 import psutil
 
 import store_microphone
+import store_switch
 import windows_kit as kit
 from common import FILES, NEW, OLD, check, say, wait
 
@@ -300,4 +301,9 @@ def microphone():
     store_microphone.run(kit, sys.modules[__name__])
 
 
-STORIES = {f.__name__: f for f in (update, new, beside, certify, microphone)}
+def switch():
+    """Can braini switch to another window in the Store's version?"""
+    store_switch.run(kit, sys.modules[__name__])
+
+
+STORIES = {f.__name__: f for f in (update, new, beside, certify, microphone, switch)}
