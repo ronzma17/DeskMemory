@@ -24,6 +24,7 @@ import win32process
 from PIL import ImageGrab
 
 import stand_in
+from speech_pack import speech_pack
 from common import FILES, NEW, Quiet, check, new_things, picture_file, say, show_picture, wait
 
 LOCAL, USER = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["USERPROFILE"])
@@ -631,19 +632,26 @@ def pages(_):
         check("no error on any page", not wrong, wrong)
 
 
-def extra(_):
-    """What is new in this release, in the window that "pages" left open."""
+def extra(when):
+    """What is new in this release, in the window that the story before left open. "later" is after the update, with recording on."""
     from playwright.sync_api import sync_playwright
     story = new_things()
     if not story:
         return
     quiet, url = Quiet("new-things"), wait(address(), 3) or start()
-    story.run(lambda path, body=None: call(url, path, body), DOWNLOADS, quiet.check, quiet.say)
+
+    def ask(path, body=None):
+        return call(url, path, body)
+    if not when:
+        story.run(ask, DOWNLOADS, quiet.check, quiet.say)
     with sync_playwright() as pw:
         p = page(pw)
         ready(p)
         no_popup(p)
-        story.look(p, lambda path, body=None: call(url, path, body), shot, quiet.check, no_popup, quiet.say)
+        if when:
+            story.later(p, ask, shot, quiet.check, quiet.say, wait)
+        else:
+            story.look(p, ask, shot, quiet.check, no_popup, quiet.say)
 
 
 def inside(old):
@@ -818,7 +826,7 @@ def remove(_):
 
 
 # ---- this machine ----------------------------------------------------------------------------------
-GOES_ON = ("pages", "extra", "again", "silent", "older", "remove")                     # with what the story before left there
+GOES_ON = ("pages", "extra", "speech_pack", "again", "silent", "older", "remove")                     # with what the story before left there
 
 
 def clean():
