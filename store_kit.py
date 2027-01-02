@@ -12,25 +12,14 @@ from xml.etree import ElementTree
 
 import psutil
 
-import common
+import store_microphone
 import windows_kit as kit
-from common import FILES, NEW, OLD, Quiet, check, new_things, say, wait
+from common import FILES, NEW, OLD, check, say, wait
 
 ID, NAME, PUBLISHER = "9ND8D8X546VZ", "DeskMemory.DeskMemoryApp", "CN=04F735E6-B53B-4141-B4A9-065E1B2DFE8D"
 SITE_DATA, STORE_DATA = kit.DATA, kit.USER / "DeskMemory Data" / "DeskMemory"      # where the website's version keeps its records, and the Store's
 KITS = Path("C:/Program Files (x86)/Windows Kits/10")
 thumb = ""
-# Whoever asks for these checks has another key for the pictures of a draft.
-common.LOCK = b"""-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxxaBduKp7foJfK1o25d0
-7WM+KZEQs9MEzjlNP3a3I1cdIYxkFRsSn8STMozAzGvqcjOy9czys/F3cIwJJGSc
-KKSW+W1kM5h1L0DAQznWX3YxOzKqRkZ7EEe9+CDlyoTTshUx6vANrleccHhJwOUH
-SSVcsy9qyqggodktRBARRJuQM1DUU2uYIESo5yqyskP1lj1nZ/PNTPS5xrwtlEhu
-3CnGpsa/LMr/rYAivK40YHwV5HXpwC/eSN8RzwFM8J+JUUL3biwQCTjo/s4z1tlY
-+eJAPJmqq3w79Ea5bHuUNJ5HM1SWMVjCZU5UOtJ29B2sNHsrDZV8r4mbDlycIlqS
-0wIDAQAB
------END PUBLIC KEY-----
-"""
 
 
 def ps(script, seconds=300):
@@ -266,11 +255,9 @@ def certify():
         check("everything that isn't fine was the same before", all(x == "PASS" or before.get(name) == x for name, x in said[NEW].items()), said)
 
 
-def more():
-    """What is new in this release and needs a try of its own in the Store's version."""
-    story = new_things("store")
-    if story:
-        story.run(kit, sys.modules[__name__], Quiet("store-things"))
+def microphone():
+    """Does talking to it work in the Store's version?"""
+    store_microphone.run(kit, sys.modules[__name__])
 
 
-STORIES = {f.__name__: f for f in (update, new, beside, certify, more)}
+STORIES = {f.__name__: f for f in (update, new, beside, certify, microphone)}

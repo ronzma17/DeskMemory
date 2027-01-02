@@ -29,7 +29,7 @@ SHARES = {
     "mac-1": ["files", "opens", "saves", "extra", *(f"inside {v}/{way}" for v in older for way in ("restart", "quit"))],
 }
 if "store" in ONLY:                                          # the package for the Microsoft Store, and nothing else
-    STORE = {"windows-1": ["update", "certify"], "windows-2": ["new"], "windows-3": ["beside", "more"]}
+    STORE = {"windows-1": ["update", "certify"], "windows-2": ["new"], "windows-3": ["beside", "microphone"]}
     picked = [x for part in STORE.values() for x in part if x in ONLY]
     SHARES = {part: [f"store {x}" for x in STORE.get(part, ()) if not picked or x in picked] for part in SHARES}
 
