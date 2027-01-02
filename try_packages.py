@@ -25,7 +25,7 @@ older = [v for v in OLD if v != NEW]
 SHARES = {
     "windows-1": ["files", "programs_alone", *(f"two {v}" for v in older), "fresh zh", "pages", "extra", "remove", "fresh en", *(["speech_dism zh-CN"] if "speech_dism" in ONLY else [])],
     "windows-2": [*(f"inside {v}" for v in older), "extra later", *(["speech_dism zh-TW"] if "speech_dism" in ONLY else [])],
-    "windows-3": [*([f"over {v}" for v in older] or ["fresh zht"]), "again", "silent", *(f"older {v}" for v in older[:1]), "remove", *(["speech_pack"] if "speech_pack" in ONLY else [])],
+    "windows-3": [*([f"over {v}" for v in older] or ["fresh zht"]), "again", "silent", *(f"older {v}" for v in older[:1]), "remove", *(x for x in ("speech_pack", "speech_gb") if x in ONLY)],
     "mac-1": ["files", "opens", "saves", "extra", *(f"inside {v}/{way}" for v in older for way in ("restart", "quit"))],
 }
 

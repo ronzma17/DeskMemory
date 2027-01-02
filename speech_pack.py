@@ -30,6 +30,7 @@ Show "BEFORE"
 foreach ($s in "wuauserv","bits","dosvc") { try { Set-Service $s -StartupType Manual -ErrorAction Stop; Start-Service $s -ErrorAction Stop } catch { "service $s : $($_.Exception.Message)" } }
 Get-WindowsCapability -Online -Name "Language.*" | Where-Object { $_.Name -match "Speech~~~(en-|zh-)" } | ForEach-Object { "PACK | $($_.Name) | $($_.State)" }
 $said = @{
+  "en-GB" = "Remind me tomorrow at three to send the first draft."
   "zh-CN" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u70b9\u7ed9\u5ba2\u6237\u53d1\u521d\u7a3f"
   "zh-TW" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u9ede\u7d66\u5ba2\u6236\u50b3\u9001\u521d\u7a3f"
 }
@@ -126,6 +127,11 @@ def speech_dism(lang):
     script = script.replace('foreach ($lang in "zh-CN","zh-TW") {', f'foreach ($lang in "{lang}") {{')
     script = "\n".join(line for line in script.splitlines() if not line.startswith(look))
     rest([lang], powershell(script, 32))
+
+
+def speech_gb(what=""):
+    """A Windows with the English of the UK."""
+    speech_dism("en-GB")
 
 
 def speech_pack(what=""):
