@@ -7,10 +7,12 @@ import sys
 import time
 
 FIX = "#modalBody:has(.bwTools) { overflow-x:hidden; }"
-# bar: how high the second scroll bar is (0 = there is none). wider: how much the content is wider than the room for it
+# bar: how high the second scroll bar is (0 = there is none). wider: how much the content is wider than the room for it.
+# free: the room between the tools and the scroll bar on the right (less than 0 = they are cut off)
 MEASURE = """(() => { const m = document.querySelector('#modalBody'), s = getComputedStyle(m);
   return JSON.stringify({bar: m.offsetHeight - m.clientHeight - parseFloat(s.borderTopWidth) - parseFloat(s.borderBottomWidth),
-    wider: m.scrollWidth - m.clientWidth, width: m.offsetWidth, room: m.clientWidth, down: m.scrollHeight - m.clientHeight}); })()"""
+    wider: m.scrollWidth - m.clientWidth, width: m.offsetWidth, room: m.clientWidth, down: m.scrollHeight - m.clientHeight,
+    free: Math.round(m.getBoundingClientRect().left + m.clientLeft + m.clientWidth - Math.max(0, ...[...m.querySelectorAll('.bwTools button')].map(b => b.getBoundingClientRect().right)))}); })()"""
 CLOSE = "(() => { document.querySelector('#modal').classList.remove('on', 'top'); document.querySelectorAll('dialog[open]').forEach(d => d.close()); return 1; })()"
 CHATS = "(() => { me.gift_fresh = false; document.querySelector('#nChats').click(); return 1; })()"
 STYLE = "(() => { const s = new CSSStyleSheet(); s.replaceSync(" + json.dumps(FIX) + "); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; return 1; })()"
@@ -18,7 +20,7 @@ click = lambda what: f"(() => {{ document.querySelector('{what}').click(); retur
 
 OWN = r'''
 import json, subprocess, sys, time
-from AppKit import NSApplication, NSApplicationActivationPolicyRegular, NSBackingStoreBuffered, NSWindow
+from AppKit import NSApplication, NSApplicationActivationPolicyRegular, NSBackingStoreBuffered, NSStatusWindowLevel, NSWindow
 from Foundation import NSDate, NSMakeRect, NSRunLoop, NSURL, NSURLRequest
 from WebKit import WKWebView, WKWebViewConfiguration
 url, steps, folder = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
@@ -27,7 +29,9 @@ app.setActivationPolicy_(NSApplicationActivationPolicyRegular)
 win = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(NSMakeRect(20, 20, 1200, 820), 15, NSBackingStoreBuffered, False)
 view = WKWebView.alloc().initWithFrame_configuration_(NSMakeRect(0, 0, 1200, 820), WKWebViewConfiguration.alloc().init())
 win.setContentView_(view)
+win.setLevel_(NSStatusWindowLevel)        # above the app's own window: a page that nobody sees opens no box
 win.makeKeyAndOrderFront_(None)
+win.orderFrontRegardless()
 app.activateIgnoringOtherApps_(True)
 def spin(seconds):
     until = time.monotonic() + seconds
@@ -117,7 +121,7 @@ def boxes(_):
         walk(p, say, lambda q, name: q.screenshot(path=picture_file(name)), check)
         browser.close()
     say("   The Mac's own view:", kit.run("sw_vers", "-productVersion"), kit.run("defaults", "read", "/Applications/Safari.app/Contents/Info", "CFBundleShortVersionString"))
-    steps = [("", CLOSE, .3), ("", CHATS, 2), ("", click("#brainyEntry"), 2), ("", click("#brainyTools"), 1), ("Tools", MEASURE, .2), ("shot-before", "1", .3),
+    steps = [("nobody sees the page:", "String(document.hidden)", .1), ("", CLOSE, .3), ("", CHATS, 2), ("", click("#brainyEntry"), 2), ("", click("#brainyTools"), 1), ("Tools", MEASURE, .2), ("shot-before", "1", .3),
              ("", CLOSE, .3), ("", STYLE, .2), ("", click("#brainyTools"), 1), ("Tools, with the style", MEASURE, .2), ("shot-after", "1", .3)]
     say(kit.run(sys.executable, "-c", OWN, url, json.dumps(steps), str(picture_file("boxes-own")).removesuffix(".png"), seconds=60))
 
