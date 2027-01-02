@@ -185,6 +185,9 @@ def extra(_):
     quiet, where = Quiet("new-things"), address()
     call = lambda path, body=None: ask(where, path, body)
     allowing(lambda: story.run(call, DOWNLOADS, quiet.check, quiet.say))
+    for name, value in (("welcomed", "1"), ("cloud_ask", "1"), ("week_told", "9999-01-01"), ("boot_ask", "off"), ("signin_ask", "1"),
+                        ("nudge", f"{int(time.time())}:signin"), ("upd_download", "0"), ("seen", NEW)):      # not the first visit: without the sign-in page
+        call("/api/flag", {"name": name, "value": value})
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "playwright"], check=True)
     subprocess.run([sys.executable, "-m", "playwright", "install", "webkit"], check=True, stdout=subprocess.DEVNULL)
     from playwright.sync_api import sync_playwright
@@ -192,7 +195,7 @@ def extra(_):
         browser = pw.webkit.launch()
         p = browser.new_page(viewport={"width": 1200, "height": 820})
         p.goto(f"{where[0]}/?t={where[1]}")
-        p.wait_for_selector("#nChats", timeout=60000)
+        p.wait_for_selector("#nChats", state="visible", timeout=60000)
         p.wait_for_timeout(2500)
         no_popup(p)
         story.look(p, call, lambda q, name: q.screenshot(path=picture_file(name)), quiet.check, no_popup, quiet.say)
