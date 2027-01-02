@@ -28,6 +28,10 @@ SHARES = {
     "windows-3": [*([f"over {v}" for v in older] or ["fresh zht"]), "again", "silent", *(f"older {v}" for v in older[:1]), "remove", "mouse"],
     "mac-1": ["files", "opens", "saves", "extra", *(f"inside {v}/{way}" for v in older for way in ("restart", "quit"))],
 }
+if "store" in ONLY:                                          # the package for the Microsoft Store, and nothing else
+    STORE = {"windows-1": ["update", "certify"], "windows-2": ["new"], "windows-3": ["beside", "more"]}
+    picked = [x for part in STORE.values() for x in part if x in ONLY]
+    SHARES = {part: [f"store {x}" for x in STORE.get(part, ()) if not picked or x in picked] for part in SHARES}
 
 
 def main():
@@ -41,6 +45,9 @@ def main():
         import mac_kit as kit
     else:
         import windows_kit as kit
+        if "store" in ONLY:
+            from store_kit import store
+            kit.store = store
     kit.prepare()
     for story in stories:
         name, _, what = story.partition(" ")

@@ -32,6 +32,7 @@ def versions():
 def main():
     releases = json.loads(gh(f"repos/{repo}/releases?per_page=50"))
     newest = versions()[0]
+    store = "store" in os.environ.get("ONLY", "")            # then the older packages for the Microsoft Store as well
     for version in dict.fromkeys(versions()):
         found = [r for r in releases if r["tag_name"] == "v" + version]
         if len(found) != 1:
@@ -43,7 +44,7 @@ def main():
         for asset in release["assets"]:
             name = asset["name"]
             lock = mac and version == newest and name.endswith("windows-x64.zip")     # the key of extra.bin
-            if Path(name).name != name or (".dmg" in name) != mac and not lock or (version != newest and name.endswith(".msix")):
+            if Path(name).name != name or (".dmg" in name) != mac and not lock or (version != newest and name.endswith(".msix") and not store):
                 continue                                     # not for this computer
             with open(folder / name, "wb") as out:
                 gh(f"repos/{repo}/releases/assets/{asset['id']}", "-H", "Accept: application/octet-stream", to=out)
