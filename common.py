@@ -1,0 +1,76 @@
+"""What both computers need."""
+import base64
+import io
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+FILES = Path("files").resolve()
+NEW = os.environ.get("VERSION", "").strip().lstrip("v")
+OLD = [x.strip().lstrip("v") for x in os.environ.get("OLD", "").split(",") if x.strip()]
+ONLY = os.environ.get("ONLY", "").replace(",", " ").split()
+DRAFT = json.loads((FILES / NEW / "release.json").read_text("utf-8"))["draft"]
+# The folder "pictures" can be downloaded by everybody. What isn't public yet goes into the log instead, locked with this key.
+PICTURES = Path(tempfile.mkdtemp()) if DRAFT else Path("pictures").resolve()
+LOCK = b"""-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwnLgU5rrQRME4OvpXLEm
+nL8ZfhcqfoSprIKHtU5Rit1MzGBF8sAF+hrVNLrL1qdpxxweF4oaC2H/tfcsCjTV
+LAVo5x4Ob8m3kTLhlOwC9JuwC/HxUm7mMnFyX15hfXIdf2GkIZCYtoJ3s4iOCRXV
+M2faSQH4bU4mkzJoSA80SqXBLDIEcSN8y4UwmHZ5YO0aLZe62TRtIm/FEY28zp+Z
+G/mi2/4G55ECaZodLakytT7I/nBJfewHIBcXrUxj7OM51IyHDj2k9Fbw4rrcTfAC
+OSms9DGjeIMxn+YEnmJq6iW0C5aoEP+a6Wx/L1uin+kcQq1yST2Nv3Dck/AbWjZZ
+tQIDAQAB
+-----END PUBLIC KEY-----
+"""
+problems, names = [], {}
+
+
+def say(*words):
+    print(*words, flush=True)
+
+
+def check(what, ok, extra=""):
+    say(f"   {'PASS' if ok else 'FAIL'}  {what}{'  ' + str(extra)[:900] if extra and not ok else ''}")
+    if not ok:
+        problems.append(what)
+    return ok
+
+
+def wait(what, seconds=60, every=.25):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        got = what()
+        if got:
+            return got
+        time.sleep(every)
+    return None
+
+
+def picture_file(name):
+    PICTURES.mkdir(exist_ok=True)
+    names[name] = names.get(name, 0) + 1
+    return PICTURES / f"{len(list(PICTURES.iterdir())) + 1:02d}-{name}{'-' + str(names[name]) if names[name] > 1 else ''}.png"
+
+
+def show_picture(image, name):
+    image.convert("RGB").save(picture_file(name))
+
+
+def print_pictures():
+    """Small copies in the log, locked, for the one who started this run."""
+    from cryptography.fernet import Fernet
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    from PIL import Image
+    key = Fernet.generate_key()
+    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    say("PICTUREKEY", base64.b64encode(serialization.load_pem_public_key(LOCK).encrypt(key, oaep)).decode())
+    for file in sorted(PICTURES.glob("*.png")) if PICTURES.exists() else ():
+        image, out = Image.open(file).convert("RGB"), io.BytesIO()
+        image.thumbnail((1100, 1100))
+        image.save(out, "JPEG", quality=60)
+        text = Fernet(key).encrypt(out.getvalue()).decode()
+        for i in range(0, len(text), 4000):
+            say(f"PICTURE {file.stem} {i // 4000:03d} {text[i:i + 4000]}")
