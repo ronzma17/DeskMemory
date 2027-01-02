@@ -648,7 +648,9 @@ def extra(when):
         p = page(pw)
         ready(p)
         no_popup(p)
-        if when:
+        if when == "really":
+            story.really(p, ask, shot, quiet.check, no_popup, quiet.say, screen, wait)
+        elif when:
             story.later(p, ask, shot, quiet.check, quiet.say, wait)
         else:
             story.look(p, ask, shot, quiet.check, no_popup, quiet.say, screen=screen, wait=wait)
@@ -666,6 +668,19 @@ def pack(_):
     time.sleep(4)
     say("   in front:", front())
     story.pack(lambda path, body=None: call(url, path, body), quiet.check, quiet.say)
+
+
+def mouse(_):
+    """With a real mouse, in a window of its own."""
+    settings()
+    done = subprocess.run([str(SETUP), "/VERYSILENT", "/SUPPRESSMSGBOXES"], timeout=180)
+    check("installed", done.returncode == 0, done.returncode)
+    url = wait(address(), 5) or start()
+    quiet_flags(url, "0", NEW)
+    live(url, False)
+    stop()
+    start()
+    extra("really")
 
 
 def inside(old):
