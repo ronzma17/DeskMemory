@@ -115,12 +115,28 @@ def powershell(script, minutes):
     return text
 
 
+def speech_dism(lang):
+    """One language, its three parts in one go."""
+    a = PACKS.index("  foreach ($part in")
+    b = PACKS.index('  Show "AFTER"')
+    names = " ".join(f"/capabilityname:Language.{part}~~~{lang}~0.0.1.0" for part in ("Basic", "TextToSpeech", "Speech"))
+    script = PACKS[:a] + f"  $began = Get-Date\n  dism.exe /online /english /norestart /add-capability {names}\n" \
+        '  "ADDED | all three | $lang | exit code: $LASTEXITCODE | $([int]((Get-Date) - $began).TotalSeconds) s"\n' + PACKS[b:]
+    look = 'Get-WindowsCapability -Online -Name "Language.*"'                 # asks Microsoft for the whole list, which takes long
+    script = script.replace('foreach ($lang in "zh-CN","zh-TW") {', f'foreach ($lang in "{lang}") {{')
+    script = "\n".join(line for line in script.splitlines() if not line.startswith(look))
+    rest([lang], powershell(script, 32))
+
+
 def speech_pack(what=""):
-    done = powershell(PACKS, 30)
-    for lang in ("zh-CN", "zh-TW"):
+    rest(["zh-CN", "zh-TW"], powershell(PACKS, 30))
+
+
+def rest(langs, done):
+    for lang in langs:
         check(f"the {lang} pack gives an offline recognizer, without a restart", f"AFTER | recognizer | {lang}" in done)
         check(f"it understands a {lang} sentence", f"HEARD | {lang}" in done)
-    check("a new program finds them too", "recognizer | zh-CN" in powershell(ONLY_NAMES, 2))
+    check("a new program finds them too", f"recognizer | {langs[0]}" in powershell(ONLY_NAMES, 2))
     powershell('Set-WinUserLanguageList en-US,zh-Hans-CN,zh-Hant-TW -Force; Start-Process "ms-settings:regionlanguage"', 2)
     time.sleep(12)
     ImageGrab.grab().save(picture_file("windows-languages"))

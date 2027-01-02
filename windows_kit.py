@@ -24,7 +24,7 @@ import win32process
 from PIL import ImageGrab
 
 import stand_in
-from speech_pack import speech_pack
+from speech_pack import speech_dism, speech_pack
 from common import FILES, NEW, Quiet, check, new_things, picture_file, say, show_picture, wait
 
 LOCAL, USER = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["USERPROFILE"])
@@ -826,7 +826,7 @@ def remove(_):
 
 
 # ---- this machine ----------------------------------------------------------------------------------
-GOES_ON = ("pages", "extra", "speech_pack", "again", "silent", "older", "remove")                     # with what the story before left there
+GOES_ON = ("pages", "extra", "speech_dism", "speech_pack", "again", "silent", "older", "remove")                     # with what the story before left there
 
 
 def clean():

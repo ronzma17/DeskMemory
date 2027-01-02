@@ -18,13 +18,13 @@ if os.environ.get("AGAIN") != "1":                           # a fresh Python, s
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", *need, *(["Pillow"] if MAC else [])], check=True)
     sys.exit(subprocess.run([sys.executable, "-X", "utf8", __file__], env={**os.environ, "AGAIN": "1"}).returncode)
 
-from common import FILES, NEW, OLD, ONLY, Quiet, new_things, print_pictures, problems, say                                # noqa: E402
+from common import FILES, NEW, OLD, ONLY, print_pictures, problems, say                                # noqa: E402
 
 PART = os.environ["PART"]
 older = [v for v in OLD if v != NEW]
 SHARES = {
-    "windows-1": ["files", "programs_alone", *(f"two {v}" for v in older), "fresh zh", "pages", "extra", "remove", "fresh en"],
-    "windows-2": [*(f"inside {v}" for v in older), "extra later"],
+    "windows-1": ["files", "programs_alone", *(f"two {v}" for v in older), "fresh zh", "pages", "extra", "remove", "fresh en", *(["speech_dism zh-CN"] if "speech_dism" in ONLY else [])],
+    "windows-2": [*(f"inside {v}" for v in older), "extra later", *(["speech_dism zh-TW"] if "speech_dism" in ONLY else [])],
     "windows-3": [*([f"over {v}" for v in older] or ["fresh zht"]), "again", "silent", *(f"older {v}" for v in older[:1]), "remove", *(["speech_pack"] if "speech_pack" in ONLY else [])],
     "mac-1": ["files", "opens", "saves", "extra", *(f"inside {v}/{way}" for v in older for way in ("restart", "quit"))],
 }
@@ -32,13 +32,6 @@ SHARES = {
 
 def main():
     only = [x for x in ONLY if x != "photos"]
-    if only == ["pack"]:                                     # before there is a Mac package: do its tools work on a Mac?
-        if MAC:
-            story, quiet = new_things("pack"), Quiet("pack")
-            story.run(quiet.say, quiet.check)
-            print_pictures()
-        say(f"{PART}:", "EVERYTHING PASSED" if not problems else f"PROBLEMS: {problems}")
-        sys.exit(1 if problems else 0)
     stories = [s for s in SHARES[PART] if not only or s.split()[0] in only]
     if not stories:
         return say("nothing to do on this computer")
