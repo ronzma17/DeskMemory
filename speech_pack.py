@@ -6,6 +6,7 @@ For the kit: put this file next to windows_kit.py, add `from speech_pack import 
 to GOES_ON and to one share in try_packages.py, and run with only=speech_pack."""
 import base64
 import subprocess
+import threading
 import time
 
 from PIL import ImageGrab
@@ -28,6 +29,10 @@ $w = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
 Show "BEFORE"
 foreach ($s in "wuauserv","bits","dosvc") { try { Set-Service $s -StartupType Manual -ErrorAction Stop; Start-Service $s -ErrorAction Stop } catch { "service $s : $($_.Exception.Message)" } }
 Get-WindowsCapability -Online -Name "Language.*" | Where-Object { $_.Name -match "Speech~~~(en-|zh-)" } | ForEach-Object { "PACK | $($_.Name) | $($_.State)" }
+$said = @{
+  "zh-CN" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u70b9\u7ed9\u5ba2\u6237\u53d1\u521d\u7a3f"
+  "zh-TW" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u9ede\u7d66\u5ba2\u6236\u50b3\u9001\u521d\u7a3f"
+}
 foreach ($lang in "zh-CN","zh-TW") {
   foreach ($part in "Basic","TextToSpeech","Speech") {
     $began = Get-Date
@@ -36,13 +41,7 @@ foreach ($lang in "zh-CN","zh-TW") {
       "ADDED | $part | $lang | restart needed: $($r.RestartNeeded) | $([int]((Get-Date) - $began).TotalSeconds) s"
     } catch { "NOT ADDED | $part | $lang | $($_.Exception.Message)" }
   }
-}
-Show "AFTER"
-$said = @{
-  "zh-CN" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u70b9\u7ed9\u5ba2\u6237\u53d1\u521d\u7a3f"
-  "zh-TW" = "\u63d0\u9192\u6211\u660e\u5929\u4e0b\u5348\u4e09\u9ede\u7d66\u5ba2\u6236\u50b3\u9001\u521d\u7a3f"
-}
-foreach ($lang in "zh-CN","zh-TW") {
+  Show "AFTER"
   $text = [Text.RegularExpressions.Regex]::Unescape($said[$lang])
   $info = $engine::InstalledRecognizers() | Where-Object { $_.Culture.Name -eq $lang } | Select-Object -First 1
   $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -100,14 +99,19 @@ if ($mine) {
 
 
 def powershell(script, minutes):
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-                        base64.b64encode(script.encode("utf-16-le")).decode()], capture_output=True, timeout=minutes * 60)
-    text = r.stdout.decode("utf-8", "replace")
-    for line in text.splitlines():
+    """What it says, line by line in the log. Stopped after that many minutes, keeping what it said."""
+    r = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
+                          base64.b64encode(script.encode("utf-16-le")).decode()], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    stop = threading.Timer(minutes * 60, r.kill)
+    stop.start()
+    began, text = time.monotonic(), ""
+    for raw in r.stdout:
+        line = raw.decode("utf-8", "replace").rstrip()
+        text += line + "\n"
         if line.strip():
-            say("  ", line)
-    if r.returncode:
-        say("   PowerShell said:", r.returncode, r.stderr.decode("utf-8", "replace")[-900:])
+            say(f"   {time.monotonic() - began:5.0f} s ", line)
+    stop.cancel()
+    say("   PowerShell ended:", r.wait())
     return text
 
 

@@ -651,7 +651,7 @@ def extra(when):
         if when:
             story.later(p, ask, shot, quiet.check, quiet.say, wait)
         else:
-            story.look(p, ask, shot, quiet.check, no_popup, quiet.say)
+            story.look(p, ask, shot, quiet.check, no_popup, quiet.say, screen=screen, wait=wait)
 
 
 def inside(old):
