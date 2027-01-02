@@ -24,7 +24,6 @@ import win32process
 from PIL import ImageGrab
 
 import stand_in
-from speech_pack import speech_dism, speech_gb, speech_pack
 from common import FILES, NEW, Quiet, check, new_things, picture_file, say, show_picture, wait
 
 LOCAL, USER = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["USERPROFILE"])
@@ -656,19 +655,6 @@ def extra(when):
             story.look(p, ask, shot, quiet.check, no_popup, quiet.say, screen=screen, wait=wait)
 
 
-def pack(_):
-    """Windows gets a new part of its own while the app is open. What is looked at is in the locked file."""
-    story = new_things()
-    if not story:
-        return
-    settings()
-    wizard(SETUP, NEW)
-    url, quiet = wait(address(), 30) or start(), Quiet("pack")
-    time.sleep(4)
-    say("   in front:", front())
-    story.pack(lambda path, body=None: call(url, path, body), quiet.check, quiet.say)
-
-
 def mouse(_):
     """With a real mouse, in a window of its own."""
     settings()
@@ -853,7 +839,7 @@ def remove(_):
 
 
 # ---- this machine ----------------------------------------------------------------------------------
-GOES_ON = ("pages", "extra", "speech_dism", "speech_gb", "speech_pack", "again", "silent", "older", "remove")                     # with what the story before left there
+GOES_ON = ("pages", "extra", "again", "silent", "older", "remove")                     # with what the story before left there
 
 
 def clean():
