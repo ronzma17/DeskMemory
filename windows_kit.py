@@ -667,6 +667,24 @@ def mouse(_):
     extra("really")
 
 
+def notices(_):
+    """The button that opens Windows' page for notices, with a real mouse, in a window of its own."""
+    from playwright.sync_api import sync_playwright
+    from win_notices_button import notices_really
+    settings()
+    wizard(SETUP, NEW)
+    url = wait(address(), 30) or start()
+    quiet_flags(url, "0", NEW)
+    live(url, False)
+    stop()
+    url = start()
+    with sync_playwright() as pw:
+        p = page(pw)
+        ready(p)
+        no_popup(p)
+        notices_really(p, lambda path, body=None: call(url, path, body), shot, check, no_popup, say, screen, wait)
+
+
 def inside(old):
     """Updated inside the app, by clicks: it finds the new version, downloads and checks it, and comes back by itself."""
     from playwright.sync_api import sync_playwright

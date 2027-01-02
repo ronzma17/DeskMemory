@@ -15,6 +15,7 @@ from pathlib import Path
 
 import stand_in
 from common import FILES, NEW, Quiet, check, new_things, picture_file, say, wait
+from mac_boxes import boxes                                                  # noqa: F401, one of the stories
 
 APP = Path("/Applications/DeskMemory.app")
 EXE = f"{APP}/Contents/MacOS/DeskMemory"
