@@ -13,7 +13,7 @@ import urllib.request
 import winreg
 import zipfile
 
-from common import FILES, NEW, check, say, wait
+from common import DRAFT, FILES, NEW, check, say, show_picture, wait
 
 SAY = "Remind me tomorrow at three to send the first draft"
 CABLE = ("https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip", "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90")
@@ -141,8 +141,10 @@ def everything():
 
 
 def small(name):
-    """A small picture of the whole screen in the log, for everybody to see."""
+    """A small picture of the whole screen in the log, for everybody to see. What isn't public yet goes to the locked pictures instead."""
     from PIL import ImageGrab
+    if DRAFT:
+        return show_picture(ImageGrab.grab(), name)
     image, data = ImageGrab.grab().convert("RGB"), io.BytesIO()
     image.thumbnail((1000, 800))
     image.save(data, "JPEG", quality=45)
