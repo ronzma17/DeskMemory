@@ -51,6 +51,10 @@ view.loadRequest_(NSURLRequest.requestWithURL_(NSURL.URLWithString_(url)))
 spin(7)
 print('   the window is active:', bool(win.isKeyWindow()), '| can be seen:', bool(win.occlusionState() & 2), flush=True)
 for name, code, rest in steps:
+    if code.startswith("zoom "):          # this screen is small: a smaller page is like a larger window
+        view.setPageZoom_(float(code[5:]))
+        spin(rest)
+        continue
     value, error = js(code)
     spin(rest)
     if name.startswith("shot"):
@@ -125,8 +129,11 @@ def boxes(_):
         walk(p, say, lambda q, name: q.screenshot(path=picture_file(name)), check)
         browser.close()
     say("   The Mac's own view:", kit.run("sw_vers", "-productVersion"), kit.run("defaults", "read", "/Applications/Safari.app/Contents/Info", "CFBundleShortVersionString"))
-    steps = [("nobody sees the page:", "String(document.hidden)", .1), ("", CLOSE, .3), ("", CHATS, 2), ("", click("#brainyEntry"), 2), ("", click("#brainyTools"), 1), ("Tools", MEASURE, .2), ("shot-before", "1", .3),
-             ("", CLOSE, .3), ("", STYLE, .2), ("", click("#brainyTools"), 1), ("Tools, with the style", MEASURE, .2), ("shot-after", "1", .3)]
+    size = "`${innerWidth} x ${innerHeight}`"
+    tools = lambda name, shot: [("", click("#brainyTools"), 1), (name, MEASURE, .2), ("size", size, .1), ("shot-" + shot, "1", .3), ("", CLOSE, .3)]
+    steps = [("nobody sees the page:", "String(document.hidden)", .1), ("", CLOSE, .3), ("", CHATS, 2), ("", click("#brainyEntry"), 2),
+             *tools("Tools", "before"), ("", "zoom .8", 1.5), *tools("Tools, a larger window", "larger-before"), ("", STYLE, .2),
+             *tools("Tools, a larger window, with the style", "larger-after"), ("", "zoom 1", 1.5), *tools("Tools, with the style", "after")]
     say(kit.run(sys.executable, "-c", OWN, url, json.dumps(steps), str(picture_file("boxes-own")).removesuffix(".png"), seconds=60))
 
 
