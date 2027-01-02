@@ -333,7 +333,8 @@ def shot(p, name):
 
 
 def no_popup(p):
-    p.evaluate("() => document.querySelector('#modal').classList.remove('on', 'top')")
+    """What a page says on the first visit, out of the way."""
+    p.evaluate("() => { document.querySelector('#modal').classList.remove('on', 'top'); document.querySelectorAll('dialog[open]').forEach(d => d.close()); }")
 
 
 # ---- a life before the update ----------------------------------------------------------------------
