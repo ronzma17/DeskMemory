@@ -1,6 +1,45 @@
 {
- "version": "1.0.12",
+ "version": "1.1.0",
  "entries": [
+  {
+   "version": "1.1.0",
+   "date": "2027-01-01",
+   "items": {
+    "en": [
+     "Meet braini in Chats. Say “remind me tomorrow at 3 pm to send the draft” and it becomes a to-do with a reminder.",
+     "braini turns an answer into a draft you can review and export to Word, Excel, PowerPoint or PDF.",
+     "Select and copy text right after taking a screenshot. Text recognition picks up decimal points more accurately.",
+     "Clipboard tells you when you need to restart after merging memories.",
+     "Quote selected text in a follow-up, wrap long lines of code, and copy tables to Excel in one click.",
+     "Today’s reminders are easier to spot, and to-dos appear in time order on the weekly timeline.",
+     "The monthly calendar fits smaller windows better. You can save as soon as you finish scrolling to a time.",
+     "After pairing, you can continue chats on either your computer or your iPhone and see your computer’s search history on your phone.",
+     "App icons on Windows are sharper, and most apps show their own icon even when they aren’t open."
+    ],
+    "zh-Hans": [
+     "对话页新增 braini。直接说「明天下午三点提醒我发初稿」，它会记进待办，到点提醒你。",
+     "braini 可以把回答整理成草稿，核对后导出 Word、Excel、PowerPoint 或 PDF。",
+     "截图后可以直接选中文字复制，识别小数点更准确。",
+     "剪贴板会提示记忆合并后需要重启。",
+     "对话支持引用选中文字追问，代码可以换行，表格可以一键复制到 Excel。",
+     "今天的提醒更醒目，周时间线会按时间显示待办。",
+     "月历更适合小窗口，滚动选好时间后可以立即保存。",
+     "配对后，电脑和 iPhone 可以双向续聊，手机也能查看电脑上的搜索记录。",
+     "Windows 上的应用图标更清楚，没打开的应用大多也会显示自己的图标。"
+    ],
+    "zh-Hant": [
+     "對話頁新增 braini。直接說「明天下午三點提醒我發初稿」，它會記進待辦，到時提醒你。",
+     "braini 可以把回答整理成草稿，核對後匯出 Word、Excel、PowerPoint 或 PDF。",
+     "截圖後可以直接選取文字複製，小數點辨識更準確。",
+     "合併記憶後若需要重新啟動，剪貼簿會顯示提示。",
+     "對話中可以引用選取的文字追問，程式碼可以換行，表格可以一鍵複製到 Excel。",
+     "今天的提醒更醒目，每週時間軸會依時間顯示待辦事項。",
+     "月曆更適合小視窗，捲動選好時間後可以立即儲存。",
+     "配對後，可以在電腦和 iPhone 上接續對話，也能在手機上查看電腦的搜尋紀錄。",
+     "Windows 上的應用程式圖示更清楚，沒開啟的應用程式大多也會顯示自己的圖示。"
+    ]
+   }
+  },
   {
    "version": "1.0.12",
    "date": "2026-12-30",
