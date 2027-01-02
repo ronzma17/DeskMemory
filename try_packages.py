@@ -18,7 +18,7 @@ if os.environ.get("AGAIN") != "1":                           # a fresh Python, s
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", *need, *(["Pillow"] if MAC else [])], check=True)
     sys.exit(subprocess.run([sys.executable, "-X", "utf8", __file__], env={**os.environ, "AGAIN": "1"}).returncode)
 
-from common import FILES, NEW, OLD, ONLY, print_pictures, problems, say                                # noqa: E402
+from common import FILES, NEW, OLD, ONLY, Quiet, new_things, print_pictures, problems, say                                # noqa: E402
 
 PART = os.environ["PART"]
 older = [v for v in OLD if v != NEW]
@@ -32,6 +32,13 @@ SHARES = {
 
 def main():
     only = [x for x in ONLY if x != "photos"]
+    if only == ["pack"]:                                     # before there is a Mac package: do its tools work on a Mac?
+        if MAC:
+            story, quiet = new_things("pack"), Quiet("pack")
+            story.run(quiet.say, quiet.check)
+            print_pictures()
+        say(f"{PART}:", "EVERYTHING PASSED" if not problems else f"PROBLEMS: {problems}")
+        sys.exit(1 if problems else 0)
     stories = [s for s in SHARES[PART] if not only or s.split()[0] in only]
     if not stories:
         return say("nothing to do on this computer")

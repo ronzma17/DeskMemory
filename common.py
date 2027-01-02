@@ -60,17 +60,18 @@ def show_picture(image, name):
     image.convert("RGB").save(picture_file(name))
 
 
-def new_things():
+def new_things(name="extra"):
     """What is only in this release, as a module of its own, or None for another version. It is locked with the package
     itself, so nobody can read about it here before the release is public."""
     from cryptography.fernet import Fernet
-    version, _, locked = Path("extra.bin").read_bytes().partition(b"\n") if Path("extra.bin").exists() else (b"", b"", b"")
+    file = Path(f"{name}.bin")
+    version, _, locked = file.read_bytes().partition(b"\n") if file.exists() else (b"", b"", b"")
     if version.decode() != NEW:
         return say("   nothing is written down for this version")
     package = (FILES / NEW / f"DeskMemory-{NEW}-windows-x64.zip").read_bytes()
     key = base64.urlsafe_b64encode(hashlib.sha256(b"dm-story|" + package).digest())
-    story = types.ModuleType("extra")
-    exec(compile(Fernet(key).decrypt(locked), "extra.py", "exec"), story.__dict__)
+    story = types.ModuleType(name)
+    exec(compile(Fernet(key).decrypt(locked), f"{name}.py", "exec"), story.__dict__)
     return story
 
 
