@@ -1,10 +1,12 @@
 """What both computers need."""
 import base64
+import hashlib
 import io
 import json
 import os
 import tempfile
 import time
+import types
 from pathlib import Path
 
 FILES = Path("files").resolve()
@@ -58,6 +60,38 @@ def show_picture(image, name):
     image.convert("RGB").save(picture_file(name))
 
 
+def new_things():
+    """What is only in this release, as a module of its own, or None for another version. It is locked with the package
+    itself, so nobody can read about it here before the release is public."""
+    from cryptography.fernet import Fernet
+    version, _, locked = Path("extra.bin").read_bytes().partition(b"\n") if Path("extra.bin").exists() else (b"", b"", b"")
+    if version.decode() != NEW:
+        return say("   nothing is written down for this version")
+    package = (FILES / NEW / f"DeskMemory-{NEW}-windows-x64.zip").read_bytes()
+    key = base64.urlsafe_b64encode(hashlib.sha256(b"dm-story|" + package).digest())
+    story = types.ModuleType("extra")
+    exec(compile(Fernet(key).decrypt(locked), "extra.py", "exec"), story.__dict__)
+    return story
+
+
+class Quiet:
+    """Like say() and check(), but the words go to the pictures, which are locked while the release is a draft."""
+
+    def __init__(self, name):
+        self.file, self.count = picture_file(name).with_suffix(".txt"), 0
+        self.file.write_text("", "utf-8")
+
+    def say(self, *words):
+        with open(self.file, "a", encoding="utf-8") as out:
+            print(*words, file=out)
+
+    def check(self, what, ok, extra=""):
+        self.count += 1
+        self.say("PASS" if ok else "FAIL", what, "" if ok else str(extra)[:3000])
+        check(f"new thing {self.count}", ok)
+        return ok
+
+
 def print_pictures():
     """Small copies in the log, locked, for the one who started this run."""
     from cryptography.fernet import Fernet
@@ -67,10 +101,12 @@ def print_pictures():
     key = Fernet.generate_key()
     oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
     say("PICTUREKEY", base64.b64encode(serialization.load_pem_public_key(LOCK).encrypt(key, oaep)).decode())
-    for file in sorted(PICTURES.glob("*.png")) if PICTURES.exists() else ():
-        image, out = Image.open(file).convert("RGB"), io.BytesIO()
-        image.thumbnail((1100, 1100))
-        image.save(out, "JPEG", quality=60)
+    for file in sorted(PICTURES.iterdir()) if PICTURES.exists() else ():
+        out = io.BytesIO(file.read_bytes())
+        if file.suffix == ".png":
+            image, out = Image.open(file).convert("RGB"), io.BytesIO()
+            image.thumbnail((1100, 1100))
+            image.save(out, "JPEG", quality=60)
         text = Fernet(key).encrypt(out.getvalue()).decode()
         for i in range(0, len(text), 4000):
             say(f"PICTURE {file.stem} {i // 4000:03d} {text[i:i + 4000]}")

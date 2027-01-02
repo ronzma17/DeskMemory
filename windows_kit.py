@@ -24,7 +24,7 @@ import win32process
 from PIL import ImageGrab
 
 import stand_in
-from common import FILES, NEW, check, picture_file, say, show_picture, wait
+from common import FILES, NEW, Quiet, check, new_things, picture_file, say, show_picture, wait
 
 LOCAL, USER = Path(os.environ["LOCALAPPDATA"]), Path(os.environ["USERPROFILE"])
 HOME = LOCAL / "Programs" / "DeskMemory"          # where the installer puts it
@@ -631,6 +631,21 @@ def pages(_):
         check("no error on any page", not wrong, wrong)
 
 
+def extra(_):
+    """What is new in this release, in the window that "pages" left open."""
+    from playwright.sync_api import sync_playwright
+    story = new_things()
+    if not story:
+        return
+    quiet, url = Quiet("new-things"), wait(address(), 3) or start()
+    story.run(lambda path, body=None: call(url, path, body), DOWNLOADS, quiet.check, quiet.say)
+    with sync_playwright() as pw:
+        p = page(pw)
+        ready(p)
+        no_popup(p)
+        story.look(p, lambda path, body=None: call(url, path, body), shot, quiet.check, no_popup, quiet.say)
+
+
 def inside(old):
     """Updated inside the app, by clicks: it finds the new version, downloads and checks it, and comes back by itself."""
     from playwright.sync_api import sync_playwright
@@ -803,7 +818,7 @@ def remove(_):
 
 
 # ---- this machine ----------------------------------------------------------------------------------
-GOES_ON = ("pages", "again", "silent", "older", "remove")                     # with what the story before left there
+GOES_ON = ("pages", "extra", "again", "silent", "older", "remove")                     # with what the story before left there
 
 
 def clean():

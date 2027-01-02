@@ -7,17 +7,19 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import date
 from pathlib import Path
 
 import stand_in
-from common import FILES, NEW, check, picture_file, say, wait
+from common import FILES, NEW, Quiet, check, new_things, picture_file, say, wait
 
 APP = Path("/Applications/DeskMemory.app")
 EXE = f"{APP}/Contents/MacOS/DeskMemory"
 DATA = Path.home() / "Library/Application Support/DeskMemory"
+DOWNLOADS = Path.home() / "Downloads"
 WORK = Path("/tmp/dmtry")
 NOTE = "周六的两张票"
 QUIT = """on run argv
@@ -30,6 +32,22 @@ QUIT = """on run argv
         return said
     end tell
 end run"""
+
+ALLOW = """tell application "System Events"
+    set said to ""
+    repeat with p in (processes whose name is "UserNotificationCenter")
+        repeat with w in windows of p
+            set said to said & (value of static texts of w as text) & " [" & (name of buttons of w as text) & "] "
+            repeat with b in buttons of w
+                if (name of b) starts with "Allow" or (name of b) is "OK" then
+                    click b
+                    exit repeat
+                end if
+            end repeat
+        end repeat
+    end repeat
+    return said
+end tell"""
 
 
 def run(*args, seconds=60):
@@ -130,6 +148,61 @@ def opens(_):
     screen("opens")
 
 
+def allowing(work):
+    """Do that, while the Mac's questions are answered with Allow, like a person would. What it asked."""
+    asked, done = [], threading.Event()
+
+    def answer():
+        while not done.wait(1):
+            if words := run("osascript", "-e", ALLOW, seconds=20):
+                asked.append(words)
+
+    helper = threading.Thread(target=answer, daemon=True)
+    helper.start()
+    try:
+        work()
+    finally:
+        done.set()
+        helper.join(30)
+    say("   the Mac asked:", asked)
+
+
+def saves(_):
+    """A file into Downloads. The Mac asks about that folder the first time."""
+    where = address()
+    name = "试一下 " + NEW
+    allowing(lambda: ask(where, "/api/export", {"name": name, "text": NOTE}))
+    file = DOWNLOADS / f"{name}.md"
+    check("a file is saved in Downloads", file.exists() and file.read_text("utf-8") == NOTE, sorted(x.name for x in DOWNLOADS.glob("*"))[:20])
+    screen("saves")
+
+
+def extra(_):
+    """What is new in this release. The page in the Mac's own kind of browser (WebKit)."""
+    story = new_things()
+    if not story:
+        return
+    quiet, where = Quiet("new-things"), address()
+    call = lambda path, body=None: ask(where, path, body)
+    allowing(lambda: story.run(call, DOWNLOADS, quiet.check, quiet.say))
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "playwright"], check=True)
+    subprocess.run([sys.executable, "-m", "playwright", "install", "webkit"], check=True, stdout=subprocess.DEVNULL)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = pw.webkit.launch()
+        p = browser.new_page(viewport={"width": 1200, "height": 820})
+        p.goto(f"{where[0]}/?t={where[1]}")
+        p.wait_for_selector("#nChats", timeout=60000)
+        p.wait_for_timeout(2500)
+        no_popup(p)
+        story.look(p, call, lambda q, name: q.screenshot(path=picture_file(name)), quiet.check, no_popup, quiet.say)
+        browser.close()
+
+
+def no_popup(p):
+    p.evaluate("() => { document.querySelector('#modal').classList.remove('on', 'top'); document.querySelectorAll('dialog[open]').forEach(d => d.close()); }")
+
+
 def inside(words):
     """The old version updates itself: with "Install and restart", or after Quit in the menu bar."""
     old, way = words.split("/")
@@ -181,7 +254,7 @@ def inside(words):
     screen(f"inside-{old}-{way}")
 
 
-GOES_ON = ()
+GOES_ON = ("saves", "extra")                                                 # with the app the story before opened
 
 
 def clean():

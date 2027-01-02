@@ -42,7 +42,8 @@ def main():
         print(f"v{version}: {'a draft' if release['draft'] else 'public'}, {len(release['assets'])} files", flush=True)
         for asset in release["assets"]:
             name = asset["name"]
-            if Path(name).name != name or (".dmg" in name) != mac or (version != newest and name.endswith(".msix")):
+            lock = mac and version == newest and name.endswith("windows-x64.zip")     # the key of extra.bin
+            if Path(name).name != name or (".dmg" in name) != mac and not lock or (version != newest and name.endswith(".msix")):
                 continue                                     # not for this computer
             with open(folder / name, "wb") as out:
                 gh(f"repos/{repo}/releases/assets/{asset['id']}", "-H", "Accept: application/octet-stream", to=out)
