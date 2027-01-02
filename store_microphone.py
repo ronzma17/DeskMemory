@@ -7,6 +7,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import time
 import urllib.request
 import winreg
@@ -115,80 +116,134 @@ def english(kit):
     file.write_text(json.dumps({**json.loads(file.read_text("utf-8")), "ui_lang": "en"}), "utf-8")
 
 
-def front(kit):
-    """DeskMemory only listens while its own window is in front."""
-    import win32api
+def windows(kit):
+    """Every window of ours: which program, is it visible, where."""
     import win32gui
-    ours = wait(lambda: win32gui.FindWindow(None, "DeskMemory"), 30)
-    for _ in range(10):
+    import win32process
+    mine, found = set(kit.pids()), []
+
+    def look(h, _):
+        pid = win32process.GetWindowThreadProcessId(h)[1]
+        if pid in mine and win32gui.GetWindowText(h):
+            found.append((h, pid, win32gui.GetWindowText(h), bool(win32gui.IsWindowVisible(h)), win32gui.GetWindowRect(h)))
+        return True
+    win32gui.EnumWindows(look, None)
+    return found
+
+
+def everything():
+    """What a person sees on the screen now, from front to back."""
+    import win32gui
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append((win32gui.GetClassName(h), win32gui.GetWindowText(h)[:60], win32gui.GetWindowRect(h)))
+                         if win32gui.IsWindowVisible(h) and win32gui.GetWindowText(h) else None, None)
+    return found[:9]
+
+
+def small(name):
+    """A small picture of the whole screen in the log, for everybody to see."""
+    from PIL import ImageGrab
+    image, data = ImageGrab.grab().convert("RGB"), io.BytesIO()
+    image.thumbnail((1000, 800))
+    image.save(data, "JPEG", quality=45)
+    words = base64.b64encode(data.getvalue()).decode()
+    say(f"PICTURE {name} begins")
+    for i in range(0, len(words), 900):
+        say("PICTURE", words[i:i + 900])
+    say(f"PICTURE {name} ends")
+
+
+def front(kit):
+    """DeskMemory only listens while its own window is in front. Somebody clicks on its name at the top."""
+    import win32gui
+    for _ in range(4):
+        big = [w for w in windows(kit) if w[3] and w[4][2] - w[4][0] > 500 and w[4][3] - w[4][1] > 300]
+        if not big:
+            time.sleep(1)
+            continue
+        ours, _, _, _, (left, top, _, _) = big[0]
         if win32gui.GetForegroundWindow() == ours:
-            return True
-        win32api.keybd_event(0x12, 0, 0, 0)
-        win32api.keybd_event(0x12, 0, 2, 0)
-        try:
-            win32gui.ShowWindow(ours, 9)
-            win32gui.SetForegroundWindow(ours)
-        except win32gui.error:
-            pass
-        time.sleep(.5)
-    return False
+            return ours
+        say("   in front before the click:", kit.front())
+        kit.press_mouse(left + 70, top + 30)
+        time.sleep(.7)
+        if win32gui.GetForegroundWindow() == ours:
+            return ours
+    say("   it does not come to the front:", kit.front(), windows(kit), everything())
+    return 0
 
 
 def ask(kit, url, **more):
     return kit.call(url, "/api/brainy", {"op": "studio_speech", **more})
 
 
-def listens(kit, url, seconds=24):
+def listens(kit, url, seconds=20):
     """The way the page asks for it: get ready, start, and fetch the words."""
-    say("   our window is in front:", front(kit))
-    got = ask(kit, url, action="prepare", lang="en-US", purpose="voice", consent=True)
+    began, said = time.monotonic(), []
+
+    def note(what, got):
+        said.append(f"{time.monotonic() - began:.1f} s {what} {({k: v for k, v in got.items() if k != 'ticket'})} front={kit.front()}")
+        return got
+    say("   our window is in front:", bool(front(kit)))
+    got = note("prepare", ask(kit, url, action="prepare", lang="en-US", purpose="voice", consent=True))
     if not got.get("ticket"):
-        return [], got
-    ticket, heard, said = got["ticket"], [], []
-    got = ask(kit, url, action="start", ticket=ticket)
-    said.append(got)
+        return [], said
+    ticket, heard = got["ticket"], []
+    got = note("start", ask(kit, url, action="start", ticket=ticket))
     end = time.monotonic() + seconds
     while got.get("ok") and time.monotonic() < end and len(" ".join(heard).split()) < 12:
         time.sleep(.4)
         got = ask(kit, url, action="poll", ticket=ticket)
         heard += got.get("lines") or []
+    note("the last answer", got)
     ask(kit, url, action="cancel", ticket=ticket)
-    return heard, (said, {k: v for k, v in got.items() if k != "ticket"})
+    return heard, said
+
+
+STATE = """() => JSON.stringify([document.querySelector('#brVoiceStatus')?.textContent, document.querySelector('#brMic')?.getAttribute('aria-pressed'),
+    document.querySelector('#brVoiceHint')?.innerText || '', document.querySelector('#modal.on')?.innerText.slice(0, 300) || '', document.hasFocus()])"""
 
 
 def button(kit, p, name):
     """A person holds the button with the mouse, says the sentence and lets go."""
     import win32api
     import win32gui
-    front(kit)
     kit.no_popup(p)
     p.evaluate("() => { if (me) me.gift_fresh = false; }")
+    ours = front(kit)
     p.click("#nChats")
     p.wait_for_timeout(900)
     if not p.query_selector("#brMic"):
         p.click("#brainyEntry")
     p.wait_for_selector("#brMic", state="visible", timeout=15000)
-    ours = win32gui.FindWindow(None, "DeskMemory")
-    b, scale, (left, top) = p.query_selector("#brMic").bounding_box(), p.evaluate("() => devicePixelRatio"), win32gui.ClientToScreen(ours, (0, 0))
-    win32api.SetCursorPos((round(left + (b["x"] + b["width"] / 2) * scale), round(top + (b["y"] + b["height"] / 2) * scale)))
+    p.wait_for_timeout(1200)
+    b, scale = p.query_selector("#brMic").bounding_box(), p.evaluate("() => devicePixelRatio")
+    left, top = win32gui.ClientToScreen(ours or win32gui.FindWindow(None, "DeskMemory"), (0, 0))
+    at = (round(left + (b["x"] + b["width"] / 2) * scale), round(top + (b["y"] + b["height"] / 2) * scale))
+    under = win32gui.GetAncestor(win32gui.WindowFromPoint(at), 2)
+    say("   the button is at", at, "| ours is there:", under == ours, "| the page:", p.evaluate(STATE))
+    win32api.SetCursorPos(at)
     time.sleep(.3)
     mouth = powershell(SPEAK % (2, SAY), wait=False)
     time.sleep(.8)
     win32api.mouse_event(2, 0, 0)
-    p.wait_for_timeout(2500)
-    status = p.evaluate("() => [document.querySelector('#brVoiceStatus')?.textContent, document.querySelector('#brMic')?.getAttribute('aria-pressed')]")
-    kit.screen(f"{name}-holding")
-    p.wait_for_timeout(8000)
+    began, seen = time.monotonic(), []
+    while time.monotonic() - began < 11:
+        now = p.evaluate(STATE)
+        if not seen or seen[-1][1] != now:
+            seen.append((round(time.monotonic() - began, 1), now))
+            if len(seen) in (1, 2):
+                small(f"{name}-holding-{len(seen)}")
+        p.wait_for_timeout(200)
     win32api.mouse_event(4, 0, 0)
     try:
         p.wait_for_selector("#brTranscript", timeout=8000)
     except Exception:
         pass
     mouth.kill()
-    kit.shot(p, f"{name}-heard")
     words = p.inner_text("#brTranscript") if p.query_selector("#brTranscript") else ""
-    hint = p.inner_text("#brVoiceHint") if p.query_selector("#brVoiceHint") else ""
-    say("   while holding:", status, "| words:", repr(words), "| hint:", repr(hint))
+    say("   while holding:", seen, "| words:", repr(words), "| after:", p.evaluate(STATE))
+    small(f"{name}-after")
     if p.query_selector("#brBack"):
         p.click("#brBack")
     return words
@@ -199,21 +254,61 @@ def right(words):
 
 
 def tried(kit, url, name, must=True):
-    """The same two questions for every version: does it hear the sentence, and does the button work?"""
+    """The same two questions for every version: does the button work, and does it hear the sentence?"""
     from playwright.sync_api import sync_playwright
     kit.quiet_flags(url, "0", kit.NEW)
-    heard, answers = spoken(lambda: listens(kit, url), 4)
-    say(f"   {name} heard:", heard, "| answers:", answers)
-    one = right(" ".join(heard))
+    time.sleep(6)
+    say("   our windows:", windows(kit), "| in front:", kit.front())
     with sync_playwright() as pw:
         p = kit.page(pw)
         kit.ready(p)
         say("   the page speaks", p.evaluate("() => LANG"))
         two = right(button(kit, p, name))
+        if not two:
+            two = right(button(kit, p, name + "-again"))
+    one = False
+    for _ in range(2):
+        heard, answers = spoken(lambda: listens(kit, url), 4)
+        say(f"   {name} heard:", heard, "| answers:", answers)
+        one = one or right(" ".join(heard))
+        if one:
+            break
     if must:
-        check(f"{name}: it hears the microphone", one, (heard, answers))
+        check(f"{name}: it hears the microphone", one, answers)
         check(f"{name}: the button works", two)
     return one and two
+
+
+TWO = """
+import threading, time, clr
+clr.AddReference("System.Speech, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35")
+from System.Speech.Recognition import DictationGrammar, RecognizeMode, SpeechRecognitionEngine
+box = {}
+def make():
+    info = [r for r in SpeechRecognitionEngine.InstalledRecognizers() if r.Culture.Name == "en-US"][0]
+    box["ear"] = SpeechRecognitionEngine(info)
+    box["ear"].LoadGrammar(DictationGrammar())
+def listen():
+    try:
+        ear = box["ear"]
+        ear.SpeechRecognized += lambda s, e: print("HEARD", e.Result.Text, flush=True)
+        ear.RecognizeCompleted += lambda s, e: print("ENDED", e.Error, flush=True)
+        ear.SetInputToDefaultAudioDevice()
+        ear.RecognizeAsync(RecognizeMode.Multiple)
+        print("LISTENING", flush=True)
+    except Exception as e:
+        print("TROUBLE", type(e).__name__, str(e)[:900], flush=True)
+for job in (make, listen):
+    t = threading.Thread(target=job); t.start(); t.join()
+time.sleep(22)
+"""
+
+
+def python():
+    """The same from a Python program: one thread gets ready, another one listens."""
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "pythonnet"], check=True)
+    r = subprocess.run([sys.executable, "-X", "utf8", "-c", TWO], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+    return (r.stdout + r.stderr[-900:]).strip()
 
 
 def declared(kit, store):
@@ -241,6 +336,7 @@ def run(kit, store):
     if not check("a plain program hears the sentence", right(heard), heard):
         return
     rights("after the plain program")
+    say("   a Python program:", spoken(python, 8).split("\n"))
 
     say("\n   ---- the website's version")
     kit.DATA = store.SITE_DATA
@@ -256,7 +352,6 @@ def run(kit, store):
     english(kit)
     store.put_on(store.signed(kit.NEW))
     good = tried(kit, store.open_it(), "store")
-    kit.screen("store-after")
     rights("after the Store's version")
     if good:
         return
@@ -271,8 +366,13 @@ def run(kit, store):
     english(kit)
     store.put_on(declared(kit, store))
     say("   RESULT declared:", tried(kit, store.open_it(), "store-declared", must=False))
-    kit.screen("store-declared-after")
+    say("   on the screen:", everything())
     rights("after the one that declares it")
+    say("\n   ---- and with the question about the microphone answered with Yes")
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RIGHTS + "\\" + store.family()) as k:
+        winreg.SetValueEx(k, "Value", 0, winreg.REG_SZ, "Allow")
+    kit.stop()
+    say("   RESULT declared and allowed:", tried(kit, store.open_it(), "store-allowed", must=False))
 
 
 def winreg_gone(store):

@@ -208,6 +208,8 @@ def new():
     wait(kit.address(), 3) or open_it()
     for q in kit.programs():                                               # who started whom, and how
         say("   runs:", q.pid, "started by", q.ppid(), q.cmdline(), q.username(), sorted({c.laddr.port for c in q.net_connections("tcp4") if c.status == "LISTEN"}))
+    say("   our windows:", store_microphone.windows(kit), "| in front:", kit.front())
+    check("a click on the window brings it to the front", bool(store_microphone.front(kit)))
     kit.extra("")
     wait(kit.address(), 3) or open_it()
     ps(f"Get-AppxPackage -Name {NAME} | Remove-AppxPackage")
