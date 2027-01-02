@@ -66,7 +66,7 @@ def new_things(name="extra"):
     from cryptography.fernet import Fernet
     file = Path(f"{name}.bin")
     version, _, locked = file.read_bytes().partition(b"\n") if file.exists() else (b"", b"", b"")
-    if version.decode() != NEW:
+    if version.decode().strip() != NEW:                      # Git on Windows may have written the line end its own way
         return say("   nothing is written down for this version")
     package = (FILES / NEW / f"DeskMemory-{NEW}-windows-x64.zip").read_bytes()
     key = base64.urlsafe_b64encode(hashlib.sha256(b"dm-story|" + package).digest())
