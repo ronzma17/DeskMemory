@@ -662,9 +662,8 @@ def pack(_):
     if not story:
         return
     settings()
-    done = subprocess.run([str(SETUP), "/VERYSILENT", "/SUPPRESSMSGBOXES"], timeout=180)
-    check("installed", done.returncode == 0, done.returncode)
-    url, quiet = wait(address(), 5) or start(), Quiet("pack")
+    wizard(SETUP, NEW)
+    url, quiet = wait(address(), 30) or start(), Quiet("pack")
     time.sleep(4)
     say("   in front:", front())
     story.pack(lambda path, body=None: call(url, path, body), quiet.check, quiet.say)
@@ -673,9 +672,8 @@ def pack(_):
 def mouse(_):
     """With a real mouse, in a window of its own."""
     settings()
-    done = subprocess.run([str(SETUP), "/VERYSILENT", "/SUPPRESSMSGBOXES"], timeout=180)
-    check("installed", done.returncode == 0, done.returncode)
-    url = wait(address(), 5) or start()
+    wizard(SETUP, NEW)
+    url = wait(address(), 30) or start()
     quiet_flags(url, "0", NEW)
     live(url, False)
     stop()
