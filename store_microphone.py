@@ -40,11 +40,15 @@ def fetch(url, digest):
     return data
 
 
-def powershell(script, wait=True):
+def powershell(script, wait=True, seconds=180):
     words = ["powershell", "-NoProfile", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()]
     if not wait:
         return subprocess.Popen(words, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)     # no window
-    r = subprocess.run(words, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+    try:
+        r = subprocess.run(words, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=seconds)
+    except subprocess.TimeoutExpired as e:
+        said = e.stdout or ""
+        return f"{said if isinstance(said, str) else said.decode('utf-8', 'replace')}\n[no answer in {seconds} s]".strip()
     return r.stdout.strip() + ("\n[err] " + re.sub(r"<[^>]+>", " ", r.stderr)[:900] if r.returncode else "")
 
 
@@ -230,9 +234,9 @@ def declared(kit, store):
 def run(kit, store):
     cable(kit)
     rights("on GitHub's Windows")
-    say("   a plain program, before anything is allowed:", spoken(lambda: powershell(HEAR), 6).split("\n"))
+    say("   a plain program, before anything is allowed:", spoken(lambda: powershell(HEAR, seconds=30), 6).split("\n"))
     allow()
-    heard = spoken(lambda: powershell(HEAR), 6)
+    heard = spoken(lambda: powershell(HEAR, seconds=75), 8)
     say("   a plain program, allowed:", heard.split("\n"))
     if not check("a plain program hears the sentence", right(heard), heard):
         return

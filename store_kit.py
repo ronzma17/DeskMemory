@@ -205,6 +205,9 @@ def new():
     check("and none of them in AppData", not SITE_DATA.exists() and not [x for x in hidden.glob("*") if "memory" in x.name.lower() and x.is_dir()],
           [x.name for x in hidden.glob("*")])
     kit.pages("")
+    wait(kit.address(), 3) or open_it()
+    for q in kit.programs():                                               # who started whom, and how
+        say("   runs:", q.pid, "started by", q.ppid(), q.cmdline(), q.username(), sorted({c.laddr.port for c in q.net_connections("tcp4") if c.status == "LISTEN"}))
     kit.extra("")
     wait(kit.address(), 3) or open_it()
     ps(f"Get-AppxPackage -Name {NAME} | Remove-AppxPackage")
