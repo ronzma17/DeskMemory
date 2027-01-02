@@ -654,6 +654,20 @@ def extra(when):
             story.look(p, ask, shot, quiet.check, no_popup, quiet.say, screen=screen, wait=wait)
 
 
+def pack(_):
+    """Windows gets a new part of its own while the app is open. What is looked at is in the locked file."""
+    story = new_things()
+    if not story:
+        return
+    settings()
+    done = subprocess.run([str(SETUP), "/VERYSILENT", "/SUPPRESSMSGBOXES"], timeout=180)
+    check("installed", done.returncode == 0, done.returncode)
+    url, quiet = wait(address(), 5) or start(), Quiet("pack")
+    time.sleep(4)
+    say("   in front:", front())
+    story.pack(lambda path, body=None: call(url, path, body), quiet.check, quiet.say)
+
+
 def inside(old):
     """Updated inside the app, by clicks: it finds the new version, downloads and checks it, and comes back by itself."""
     from playwright.sync_api import sync_playwright
